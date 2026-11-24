@@ -691,7 +691,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     // ------------------------------------------------------------------ Start screen
 
     int spanW(Pin p) {
-        return Math.min(cols, p.size == 's' ? 1 : p.size == 'm' ? 2 : 4);
+        // wide tiles always fill the whole row, so their right edge lines up with the tiles below
+        return Math.min(cols, p.size == 's' ? 1 : p.size == 'm' ? 2 : cols);
     }
 
     int spanH(Pin p) {
@@ -1008,7 +1009,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         musicArtist.setAlpha(0.85f);
 
         if (wide) {
-            text.setPadding(dp(12), dp(8), dp(8), dp(4));
+            text.setPadding(dp(12), dp(8), dp(12), dp(6));
             text.addView(musicSource);
             text.addView(musicTitle);
             text.addView(musicArtist);
