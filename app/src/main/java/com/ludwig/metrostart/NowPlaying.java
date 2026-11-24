@@ -1,8 +1,11 @@
 package com.ludwig.metrostart;
 
 import android.app.NotificationManager;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.media.AudioManager;
 import android.media.MediaMetadata;
@@ -10,6 +13,7 @@ import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -18,7 +22,13 @@ import android.view.KeyEvent;
 
 import java.util.List;
 
-/** Follows whichever music app is playing, through Android's media sessions. */
+/**
+ * Follows whichever music app is playing.
+ * Best path: Android media sessions (needs notification access).
+ * Fallback without access: track broadcasts from Poweramp, Spotify (with
+ * "Device broadcast status" on) and players using the stock music broadcast,
+ * and media keys for the controls.
+ */
 final class NowPlaying {
 
     interface Listener {
@@ -32,6 +42,46 @@ final class NowPlaying {
     private final MediaSessionManager msm;
     private MediaController ctrl;
     private boolean started;
+    private boolean receiving;
+
+    // fallback state from player broadcasts
+    private String fbTitle, fbArtist, fbPkg;
+    private boolean fbPlaying;
+
+    private static final String PA = "com.maxmpz.audioplayer";
+    private static final String SPOTIFY = "com.spotify.music";
+
+    private final BroadcastReceiver broadcasts = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            String a = i.getAction();
+            if (a == null) return;
+            if (a.startsWith(PA)) {
+                fbPkg = PA;
+                if (a.endsWith("TRACK_CHANGED")) {
+                    Bundle t = i.getBundleExtra("track");
+                    if (t != null) {
+                        fbTitle = t.getString("title");
+                        fbArtist = t.getString("artist");
+                    }
+                } else if (a.endsWith("STATUS_CHANGED")) {
+                    if (i.hasExtra("state")) fbPlaying = i.getIntExtra("state", 0) == 1;
+                    else fbPlaying = !i.getBooleanExtra("paused", true);
+                }
+            } else {
+                fbPkg = a.startsWith(SPOTIFY) ? SPOTIFY : fbPkg;
+                if (a.endsWith("metachanged") || a.endsWith("metadatachanged")) {
+                    String t = i.getStringExtra("track");
+                    if (t != null) fbTitle = t;
+                    String ar = i.getStringExtra("artist");
+                    if (ar != null) fbArtist = ar;
+                }
+                if (i.hasExtra("playing")) fbPlaying = i.getBooleanExtra("playing", fbPlaying);
+                if (i.hasExtra("isPlaying")) fbPlaying = i.getBooleanExtra("isPlaying", fbPlaying);
+            }
+            listener.onMusicChanged();
+        }
+    };
 
     private final MediaSessionManager.OnActiveSessionsChangedListener sessions = this::pick;
 
@@ -77,6 +127,26 @@ final class NowPlaying {
     }
 
     void start() {
+        if (!receiving) {
+            IntentFilter f = new IntentFilter();
+            f.addAction(PA + ".TRACK_CHANGED");
+            f.addAction(PA + ".STATUS_CHANGED");
+            f.addAction(SPOTIFY + ".metadatachanged");
+            f.addAction(SPOTIFY + ".playbackstatechanged");
+            f.addAction("com.android.music.metachanged");
+            f.addAction("com.android.music.playstatechanged");
+            f.addAction("com.fiio.music.metachanged");
+            f.addAction("com.fiio.music.playstatechanged");
+            try {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    ctx.registerReceiver(broadcasts, f, Context.RECEIVER_EXPORTED);
+                } else {
+                    ctx.registerReceiver(broadcasts, f);
+                }
+                receiving = true;
+            } catch (Exception ignored) {
+            }
+        }
         if (started) {
             refresh();
             return;
@@ -87,6 +157,18 @@ final class NowPlaying {
             started = true;
             refresh();
         } catch (SecurityException ignored) {
+        }
+    }
+
+    /** Call from onDestroy. Broadcasts stay on while paused so no track change is missed. */
+    void release() {
+        stop();
+        if (receiving) {
+            try {
+                ctx.unregisterReceiver(broadcasts);
+            } catch (Exception ignored) {
+            }
+            receiving = false;
         }
     }
 
@@ -136,11 +218,11 @@ final class NowPlaying {
     // ------------------------------------------------------------------ state
 
     boolean hasSession() {
-        return ctrl != null;
+        return ctrl != null || fbTitle != null;
     }
 
     boolean isPlaying() {
-        return ctrl != null && isPlaying(ctrl);
+        return ctrl != null ? isPlaying(ctrl) : fbPlaying;
     }
 
     private static boolean isPlaying(MediaController c) {
@@ -153,11 +235,12 @@ final class NowPlaying {
     }
 
     String pkg() {
-        return ctrl == null ? null : ctrl.getPackageName();
+        return ctrl == null ? fbPkg : ctrl.getPackageName();
     }
 
     String title() {
-        MediaMetadata m = ctrl == null ? null : ctrl.getMetadata();
+        if (ctrl == null) return fbTitle;
+        MediaMetadata m = ctrl.getMetadata();
         if (m == null) return null;
         CharSequence t = m.getText(MediaMetadata.METADATA_KEY_TITLE);
         if (t == null) t = m.getText(MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
@@ -165,7 +248,8 @@ final class NowPlaying {
     }
 
     String artist() {
-        MediaMetadata m = ctrl == null ? null : ctrl.getMetadata();
+        if (ctrl == null) return fbArtist;
+        MediaMetadata m = ctrl.getMetadata();
         if (m == null) return null;
         CharSequence t = m.getText(MediaMetadata.METADATA_KEY_ARTIST);
         if (t == null) t = m.getText(MediaMetadata.METADATA_KEY_ALBUM_ARTIST);
@@ -186,7 +270,9 @@ final class NowPlaying {
 
     void playPause() {
         if (ctrl == null) {
-            mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY); // wakes the last used player
+            // no session access: play/pause key goes to the last used player
+            mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
+            fbPlaying = !fbPlaying;
         } else if (isPlaying()) {
             ctrl.getTransportControls().pause();
         } else {

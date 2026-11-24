@@ -15,7 +15,19 @@ Windows Phone style launcher for the FiiO M21 (Android 12+).
 - Long-press an app: pin, tile colour, app info, uninstall
 
 ## Now playing setup
-The first time, tap the now playing tile and turn on **Metro now playing**. Android 13 blocks this for apps installed from a file; if the switch is greyed out, open Metro's app info, tap the ⋮ menu, choose **Allow restricted settings**, then try again.
+Play / pause / skip work with any player straight away, and Poweramp (plus Spotify with "Device broadcast status" on) shows its song without any setup.
+
+To show the song and album art from every player, Metro needs notification access. FiiO's Android blocks that switch ("Restricted setting") for apps installed from a file, so unlock it once from a computer with USB debugging on:
+
+```
+adb shell appops set com.ludwig.metrostart ACCESS_RESTRICTED_SETTINGS allow
+```
+
+Then tap the now playing tile, choose "turn on access" and switch Metro on. Or turn access on directly:
+
+```
+adb shell cmd notification allow_listener com.ludwig.metrostart/com.ludwig.metrostart.MediaListener
+```
 
 ## Build with GitHub
 Every push to `main` builds `Metro.apk` and publishes it as a Release (pull requests upload it as a run artifact).
