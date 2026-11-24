@@ -1,4 +1,4 @@
-# Metro Start
+# Metro
 
 Windows Phone style launcher for the FiiO M21 (Android 12+).
 
@@ -10,4 +10,4 @@ Windows Phone style launcher for the FiiO M21 (Android 12+).
 ## Build with GitHub
 1. Create a new repo, push this folder to `main`.
 2. Actions tab -> "Build APK" runs automatically. Download `MetroStart.apk` from the new Release (or the run's artifact).
-3. Install on the M21, press Home, choose Metro Start -> Always.
+3. Install on the M21, press Home, choose Metro -> Always.
