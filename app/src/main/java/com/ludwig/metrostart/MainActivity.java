@@ -102,9 +102,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     static final String WEATHER = "weather";
     static final String PHOTOS = "photos";
     static final int REQ_PICTURE = 11, REQ_BACKUP = 12, REQ_RESTORE = 13, REQ_PHOTOS = 14, REQ_AUDIO = 15;
-    static final String[] SPEED_NAMES = {"slow", "normal", "fast"};
-    // seconds between slides of the same tile, and how long one slide takes
-    static final int[] SPEED_GAP = {20000, 12000, 7000}, SPEED_ANIM = {950, 800, 600};
+    static final int[] SLIDE_SECONDS = {3, 5, 8, 10, 12, 15, 20, 30, 45, 60};
+
     static final String[] BG_NAMES = {"black", "phone wallpaper", "my picture"};
     static final int[] ALPHAS = {100, 80, 60, 40};
     static final String[] ALPHA_NAMES = {"solid", "slightly see-through", "see-through", "glass"};
@@ -212,7 +211,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     List<Long> albumIds;
     int albumPos;
     boolean musicIdle = true;
-    int liveSpeed;
+    int slideSec;   // seconds between slides of the same tile
     long lastScrollAt;
     int bgGen;
     Runnable pendingTilt = () -> { };
@@ -289,7 +288,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             new File(getFilesDir(), "background.jpg").delete();
         }
         motion = sp.getBoolean("motion", true);
-        liveSpeed = Math.max(0, Math.min(2, sp.getInt("liveSpeed", 1)));
+        slideSec = sp.getInt("slideSec", new int[]{20, 12, 7}[Math.max(0, Math.min(2, sp.getInt("liveSpeed", 1)))]);
         badges = sp.getBoolean("badges", true);
         weather = new Weather(sp);
         cols = sp.getInt("cols", 4);
@@ -332,7 +331,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         handler.post(progressTick);
         handler.postDelayed(liveTick, 1000);
         long now0 = SystemClock.uptimeMillis();
-        for (Live l : lives) l.nextAt = Math.max(l.nextAt, now0 + SPEED_GAP[liveSpeed] / 2);
+        for (Live l : lives) l.nextAt = Math.max(l.nextAt, now0 + slideGap() / 2);
         np.start();
         updateMusic();
         settleTiles();
@@ -1201,7 +1200,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 continue;
             }
             liveTurn = (liveTurn + k + 1) % lives.size();
-            l.nextAt = SystemClock.uptimeMillis() + SPEED_GAP[liveSpeed] + rnd.nextInt(3000);
+            l.nextAt = SystemClock.uptimeMillis() + slideGap() + rnd.nextInt(Math.max(500, slideGap() / 6));
             final int next = (l.idx + 1) % l.pages.length;
             if (l.photos) loadPhoto(l, next, () -> showPage(l, next, true));
             else if (music && musicIdle && next == 1) loadCover(() -> showPage(l, next, true));
@@ -1210,9 +1209,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
     }
 
+    int slideGap() {
+        return Math.max(3, slideSec) * 1000;
+    }
+
     /** Spreads the first slides out so tiles never move together. */
     long firstSlide() {
-        return SystemClock.uptimeMillis() + SPEED_GAP[liveSpeed] / 2 + rnd.nextInt(SPEED_GAP[liveSpeed]);
+        return SystemClock.uptimeMillis() + slideGap() / 2 + rnd.nextInt(slideGap());
     }
 
     /** Slides page `next` up into the tile. Always ends in a clean state, even if interrupted. */
@@ -1238,7 +1241,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
         nxt.setTranslationY(h);
         ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
-        a.setDuration(SPEED_ANIM[liveSpeed]);
+        a.setDuration(slideSec <= 5 ? 600 : 800);
         a.setInterpolator(new DecelerateInterpolator(2.2f));
         a.addUpdateListener(va -> {
             float f = (float) va.getAnimatedValue();
@@ -2540,10 +2543,20 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             if (!motion) resetLives();
             refresh.run();
         });
-        settingsItem(col, "slide speed", SPEED_NAMES[liveSpeed], 0, () -> {
-            liveSpeed = (liveSpeed + 1) % SPEED_NAMES.length;
-            sp.edit().putInt("liveSpeed", liveSpeed).apply();
-            refresh.run();
+        settingsItem(col, "slide time", "every " + slideSec + " seconds", 0, () -> {
+            List<String> labels = new ArrayList<>();
+            List<Runnable> acts = new ArrayList<>();
+            for (final int sec : SLIDE_SECONDS) {
+                labels.add(sec + " seconds" + (sec == slideSec ? "  ✓" : ""));
+                acts.add(() -> {
+                    slideSec = sec;
+                    sp.edit().putInt("slideSec", sec).apply();
+                    long now = SystemClock.uptimeMillis();
+                    for (Live l : lives) l.nextAt = Math.min(l.nextAt, now + slideGap());
+                    refresh.run();
+                });
+            }
+            showMenu("slide time", labels, acts);
         });
         settingsItem(col, "album covers", hasAudioAccess()
                 ? "on, the music tile shows your albums when nothing plays"
