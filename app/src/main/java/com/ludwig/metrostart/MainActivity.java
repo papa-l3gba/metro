@@ -39,7 +39,10 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.view.animation.AccelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.LinearInterpolator;
+import android.view.animation.OvershootInterpolator;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
@@ -143,6 +146,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     Icon musicNote, musicPlay;
     TextView musicTitle, musicArtist, musicSource;
     View musicControls;
+    View musicTile, musicFill, musicBar;
+    TextView musicElapsed, musicTotal;
+    String lastTrackKey;
+    boolean lastPlaying;
+    float lastProgress = -1;
+    boolean launching;
     final Handler handler = new Handler(Looper.getMainLooper());
     BroadcastReceiver pkgReceiver;
 
@@ -160,6 +169,14 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         public void run() {
             updateClock();
             handler.postDelayed(this, 15000);
+        }
+    };
+
+    final Runnable progressTick = new Runnable() {
+        @Override
+        public void run() {
+            updateProgress(false);
+            handler.postDelayed(this, 500);
         }
     };
 
@@ -231,14 +248,22 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     protected void onResume() {
         super.onResume();
         handler.post(tick);
+        handler.post(progressTick);
         np.start();
         updateMusic();
+        if (launching) {
+            // coming back from an app: tiles turnstile back in
+            launching = false;
+            resetList();
+            if (page == 0) animateTilesIn();
+        }
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         handler.removeCallbacks(tick);
+        handler.removeCallbacks(progressTick);
         np.stop();
         if (dragging) endDrag();
     }
@@ -517,6 +542,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         tileViews.clear();
         clockTime = clockDate = clockBattery = null;
         musicArt = null;
+        musicTile = musicFill = musicBar = null;
+        musicElapsed = musicTotal = null;
         int W = getResources().getDisplayMetrics().widthPixels;
         margin = dp(cols == 4 ? 12 : 8);
         gap = dp(cols == 4 ? 6 : 4);
@@ -664,6 +691,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         boolean wide = pin.size == 'w';
         int artSize = wide ? th : tw;
 
+        musicTile = t;
+        musicFill = null;
+        musicBar = null;
+        musicElapsed = null;
+        musicTotal = null;
+        lastTrackKey = null;
+        lastProgress = -1;
         musicArt = new ImageView(this);
         musicArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
         t.addView(musicArt, new FrameLayout.LayoutParams(artSize, wide ? th : th, Gravity.START));
@@ -681,7 +715,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         musicControls = null;
         musicScrim = null;
         musicPlay = null;
-        if (pin.size == 's') return;
+        if (pin.size == 's') {
+            t.addView(edgeBar(), new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM));
+            return;
+        }
 
         if (!wide) {
             musicScrim = new View(this);
@@ -704,16 +742,26 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             text.addView(musicSource);
             text.addView(musicTitle);
             text.addView(musicArtist);
+            LinearLayout.LayoutParams sp1 = new LinearLayout.LayoutParams(1, 0, 1f);
+            text.addView(new View(this), sp1);
+            text.addView(seekBar(), new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(14)));
+            LinearLayout times = new LinearLayout(this);
+            musicElapsed = label("", 11);
+            musicElapsed.setAlpha(0.85f);
+            musicTotal = label("", 11);
+            musicTotal.setAlpha(0.6f);
+            musicTotal.setGravity(Gravity.END);
+            times.addView(musicElapsed, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            times.addView(musicTotal, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            text.addView(times);
             LinearLayout ctl = new LinearLayout(this);
             ctl.setGravity(Gravity.CENTER_VERTICAL);
-            ctl.setPadding(0, dp(4), 0, 0);
             ctl.addView(control(Icon.PREV, v -> np.prev()), new LinearLayout.LayoutParams(dp(44), dp(40)));
             musicPlay = control(Icon.PLAY, v -> np.playPause());
             ctl.addView(musicPlay, new LinearLayout.LayoutParams(dp(52), dp(40)));
             ctl.addView(control(Icon.NEXT, v -> np.next()), new LinearLayout.LayoutParams(dp(44), dp(40)));
             musicControls = ctl;
-            LinearLayout.LayoutParams sp1 = new LinearLayout.LayoutParams(1, 0, 1f);
-            text.addView(new View(this), sp1);
             text.addView(ctl);
             FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
                     tw - artSize, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END);
@@ -727,7 +775,103 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                     Gravity.BOTTOM));
             musicPlay = control(Icon.PLAY, v -> np.playPause());
             t.addView(musicPlay, new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP | Gravity.END));
+            t.addView(edgeBar(), new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM));
         }
+    }
+
+    /** Thin progress strip along a tile's bottom edge. */
+    View edgeBar() {
+        FrameLayout bar = new FrameLayout(this);
+        bar.setBackgroundColor(0x33FFFFFF);
+        musicFill = new View(this);
+        musicFill.setBackgroundColor(Color.WHITE);
+        musicFill.setPivotX(0);
+        musicFill.setScaleX(0);
+        bar.addView(musicFill, match());
+        musicBar = bar;
+        bar.setVisibility(View.INVISIBLE);
+        return bar;
+    }
+
+    /** Progress track for the wide tile; tap or drag along it to seek. */
+    View seekBar() {
+        FrameLayout hit = new FrameLayout(this);
+        FrameLayout track = new FrameLayout(this);
+        track.setBackgroundColor(0x40FFFFFF);
+        musicFill = new View(this);
+        musicFill.setBackgroundColor(Color.WHITE);
+        musicFill.setPivotX(0);
+        musicFill.setScaleX(0);
+        track.addView(musicFill, match());
+        hit.addView(track, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.CENTER_VERTICAL));
+        musicBar = hit;
+        hit.setVisibility(View.INVISIBLE);
+        hit.setOnTouchListener((v, ev) -> {
+            if (editMode || !np.canSeek()) return false;
+            int a = ev.getActionMasked();
+            float f = Math.max(0, Math.min(1, ev.getX() / Math.max(1, v.getWidth())));
+            if (a == MotionEvent.ACTION_DOWN) {
+                v.getParent().requestDisallowInterceptTouchEvent(true);
+                track.animate().scaleY(2.2f).setDuration(120).start();
+            }
+            if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE) {
+                musicFill.animate().cancel();
+                musicFill.setScaleX(f);
+                if (musicElapsed != null) musicElapsed.setText(fmt((long) (f * np.duration())));
+            } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                track.animate().scaleY(1f).setDuration(160).start();
+                if (a == MotionEvent.ACTION_UP) {
+                    np.seekTo((long) (f * np.duration()));
+                    lastProgress = f;
+                }
+            }
+            return true;
+        });
+        return hit;
+    }
+
+    static String fmt(long ms) {
+        long s = Math.max(0, ms / 1000);
+        long h = s / 3600;
+        if (h > 0) return String.format(Locale.ROOT, "%d:%02d:%02d", h, (s / 60) % 60, s % 60);
+        return String.format(Locale.ROOT, "%d:%02d", s / 60, s % 60);
+    }
+
+    /** Moves the progress bar smoothly; big jumps (new song, seek) ease in instead. */
+    void updateProgress(boolean snap) {
+        if (musicFill == null || musicBar == null) return;
+        long d = np.duration();
+        long p = np.position();
+        if (d <= 0 || p < 0) {
+            if (musicBar.getVisibility() == View.VISIBLE) {
+                musicBar.animate().alpha(0f).setDuration(200)
+                        .withEndAction(() -> musicBar.setVisibility(View.INVISIBLE)).start();
+            }
+            if (musicElapsed != null) musicElapsed.setText("");
+            if (musicTotal != null) musicTotal.setText("");
+            lastProgress = -1;
+            return;
+        }
+        if (musicBar.getVisibility() != View.VISIBLE) {
+            musicBar.setVisibility(View.VISIBLE);
+            musicBar.setAlpha(0f);
+            musicBar.animate().alpha(1f).setDuration(250).start();
+        }
+        float f = Math.min(1f, p / (float) d);
+        if (snap || lastProgress < 0 || Math.abs(f - lastProgress) > 0.03f) {
+            musicFill.animate().scaleX(f).setDuration(450)
+                    .setInterpolator(new DecelerateInterpolator(2f)).start();
+        } else {
+            // glide continuously to where we'll be at the next tick
+            float next = np.isPlaying() ? Math.min(1f, (p + 500) / (float) d) : f;
+            musicFill.animate().scaleX(next).setDuration(500)
+                    .setInterpolator(new LinearInterpolator()).start();
+        }
+        lastProgress = f;
+        if (musicElapsed != null) musicElapsed.setText(fmt(p));
+        if (musicTotal != null) musicTotal.setText(fmt(d));
     }
 
     Icon control(int type, View.OnClickListener l) {
@@ -742,13 +886,44 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     void updateMusic() {
         if (musicArt == null) return;
+        String key = np.hasSession() && np.title() != null
+                ? np.title() + "\u0000" + np.artist() + "\u0000" + np.pkg() : "";
+        boolean changed = lastTrackKey != null && !key.equals(lastTrackKey);
+        lastTrackKey = key;
+        if (changed && musicTile != null && page == 0 && !editMode && musicTile.isShown()) {
+            flipTile(musicTile, this::applyMusic);
+        } else {
+            applyMusic();
+        }
+    }
+
+    /** Windows Phone live tile flip: fold away, swap content, fold back in. */
+    void flipTile(final View t, final Runnable swap) {
+        t.setCameraDistance(9000f * density);
+        t.setPivotY(t.getHeight() / 2f);
+        t.animate().cancel();
+        t.animate().rotationX(90f).setDuration(170).setStartDelay(0)
+                .setInterpolator(new AccelerateInterpolator(1.4f))
+                .withEndAction(() -> {
+                    swap.run();
+                    t.setRotationX(-90f);
+                    t.animate().rotationX(0f).setDuration(260)
+                            .setInterpolator(new DecelerateInterpolator(1.6f)).withEndAction(null).start();
+                }).start();
+    }
+
+    void applyMusic() {
+        if (musicArt == null) return;
         boolean access = np.hasAccess();
         Bitmap art = access ? np.art() : null;
         musicArt.setImageBitmap(art);
         musicNote.setVisibility(art == null ? View.VISIBLE : View.GONE);
         if (musicScrim != null) musicScrim.setVisibility(art == null ? View.GONE : View.VISIBLE);
         if (np.pkg() != null) sp.edit().putString("lastPlayer", np.pkg()).apply();
-        if (musicTitle == null) return;
+        if (musicTitle == null) {
+            updateProgress(true);
+            return;
+        }
 
         String title, artist, source;
         if (!np.hasSession() || np.title() == null) {
@@ -763,7 +938,18 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         musicTitle.setText(title);
         musicArtist.setText(artist);
         if (musicSource != null) musicSource.setText(source.toUpperCase(Locale.getDefault()));
-        if (musicPlay != null) musicPlay.setType(np.isPlaying() ? Icon.PAUSE : Icon.PLAY);
+        boolean playing = np.isPlaying();
+        if (musicPlay != null) {
+            musicPlay.setType(playing ? Icon.PAUSE : Icon.PLAY);
+            if (playing != lastPlaying) {
+                musicPlay.setScaleX(0.6f);
+                musicPlay.setScaleY(0.6f);
+                musicPlay.animate().scaleX(1f).scaleY(1f).setDuration(260)
+                        .setInterpolator(new OvershootInterpolator(2.5f)).start();
+            }
+        }
+        lastPlaying = playing;
+        updateProgress(true);
     }
 
     String appName(String pkg) {
@@ -911,10 +1097,16 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             v.setCameraDistance(8000f * density);
             v.setPivotX(0f);
             v.setPivotY(lp.height / 2f);
+            v.animate().cancel();
             v.setAlpha(0f);
-            v.setRotationY(-60f);
+            v.setRotationY(-70f);
+            v.setRotationX(0f);
+            v.setScaleX(1f);
+            v.setScaleY(1f);
+            long delay = (long) (Math.max(0, v.getTranslationY() - startScroll.getScrollY())
+                    / Math.max(1, unit + gap)) * 35L + (long) (v.getTranslationX() / Math.max(1, unit + gap)) * 10L;
             v.animate().alpha(1f).rotationY(0f)
-                    .setStartDelay(Math.min(i * 22L, 380L)).setDuration(340)
+                    .setStartDelay(Math.min(delay, 420L)).setDuration(360)
                     .setInterpolator(new DecelerateInterpolator(1.6f))
                     .withEndAction(() -> {
                         v.setPivotX(v.getWidth() / 2f);
@@ -1065,16 +1257,23 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
             return;
         }
+        View tile = tileViews.get(pin);
         if (pin.key.equals(CLOCK)) {
-            try {
-                startActivity(new Intent(AlarmClock.ACTION_SHOW_ALARMS)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            } catch (Exception ignored) {
-            }
+            turnstileOut(tile, () -> {
+                try {
+                    startActivity(new Intent(AlarmClock.ACTION_SHOW_ALARMS)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+                } catch (Exception ex) {
+                    launchFailed();
+                }
+            });
         } else if (pin.key.equals(MUSIC)) {
-            openMusic();
+            if (!np.hasAccess() && !np.hasSession()) showMusicSetup();
+            else turnstileOut(tile, this::openPlayer);
         } else {
-            launch(byKey.get(pin.key));
+            final AppEntry e = byKey.get(pin.key);
+            turnstileOut(tile, () -> launch(e));
         }
     }
 
@@ -1307,7 +1506,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         nlp.leftMargin = dp(14);
         row.addView(name, nlp);
 
-        row.setOnClickListener(v -> launch(e));
+        row.setOnClickListener(v -> {
+            hideKeyboard();
+            turnstileList(row, () -> launch(e));
+        });
         row.setOnLongClickListener(v -> {
             showAppMenu(e);
             return true;
@@ -1353,6 +1555,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(s, s);
             lp.setMargins(0, 0, i % per == per - 1 ? 0 : g, g);
             row.addView(t, lp);
+            t.setCameraDistance(8000f * density);
+            t.setAlpha(0f);
+            t.setRotationX(-80f);
+            t.animate().alpha(1f).rotationX(0f).setStartDelay(i * 14L).setDuration(260)
+                    .setInterpolator(new DecelerateInterpolator(1.6f)).start();
         }
         ScrollView sv = new ScrollView(this);
         sv.addView(col);
@@ -1362,14 +1569,96 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     // ------------------------------------------------------------------ actions / menus
 
     void launch(AppEntry e) {
-        if (e == null) return;
+        if (e == null) {
+            launchFailed();
+            return;
+        }
         try {
             startActivity(new Intent(Intent.ACTION_MAIN)
                     .addCategory(Intent.CATEGORY_LAUNCHER)
                     .setComponent(e.cn)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
         } catch (Exception ex) {
             Toast.makeText(this, "Can't open " + e.label, Toast.LENGTH_SHORT).show();
+            launchFailed();
+        }
+    }
+
+    /** Nothing opened: bring the screen straight back. */
+    void launchFailed() {
+        launching = false;
+        resetList();
+        animateTilesIn();
+    }
+
+    /**
+     * Windows Phone turnstile: tiles swing away around the left edge, row by row,
+     * with the tapped tile going last, then the app opens.
+     */
+    void turnstileOut(View tapped, Runnable then) {
+        if (launching) return;
+        launching = true;
+        long last = 0;
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        int scroll = startScroll.getScrollY();
+        for (Map.Entry<Pin, View> en : tileViews.entrySet()) {
+            View v = en.getValue();
+            if (v == tapped) continue;
+            float y = v.getTranslationY() - scroll;
+            if (y + v.getHeight() < 0 || y > screenH) continue; // off screen
+            long delay = (long) (Math.max(0, y) / Math.max(1, unit + gap)) * 30L
+                    + (long) (v.getTranslationX() / Math.max(1, unit + gap)) * 8L;
+            last = Math.max(last, delay);
+            swingOut(v, delay, 210);
+        }
+        if (tapped != null) {
+            last += 45;
+            swingOut(tapped, last, 230);
+        }
+        handler.postDelayed(then, last + 190);
+        handler.postDelayed(this::launchWatchdog, last + 1500);
+    }
+
+    /** If nothing actually opened (no player, blocked intent), bring the tiles back. */
+    void launchWatchdog() {
+        if (launching && hasWindowFocus()) launchFailed();
+    }
+
+    void swingOut(View v, long delay, long dur) {
+        v.animate().cancel();
+        v.setCameraDistance(8000f * density);
+        v.setPivotX(0f);
+        v.setPivotY(v.getHeight() / 2f);
+        v.animate().rotationY(85f).alpha(0f).scaleX(1f).scaleY(1f).rotationX(0f)
+                .setStartDelay(delay).setDuration(dur)
+                .setInterpolator(new AccelerateInterpolator(1.6f)).withEndAction(null).start();
+    }
+
+    /** Same idea for the app list: visible rows swing away top to bottom. */
+    void turnstileList(View tapped, Runnable then) {
+        if (launching) return;
+        launching = true;
+        int top = allScroll.getScrollY(), bottom = top + allScroll.getHeight();
+        long delay = 0;
+        for (int i = 0; i < allList.getChildCount(); i++) {
+            View v = allList.getChildAt(i);
+            if (v == tapped || v.getBottom() < top || v.getTop() > bottom) continue;
+            swingOut(v, delay, 180);
+            delay += 18;
+        }
+        long end = delay + 40;
+        if (tapped != null) swingOut(tapped, end, 200);
+        handler.postDelayed(then, end + 170);
+        handler.postDelayed(this::launchWatchdog, end + 1500);
+    }
+
+    void resetList() {
+        for (int i = 0; i < allList.getChildCount(); i++) {
+            View v = allList.getChildAt(i);
+            v.animate().cancel();
+            v.setRotationY(0f);
+            v.setAlpha(1f);
         }
     }
 
@@ -1725,6 +2014,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 actions.get(idx).run();
             });
             col.addView(item);
+            item.setAlpha(0f);
+            item.setTranslationX(dp(48));
+            item.animate().alpha(1f).translationX(0f).setStartDelay(60 + i * 35L).setDuration(260)
+                    .setInterpolator(new DecelerateInterpolator(2f)).start();
         }
         showOverlay(dlg, col);
     }
@@ -1762,8 +2055,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
             // subtle parallax fade on the page being left
             float f = w == 0 ? 0 : -offset / w;
-            getChildAt(0).setAlpha(1f - 0.4f * f);
-            getChildAt(1).setAlpha(0.6f + 0.4f * f);
+            View start = getChildAt(0), list = getChildAt(1);
+            start.setAlpha(1f - 0.5f * f);
+            start.setScaleX(1f - 0.06f * f);
+            start.setScaleY(1f - 0.06f * f);
+            list.setAlpha(0.5f + 0.5f * f);
+            // the list header slides a little slower than the page for depth
+            list.setTranslationX(offset + w + (1f - f) * w * 0.12f);
         }
 
         @Override

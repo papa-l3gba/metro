@@ -47,6 +47,7 @@ final class NowPlaying {
     // fallback state from player broadcasts
     private String fbTitle, fbArtist, fbPkg;
     private boolean fbPlaying;
+    private long fbDuration, fbPos = -1, fbPosAt;
 
     private static final String PA = "com.maxmpz.audioplayer";
     private static final String SPOTIFY = "com.spotify.music";
@@ -63,8 +64,16 @@ final class NowPlaying {
                     if (t != null) {
                         fbTitle = t.getString("title");
                         fbArtist = t.getString("artist");
+                        fbDuration = t.getInt("dur", 0) * 1000L;
+                        fbPos = 0;
+                        fbPosAt = SystemClock.elapsedRealtime();
                     }
+                } else if (a.endsWith("TPOS_SYNC")) {
+                    fbPos = i.getIntExtra("pos", 0) * 1000L;
+                    fbPosAt = SystemClock.elapsedRealtime();
                 } else if (a.endsWith("STATUS_CHANGED")) {
+                    fbPos = position();
+                    fbPosAt = SystemClock.elapsedRealtime();
                     if (i.hasExtra("state")) fbPlaying = i.getIntExtra("state", 0) == 1;
                     else fbPlaying = !i.getBooleanExtra("paused", true);
                 }
@@ -131,6 +140,7 @@ final class NowPlaying {
             IntentFilter f = new IntentFilter();
             f.addAction(PA + ".TRACK_CHANGED");
             f.addAction(PA + ".STATUS_CHANGED");
+            f.addAction(PA + ".TPOS_SYNC");
             f.addAction(SPOTIFY + ".metadatachanged");
             f.addAction(SPOTIFY + ".playbackstatechanged");
             f.addAction("com.android.music.metachanged");
@@ -245,6 +255,40 @@ final class NowPlaying {
         CharSequence t = m.getText(MediaMetadata.METADATA_KEY_TITLE);
         if (t == null) t = m.getText(MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
         return t == null ? null : t.toString();
+    }
+
+    /** Track length in ms, or 0 if unknown. */
+    long duration() {
+        if (ctrl == null) return fbDuration;
+        MediaMetadata m = ctrl.getMetadata();
+        return m == null ? 0 : Math.max(0, m.getLong(MediaMetadata.METADATA_KEY_DURATION));
+    }
+
+    /** Current position in ms, extrapolated while playing, or -1 if unknown. */
+    long position() {
+        long now = SystemClock.elapsedRealtime();
+        if (ctrl == null) {
+            if (fbPos < 0) return -1;
+            return fbPos + (fbPlaying ? now - fbPosAt : 0);
+        }
+        PlaybackState s = ctrl.getPlaybackState();
+        if (s == null || s.getPosition() < 0) return -1;
+        long p = s.getPosition();
+        if (s.getState() == PlaybackState.STATE_PLAYING && s.getLastPositionUpdateTime() > 0) {
+            p += (long) ((now - s.getLastPositionUpdateTime()) * s.getPlaybackSpeed());
+        }
+        long d = duration();
+        return d > 0 ? Math.min(p, d) : p;
+    }
+
+    boolean canSeek() {
+        if (ctrl == null) return false;
+        PlaybackState s = ctrl.getPlaybackState();
+        return s != null && (s.getActions() & PlaybackState.ACTION_SEEK_TO) != 0;
+    }
+
+    void seekTo(long ms) {
+        if (canSeek()) ctrl.getTransportControls().seekTo(ms);
     }
 
     String artist() {
