@@ -29,6 +29,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.AlarmClock;
 import android.provider.MediaStore;
 import android.util.Size;
@@ -45,6 +46,9 @@ import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.view.WindowManager;
 import android.view.animation.AccelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
@@ -97,7 +101,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     static final String MUSIC = "music";
     static final String WEATHER = "weather";
     static final String PHOTOS = "photos";
-    static final int REQ_PICTURE = 11, REQ_BACKUP = 12, REQ_RESTORE = 13, REQ_PHOTOS = 14;
+    static final int REQ_PICTURE = 11, REQ_BACKUP = 12, REQ_RESTORE = 13, REQ_PHOTOS = 14, REQ_AUDIO = 15;
+    static final String[] SPEED_NAMES = {"slow", "normal", "fast"};
+    static final int[] SPEED_GAP = {6000, 3500, 2200}, SPEED_ANIM = {800, 600, 420};
     static final String[] BG_NAMES = {"black", "phone wallpaper", "my picture"};
     static final int[] ALPHAS = {100, 80, 60, 40};
     static final String[] ALPHA_NAMES = {"solid", "slightly see-through", "see-through", "glass"};
@@ -191,21 +197,28 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         View[] pages;
         int idx;
         boolean photos;
+        ValueAnimator anim;
     }
 
     final List<Live> lives = new ArrayList<>();
     int liveTurn;
-    TextView wxTemp, wxCity, wxDesc, wxHiLo, wxTemp2;
+    TextView wxTemp, wxCity, wxDesc, wxHiLo;
     Icon wxIcon;
     TextView clockDay, clockBigDate, clockMonth;
     ImageView musicArtFull;
     List<Long> photoIds;
+    List<Long> albumIds;
+    int albumPos;
+    boolean musicIdle = true;
+    int liveSpeed;
+    long lastScrollAt;
+    int bgGen;
 
     final Runnable liveTick = new Runnable() {
         @Override
         public void run() {
             advanceLive();
-            handler.postDelayed(this, 3500);
+            handler.postDelayed(this, SPEED_GAP[liveSpeed]);
         }
     };
 
@@ -268,6 +281,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         bgMode = sp.getInt("bgMode", sp.getBoolean("wallpaper", false) ? 1 : 0);
         tileAlpha = sp.getInt("tileAlpha", 100);
         motion = sp.getBoolean("motion", true);
+        liveSpeed = Math.max(0, Math.min(2, sp.getInt("liveSpeed", 1)));
         badges = sp.getBoolean("badges", true);
         weather = new Weather(sp);
         cols = sp.getInt("cols", 4);
@@ -308,7 +322,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         resumed = true;
         handler.post(tick);
         handler.post(progressTick);
-        handler.postDelayed(liveTick, 3500);
+        handler.postDelayed(liveTick, SPEED_GAP[liveSpeed]);
         np.start();
         updateMusic();
         settleTiles();
@@ -324,6 +338,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         handler.removeCallbacks(tick);
         handler.removeCallbacks(progressTick);
         handler.removeCallbacks(liveTick);
+        snapLives();
         MediaListener.listener = null;
         np.stop();
         if (dragging) endDrag();
@@ -456,7 +471,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         startPage.addView(paletteBar, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(64), Gravity.BOTTOM));
 
-        startScroll.getViewTreeObserver().addOnScrollChangedListener(this::parallax);
+        startScroll.getViewTreeObserver().addOnScrollChangedListener(() -> {
+            lastScrollAt = SystemClock.uptimeMillis();
+            parallax();
+        });
 
         pager = new Pager(this);
         pager.addView(startPage, match());
@@ -489,21 +507,51 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     void applyBackground() {
         boolean showsBg = bgMode != 0;
-        Bitmap pic = null;
+        final int gen = ++bgGen;
         if (bgMode == 2) {
-            File f = new File(getFilesDir(), "background.jpg");
-            if (f.exists()) pic = BitmapFactory.decodeFile(f.getPath());
-            if (pic == null) bgMode = 0;
-        }
-        bgImage.setImageBitmap(pic);
-        bgImage.setVisibility(pic != null ? View.VISIBLE : View.GONE);
-        if (bgMode == 1) {
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER);
-            getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            // decode off the main thread, sized to the screen, so switching never stalls or runs out of memory
+            final File f = new File(getFilesDir(), "background.jpg");
+            final int W = getResources().getDisplayMetrics().widthPixels;
+            final int H = getResources().getDisplayMetrics().heightPixels;
+            bg.execute(() -> {
+                Bitmap pic = null;
+                try {
+                    if (f.exists()) {
+                        BitmapFactory.Options o = new BitmapFactory.Options();
+                        o.inJustDecodeBounds = true;
+                        BitmapFactory.decodeFile(f.getPath(), o);
+                        int sample = 1;
+                        while (o.outWidth / (sample * 2) >= W * 1.25f && o.outHeight / (sample * 2) >= H * 1.25f) {
+                            sample *= 2;
+                        }
+                        BitmapFactory.Options o2 = new BitmapFactory.Options();
+                        o2.inSampleSize = sample;
+                        pic = BitmapFactory.decodeFile(f.getPath(), o2);
+                    }
+                } catch (Throwable ignored) {
+                }
+                final Bitmap done = pic;
+                handler.post(() -> {
+                    if (gen != bgGen) return;
+                    if (done == null) {
+                        setBgMode(0);
+                        return;
+                    }
+                    bgImage.setImageBitmap(done);
+                    bgImage.setAlpha(0f);
+                    bgImage.setVisibility(View.VISIBLE);
+                    bgImage.animate().alpha(1f).setDuration(250).start();
+                    parallax();
+                });
+            });
         } else {
-            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER);
-            getWindow().setBackgroundDrawable(new ColorDrawable(Color.BLACK));
+            bgImage.animate().cancel();
+            bgImage.setImageBitmap(null);
+            bgImage.setVisibility(View.GONE);
         }
+        // The theme always shows the phone wallpaper behind Metro; black and picture modes simply
+        // cover it. Toggling the wallpaper flag at runtime is what glitched on some devices.
+        getWindow().setBackgroundDrawable(new ColorDrawable(bgMode == 1 ? Color.TRANSPARENT : Color.BLACK));
         root.setBackgroundColor(bgMode == 1 ? Color.TRANSPARENT : Color.BLACK);
         showsBg = bgMode != 0;
         getWindow().setStatusBarColor(showsBg ? 0x55000000 : Color.BLACK);
@@ -558,10 +606,16 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             sp.edit().putBoolean("musicSeeded", true).apply();
             savePins();
         }
-        // ...and the weather tile once, next to it.
-        if (!sp.getBoolean("weatherSeeded", false)) {
-            if (!isPinned(WEATHER)) pins.add(Math.min(2, pins.size()), new Pin(WEATHER, 'm'));
-            sp.edit().putBoolean("weatherSeeded", true).apply();
+        // Weather now lives inside the clock tile, so the old separate weather tile goes away.
+        boolean hadWeather = false;
+        for (int i = pins.size() - 1; i >= 0; i--) {
+            if (pins.get(i).key.equals(WEATHER)) {
+                pins.remove(i);
+                hadWeather = true;
+            }
+        }
+        if (hadWeather) {
+            if (!isPinned(CLOCK)) pins.add(0, new Pin(CLOCK, 'w'));
             savePins();
         }
     }
@@ -576,7 +630,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         pins.clear();
         pins.add(new Pin(CLOCK, 'w'));
         pins.add(new Pin(MUSIC, 'w'));
-        pins.add(new Pin(WEATHER, 'm'));
         Set<String> used = new HashSet<>();
         int fiio = 0;
         for (AppEntry e : apps) {
@@ -637,7 +690,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     boolean valid(Pin p) {
-        return p.key.equals(CLOCK) || p.key.equals(MUSIC) || p.key.equals(WEATHER)
+        return p.key.equals(CLOCK) || p.key.equals(MUSIC)
                 || p.key.equals(PHOTOS) || byKey.containsKey(p.key);
     }
 
@@ -646,7 +699,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         tileViews.clear();
         clockTime = clockDate = null;
         clockDay = clockBigDate = clockMonth = null;
-        wxTemp = wxCity = wxDesc = wxHiLo = wxTemp2 = null;
+        wxTemp = wxCity = wxDesc = wxHiLo = null;
         wxIcon = null;
         musicArtFull = null;
         lives.clear();
@@ -729,13 +782,15 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     View makeTile(final Pin pin, int tw, int th) {
         FrameLayout t = new FrameLayout(this);
         t.setBackgroundColor(tileBg(colorFor(pin.key)));
+        // sliding pages must never draw outside their own tile
+        t.setClipChildren(true);
+        t.setOutlineProvider(ViewOutlineProvider.BOUNDS);
+        t.setClipToOutline(true);
 
         if (pin.key.equals(CLOCK)) {
-            buildClockTile(t, pin);
+            buildClockTile(t, pin, tw, th);
         } else if (pin.key.equals(MUSIC)) {
             buildMusicTile(t, pin, tw, th);
-        } else if (pin.key.equals(WEATHER)) {
-            buildWeatherTile(t, pin, tw, th);
         } else if (pin.key.equals(PHOTOS)) {
             buildPhotosTile(t, pin, tw, th);
         } else {
@@ -816,7 +871,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     /** Windows 10 Mobile style clock: big thin time over the day, date slides in. */
-    void buildClockTile(FrameLayout t, Pin pin) {
+    void buildClockTile(FrameLayout t, Pin pin, int tw, int th) {
         boolean small = pin.size == 's', wide = pin.size == 'w';
         FrameLayout front = page();
         LinearLayout ll = new LinearLayout(this);
@@ -852,7 +907,37 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         side.addView(clockMonth);
         bl.addView(side);
         back.addView(bl, match());
-        addLive(pin, t, front, back);
+        addLive(pin, t, front, back, weatherPage(wide, th));
+    }
+
+    /** The Windows 10 Mobile clock tile's weather side: icon, temperature, sky, high/low, city. */
+    FrameLayout weatherPage(boolean wide, int th) {
+        FrameLayout w = page();
+        w.setTag("weather");
+        wxIcon = new Icon(this, Icon.CLOUD, 0f);
+        int ig = (int) (th * (wide ? 0.40f : 0.32f));
+        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(ig, ig, Gravity.TOP | Gravity.START);
+        ilp.setMargins(dp(12), dp(12), 0, 0);
+        w.addView(wxIcon, ilp);
+        wxTemp = text(wide ? 50 : 34, true);
+        FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+        tlp.setMargins(0, dp(wide ? 8 : 10), dp(12), 0);
+        w.addView(wxTemp, tlp);
+        LinearLayout bl = new LinearLayout(this);
+        bl.setOrientation(LinearLayout.VERTICAL);
+        bl.setPadding(dp(12), 0, dp(10), dp(10));
+        wxDesc = text(wide ? 17 : 13, false);
+        wxHiLo = text(wide ? 13 : 11, true);
+        wxHiLo.setAlpha(0.85f);
+        wxCity = text(wide ? 13 : 11, false);
+        wxCity.setAlpha(0.85f);
+        bl.addView(wxDesc);
+        bl.addView(wxHiLo);
+        bl.addView(wxCity);
+        w.addView(bl, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+        return w;
     }
 
     void buildMusicTile(FrameLayout t, Pin pin, int tw, int th) {
@@ -958,72 +1043,30 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     // ------------------------------------------------------------------ weather tile
 
-    void buildWeatherTile(FrameLayout t, Pin pin, int tw, int th) {
-        boolean small = pin.size == 's', wide = pin.size == 'w';
-        FrameLayout front = page();
-        wxIcon = new Icon(this, Icon.CLOUD, 0f);
-        int ig = small ? (int) (tw * 0.42f) : (int) (th * 0.38f);
-        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(ig, ig,
-                small ? Gravity.TOP | Gravity.CENTER_HORIZONTAL : Gravity.TOP | Gravity.START);
-        ilp.setMargins(small ? 0 : dp(12), dp(small ? 8 : 12), 0, 0);
-        front.addView(wxIcon, ilp);
-        wxTemp = text(small ? 15 : wide ? 46 : 34, true);
-        FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                small ? Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL
-                        : wide ? Gravity.TOP | Gravity.END : Gravity.BOTTOM | Gravity.START);
-        tlp.setMargins(dp(12), dp(10), dp(12), dp(small ? 6 : 26));
-        front.addView(wxTemp, tlp);
-        if (small) {
-            t.addView(front, match());
-            return;
-        }
-        wxCity = text(12, false);
-        wxCity.setPadding(dp(12), 0, dp(10), dp(8));
-        front.addView(wxCity, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
-
-        FrameLayout back = page();
-        LinearLayout bl = new LinearLayout(this);
-        bl.setOrientation(LinearLayout.VERTICAL);
-        bl.setGravity(Gravity.BOTTOM | Gravity.START);
-        bl.setPadding(dp(12), dp(8), dp(10), dp(10));
-        wxTemp2 = text(wide ? 30 : 24, true);
-        wxDesc = text(wide ? 16 : 13, false);
-        wxHiLo = text(wide ? 14 : 12, true);
-        wxHiLo.setAlpha(0.85f);
-        bl.addView(wxTemp2);
-        bl.addView(wxDesc);
-        bl.addView(wxHiLo);
-        back.addView(bl, match());
-        addLive(pin, t, front, back);
-    }
-
     void updateWeather() {
         if (wxTemp == null) return;
         String unit = "°";
         if (!weather.hasPlace()) {
-            wxTemp.setText("set city");
-            wxTemp.setTextSize(wxCity == null ? 11 : 18);
-            wxIcon.setType(Icon.SUN);
-            if (wxCity != null) wxCity.setText("weather");
+            wxTemp.setText("");
+            wxIcon.setType(Icon.PARTLY);
+            wxDesc.setText("weather");
+            wxHiLo.setText("");
+            wxCity.setText("tap here to choose your city");
             return;
         }
         if (!weather.hasReading()) {
             wxTemp.setText("--" + unit);
             wxIcon.setType(Icon.CLOUD);
-            if (wxCity != null) wxCity.setText(shortCity());
+            wxDesc.setText("updating...");
+            wxHiLo.setText("");
+            wxCity.setText(shortCity());
             return;
         }
-        String t = weather.temp() + unit;
-        wxTemp.setText(t);
+        wxTemp.setText(weather.temp() + unit);
         wxIcon.setType(Weather.icon(weather.code(), weather.isDay()));
-        if (wxCity != null) wxCity.setText(shortCity());
-        if (wxTemp2 != null) {
-            wxTemp2.setText(t + "  " + shortCity());
-            wxDesc.setText(Weather.describe(weather.code()));
-            wxHiLo.setText("high " + weather.high() + unit + "  low " + weather.low() + unit);
-        }
+        wxDesc.setText(Weather.describe(weather.code()));
+        wxHiLo.setText(weather.high() + unit + " / " + weather.low() + unit);
+        wxCity.setText(shortCity());
     }
 
     String shortCity() {
@@ -1127,42 +1170,153 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** Every few seconds one live tile slides to its next page, taking turns. */
     void advanceLive() {
-        if (!resumed || page != 0 || editMode || lives.isEmpty()) return;
+        if (!resumed || page != 0 || editMode || dragging || lives.isEmpty()) return;
+        // hold still while the start screen is being scrolled so scrolling stays smooth
+        if (SystemClock.uptimeMillis() - lastScrollAt < 900) return;
         for (int k = 0; k < lives.size(); k++) {
             final Live l = lives.get((liveTurn + k) % lives.size());
             if (!liveAllowed(l) || !l.tile.isShown()) continue;
-            if (l.pin.key.equals(MUSIC) && (musicArtFull == null || musicArtFull.getDrawable() == null)) {
+            boolean music = l.pin.key.equals(MUSIC);
+            if (music && musicIdle && !hasAudioAccess()) {
+                askAudioOnce();
+                if (l.idx != 0) showPage(l, 0, false);
+                continue;
+            }
+            if (music && !musicIdle && (musicArtFull == null || musicArtFull.getDrawable() == null)) {
                 if (l.idx != 0) showPage(l, 0, false);
                 continue;
             }
             liveTurn = (liveTurn + k + 1) % lives.size();
             final int next = (l.idx + 1) % l.pages.length;
             if (l.photos) loadPhoto(l, next, () -> showPage(l, next, true));
+            else if (music && musicIdle && next == 1) loadCover(() -> showPage(l, next, true));
             else showPage(l, next, true);
             return;
         }
     }
 
-    void showPage(Live l, int next, boolean animate) {
+    /** Slides page `next` up into the tile. Always ends in a clean state, even if interrupted. */
+    void showPage(final Live l, final int next, boolean animate) {
+        if (l.anim != null) l.anim.cancel(); // its end listener snaps the old slide into place
         if (next == l.idx) return;
-        View cur = l.pages[l.idx], nxt = l.pages[next];
-        int h = Math.max(1, l.tile.getHeight());
+        final View cur = l.pages[l.idx], nxt = l.pages[next];
+        final int h = Math.max(1, l.tile.getHeight());
         l.idx = next;
+        for (View p : l.pages) {
+            p.animate().cancel();
+            if (p != cur && p != nxt) {
+                p.setVisibility(View.INVISIBLE);
+                p.setTranslationY(0);
+            }
+        }
         nxt.setVisibility(View.VISIBLE);
         if (!animate) {
             cur.setVisibility(View.INVISIBLE);
+            cur.setTranslationY(0);
             nxt.setTranslationY(0);
             return;
         }
         nxt.setTranslationY(h);
-        nxt.animate().translationY(0).setDuration(600)
-                .setInterpolator(new DecelerateInterpolator(2.2f)).start();
-        cur.animate().translationY(-h).setDuration(600)
-                .setInterpolator(new DecelerateInterpolator(2.2f))
-                .withEndAction(() -> {
+        ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
+        a.setDuration(SPEED_ANIM[liveSpeed]);
+        a.setInterpolator(new DecelerateInterpolator(2.2f));
+        a.addUpdateListener(va -> {
+            float f = (float) va.getAnimatedValue();
+            nxt.setTranslationY(h * (1f - f));
+            cur.setTranslationY(-h * f);
+        });
+        a.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator an) {
+                if (l.anim == an) l.anim = null;
+                if (l.pages[l.idx] != cur) {
                     cur.setVisibility(View.INVISIBLE);
                     cur.setTranslationY(0);
-                }).start();
+                }
+                l.pages[l.idx].setTranslationY(0);
+                l.pages[l.idx].setVisibility(View.VISIBLE);
+            }
+        });
+        l.anim = a;
+        a.start();
+    }
+
+    /** Finishes any slide in progress instantly, leaving every live tile on one whole page. */
+    void snapLives() {
+        for (Live l : lives) {
+            if (l.anim != null) l.anim.cancel();
+            for (int i = 0; i < l.pages.length; i++) {
+                l.pages[i].setTranslationY(0);
+                l.pages[i].setVisibility(i == l.idx ? View.VISIBLE : View.INVISIBLE);
+            }
+        }
+    }
+
+    boolean hasAudioAccess() {
+        String perm = Build.VERSION.SDK_INT >= 33
+                ? Manifest.permission.READ_MEDIA_AUDIO : Manifest.permission.READ_EXTERNAL_STORAGE;
+        return checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    void askAudio() {
+        String perm = Build.VERSION.SDK_INT >= 33
+                ? Manifest.permission.READ_MEDIA_AUDIO : Manifest.permission.READ_EXTERNAL_STORAGE;
+        requestPermissions(new String[]{perm}, REQ_AUDIO);
+    }
+
+    void askAudioOnce() {
+        if (sp.getBoolean("askedAudio", false)) return;
+        sp.edit().putBoolean("askedAudio", true).apply();
+        askAudio();
+    }
+
+    /** Puts a random album cover from the music library on the music tile while nothing plays. */
+    void loadCover(final Runnable then) {
+        final ImageView target = musicArtFull;
+        if (target == null) return;
+        final int w = Math.max(1, target.getWidth()), h = Math.max(1, target.getHeight());
+        bg.execute(() -> {
+            Bitmap bmp = null;
+            try {
+                if (albumIds == null) {
+                    List<Long> ids = new ArrayList<>();
+                    try (Cursor c = getContentResolver().query(MediaStore.Audio.Albums.EXTERNAL_CONTENT_URI,
+                            new String[]{MediaStore.Audio.Albums._ID}, null, null, null)) {
+                        while (c != null && c.moveToNext() && ids.size() < 2000) ids.add(c.getLong(0));
+                    }
+                    Collections.shuffle(ids, rnd);
+                    albumIds = ids;
+                    albumPos = 0;
+                }
+                for (int tries = 0; bmp == null && tries < 8 && !albumIds.isEmpty(); tries++) {
+                    long id = albumIds.get(albumPos++ % albumIds.size());
+                    bmp = albumArt(id, w, h);
+                }
+            } catch (Exception ignored) {
+            }
+            final Bitmap done = bmp;
+            handler.post(() -> {
+                if (done == null || target != musicArtFull || !musicIdle) return;
+                target.setImageBitmap(done);
+                if (then != null) then.run();
+            });
+        });
+    }
+
+    Bitmap albumArt(long id, int w, int h) {
+        Uri u = ContentUris.withAppendedId(MediaStore.Audio.Albums.EXTERNAL_CONTENT_URI, id);
+        try {
+            if (Build.VERSION.SDK_INT >= 29) return getContentResolver().loadThumbnail(u, new Size(w, h), null);
+            try (Cursor c = getContentResolver().query(u, new String[]{"album_art"}, null, null, null)) {
+                if (c != null && c.moveToFirst() && c.getString(0) != null) {
+                    BitmapFactory.Options o = new BitmapFactory.Options();
+                    o.inSampleSize = 2;
+                    return BitmapFactory.decodeFile(c.getString(0), o);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
     }
 
     /** Puts live tiles back on their first page (used when motion is switched off). */
@@ -1303,6 +1457,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** Puts every tile back to its resting state (no half-finished animation left behind). */
     void settleTiles() {
+        snapLives();
         for (View v : tileViews.values()) {
             v.animate().cancel();
             v.setRotationX(0f);
@@ -1319,8 +1474,21 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (musicArt == null) return;
         boolean access = np.hasAccess();
         Bitmap art = access ? np.art() : null;
+        boolean wasIdle = musicIdle;
+        musicIdle = !np.hasSession() || np.title() == null;
         musicArt.setImageBitmap(art);
-        if (musicArtFull != null) musicArtFull.setImageBitmap(art);
+        if (musicArtFull != null) {
+            if (!musicIdle) {
+                musicArtFull.setImageBitmap(art);
+            } else if (!wasIdle) {
+                // music stopped: back to the info side, library covers take over from here
+                musicArtFull.setImageBitmap(null);
+                for (Live l : lives) if (l.pin.key.equals(MUSIC)) showPage(l, 0, false);
+            }
+        }
+        if (musicIdle != wasIdle && !musicIdle) {
+            for (Live l : lives) if (l.pin.key.equals(MUSIC) && art == null) showPage(l, 0, false);
+        }
         musicNote.setVisibility(art == null ? View.VISIBLE : View.GONE);
         if (musicScrim != null) musicScrim.setVisibility(art == null ? View.GONE : View.VISIBLE);
         if (np.pkg() != null) sp.edit().putString("lastPlayer", np.pkg()).apply();
@@ -1666,18 +1834,17 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
         View tile = tileViews.get(pin);
         if (pin.key.equals(CLOCK)) {
+            for (Live l : lives) {
+                if (l.pin == pin && "weather".equals(l.pages[l.idx].getTag())) {
+                    showCityPicker();
+                    return;
+                }
+            }
             startFrom(new Intent(AlarmClock.ACTION_SHOW_ALARMS)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), tile, null);
         } else if (pin.key.equals(MUSIC)) {
             if (!np.hasAccess() && !np.hasSession()) showMusicSetup();
             else openPlayer(tile);
-        } else if (pin.key.equals(WEATHER)) {
-            if (!weather.hasPlace()) {
-                showCityPicker();
-            } else {
-                Toast.makeText(this, "updating weather for " + shortCity(), Toast.LENGTH_SHORT).show();
-                weather.refresh(true, this::updateWeather);
-            }
         } else if (pin.key.equals(PHOTOS)) {
             if (!hasPhotoAccess()) {
                 askPhotos();
@@ -2373,6 +2540,16 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             if (!motion) resetLives();
             refresh.run();
         });
+        settingsItem(col, "slide speed", SPEED_NAMES[liveSpeed], 0, () -> {
+            liveSpeed = (liveSpeed + 1) % SPEED_NAMES.length;
+            sp.edit().putInt("liveSpeed", liveSpeed).apply();
+            refresh.run();
+        });
+        settingsItem(col, "album covers", hasAudioAccess()
+                ? "on, the music tile shows your albums when nothing plays"
+                : "show your albums on the music tile. tap to allow", 0, () -> {
+            if (!hasAudioAccess()) askAudio();
+        });
 
         settingsItem(col, "weather city", weather.hasPlace() ? weather.city() : "not set. tap to choose", 0, () -> {
             showCityPicker();
@@ -2381,13 +2558,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             weather.setFahrenheit(!weather.fahrenheit());
             weather.refresh(true, this::updateWeather);
             refresh.run();
-        });
-        settingsItem(col, "weather tile", isPinned(WEATHER) ? "pinned to start" : "tap to pin it to start", 0, () -> {
-            if (!isPinned(WEATHER)) {
-                pinSpecial(WEATHER, 'm');
-                if (!weather.hasPlace()) showCityPicker();
-                refresh.run();
-            }
         });
         settingsItem(col, "photos tile", isPinned(PHOTOS) ? "pinned to start" : "a slideshow of your pictures. tap to pin", 0, () -> {
             if (!isPinned(PHOTOS)) {
@@ -2544,6 +2714,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             pinSpecial(PHOTOS, 'w');
             refreshSettings();
         }
+        if (req == REQ_AUDIO) {
+            albumIds = null;
+            refreshSettings();
+        }
     }
 
     @Override
@@ -2683,7 +2857,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                         if (imm != null) imm.hideSoftInputFromWindow(in.getWindowToken(), 0);
                         dlg.dismiss();
                         weather.setPlace(p);
-                        if (!isPinned(WEATHER)) pinSpecial(WEATHER, 'm');
+                        if (!isPinned(CLOCK)) pinSpecial(CLOCK, 'w');
                         updateWeather();
                         weather.refresh(true, this::updateWeather);
                         refreshSettings();

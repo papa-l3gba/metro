@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- photos tile, asked only when you add it -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <!-- album covers on the music tile when nothing plays -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
