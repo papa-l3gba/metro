@@ -246,6 +246,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        np.release();
         try {
             unregisterReceiver(pkgReceiver);
         } catch (Exception ignored) {
@@ -750,13 +751,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (musicTitle == null) return;
 
         String title, artist, source;
-        if (!access) {
-            title = "now playing";
-            artist = "tap to allow access";
-            source = "SET UP";
-        } else if (!np.hasSession() || np.title() == null) {
+        if (!np.hasSession() || np.title() == null) {
             title = "music";
-            artist = "nothing playing";
+            artist = access ? "nothing playing" : "tap for track info setup";
             source = appName(sp.getString("lastPlayer", null));
         } else {
             title = np.title();
@@ -766,11 +763,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         musicTitle.setText(title);
         musicArtist.setText(artist);
         if (musicSource != null) musicSource.setText(source.toUpperCase(Locale.getDefault()));
-        if (musicPlay != null) {
-            musicPlay.setType(np.isPlaying() ? Icon.PAUSE : Icon.PLAY);
-            musicPlay.setVisibility(access ? View.VISIBLE : View.GONE);
-        }
-        if (musicControls != null) musicControls.setVisibility(access ? View.VISIBLE : View.INVISIBLE);
+        if (musicPlay != null) musicPlay.setType(np.isPlaying() ? Icon.PAUSE : Icon.PLAY);
     }
 
     String appName(String pkg) {
@@ -780,10 +773,14 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     void openMusic() {
-        if (!np.hasAccess()) {
-            openListenerSettings();
+        if (!np.hasAccess() && !np.hasSession()) {
+            showMusicSetup();
             return;
         }
+        openPlayer();
+    }
+
+    void openPlayer() {
         String pkg = np.pkg();
         if (pkg == null) pkg = sp.getString("lastPlayer", null);
         Intent i = pkg == null ? null : pm.getLaunchIntentForPackage(pkg);
@@ -803,9 +800,94 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
     }
 
+    static final String ADB_FIX =
+            "adb shell appops set com.ludwig.metrostart ACCESS_RESTRICTED_SETTINGS allow";
+
+    /** Explains the one-time unlock FiiO's Android needs for sideloaded apps. */
+    void showMusicSetup() {
+        final Dialog dlg = newOverlay();
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(24), dp(16), dp(24), dp(16));
+
+        TextView tt = new TextView(this);
+        tt.setText("NOW PLAYING");
+        tt.setTextColor(DIM_TEXT);
+        tt.setTextSize(14);
+        col.addView(tt);
+
+        TextView head = new TextView(this);
+        head.setText("show any player's song");
+        head.setTextColor(Color.WHITE);
+        head.setTextSize(26);
+        head.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        head.setPadding(0, dp(4), 0, dp(10));
+        col.addView(head);
+
+        TextView body = new TextView(this);
+        body.setTextColor(0xFFCCCCCC);
+        body.setTextSize(15);
+        body.setLineSpacing(0, 1.15f);
+        body.setText("Play, pause and skip already work with any player. "
+                + "Poweramp also shows its song right away.\n\n"
+                + "To show songs from every player (FiiO Music, Spotify...), Android needs "
+                + "notification access, which the M21 blocks for apps installed from a file. "
+                + "Unlock it once from a computer:\n\n"
+                + "1. On the M21: Settings > About, tap Build number 7 times, then turn on "
+                + "USB debugging in Developer options.\n"
+                + "2. Plug it into your computer and run:");
+        col.addView(body);
+
+        TextView cmd = new TextView(this);
+        cmd.setText(ADB_FIX);
+        cmd.setTextIsSelectable(true);
+        cmd.setTextColor(Color.WHITE);
+        cmd.setTextSize(13);
+        cmd.setTypeface(Typeface.MONOSPACE);
+        cmd.setBackgroundColor(CHROME);
+        cmd.setPadding(dp(10), dp(8), dp(10), dp(8));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.setMargins(0, dp(8), 0, dp(8));
+        col.addView(cmd, clp);
+
+        TextView body2 = new TextView(this);
+        body2.setTextColor(0xFFCCCCCC);
+        body2.setTextSize(15);
+        body2.setText("3. Then tap \"turn on access\" below and switch Metro on.");
+        col.addView(body2);
+
+        TextView go = new TextView(this);
+        go.setText("turn on access");
+        go.setTextColor(Color.WHITE);
+        go.setTextSize(22);
+        go.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        go.setPadding(0, dp(14), 0, dp(6));
+        go.setOnClickListener(v -> {
+            dlg.dismiss();
+            openListenerSettings();
+        });
+        col.addView(go);
+
+        TextView open = new TextView(this);
+        open.setText("open my music player");
+        open.setTextColor(Color.WHITE);
+        open.setTextSize(22);
+        open.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        open.setPadding(0, dp(6), 0, dp(6));
+        open.setOnClickListener(v -> {
+            dlg.dismiss();
+            openPlayer();
+        });
+        col.addView(open);
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(col);
+        sv.setOnClickListener(null);
+        showOverlay(dlg, sv);
+    }
+
     void openListenerSettings() {
-        Toast.makeText(this, "turn on Metro. If it's greyed out, see settings > now playing help",
-                Toast.LENGTH_LONG).show();
         try {
             if (Build.VERSION.SDK_INT >= 30) {
                 startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
@@ -1511,11 +1593,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
 
         final boolean access = np.hasAccess();
-        String npValue = !access ? "off. tap to let Metro see what's playing"
+        String npValue = !access ? "controls work. tap to set up song info for every player"
                 : isPinned(MUSIC) ? "on and pinned to start" : "on. tap to pin it to start";
         settingsItem(col, "now playing tile", npValue, 0, () -> {
             if (!access) {
-                openListenerSettings();
+                showMusicSetup();
             } else if (!isPinned(MUSIC)) {
                 pins.add(0, new Pin(MUSIC, 'w'));
                 savePins();
@@ -1523,18 +1605,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 refresh.run();
             }
         });
-        if (!access) {
-            settingsItem(col, "now playing help",
-                    "if the switch is greyed out: open Metro's app info, tap the ⋮ menu, "
-                            + "choose allow restricted settings, then try again", 0, () -> {
-                        try {
-                            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                    Uri.parse("package:" + getPackageName())));
-                        } catch (Exception ignored) {
-                        }
-                    });
-        }
-
         settingsItem(col, "reset start screen", "back to the default tiles", 0, () -> {
             dlg.dismiss();
             exitEdit();
