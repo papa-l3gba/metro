@@ -966,7 +966,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         lastProgress = -1;
         musicArt = new ImageView(this);
         musicArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        t.addView(musicArt, new FrameLayout.LayoutParams(artSize, wide ? th : th, Gravity.START));
+        if (wide) {
+            // Wide player = two tiles on the grid: the cover is exactly two columns,
+            // then the same black gutter as between app tiles, then the info panel.
+            tile.setBackgroundColor(Color.TRANSPARENT);
+            musicArt.setBackgroundColor(tileBg(colorFor(pin.key)));
+        }
+        t.addView(musicArt, new FrameLayout.LayoutParams(artSize, th, Gravity.START));
 
         musicNote = new Icon(this, Icon.NOTE, 0f);
         int ng = (int) (Math.min(artSize, th) * (pin.size == 's' ? 0.5f : 0.4f));
@@ -1034,8 +1040,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             ctl.addView(control(Icon.NEXT, v -> np.next()), new LinearLayout.LayoutParams(dp(44), dp(40)));
             musicControls = ctl;
             text.addView(ctl);
+            text.setBackgroundColor(tileBg(colorFor(pin.key)));
             FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
-                    tw - artSize, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END);
+                    tw - artSize - gap, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END);
             t.addView(text, tlp);
         } else {
             text.setPadding(dp(8), 0, dp(6), dp(6));
@@ -2004,7 +2011,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         else customColors.put(pin.key, c);
         saveCustomColors();
         View t = tileViews.get(pin);
-        if (t != null) {
+        if (t != null && pin.key.equals(MUSIC) && pin.size == 'w') {
+            rebuildStart(); // the wide player paints its two halves itself
+        } else if (t != null) {
             final int to = tileBg(colorFor(pin.key));
             t.setBackgroundColor(to);
             t.setScaleX(0.97f);
