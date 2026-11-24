@@ -5,7 +5,7 @@ Windows Phone style launcher for the FiiO M21 (Android 12+).
 ## Start screen
 - Turnstile animation when opening apps, tiles swing back in when you return
 - Live tiles with flat white glyphs (every app icon is turned into a white Metro glyph; switch to original icons in settings)
-- **Now playing tile**: album art, track and artist from whatever is playing (Poweramp, Spotify, FiiO Music, Tidal, Qobuz...) with previous / play-pause / next, track time and a progress bar you can tap or drag to seek. The tile flips like a live tile when the song changes
+- **Now playing tile**: album art, track and artist from whatever is playing (Poweramp, Spotify, FiiO Music, Tidal, Qobuz...) with previous / play-pause / next, track time and a progress bar you can tap or drag to seek.
 - **Clock tile** with date and battery
 - **Edit mode**: long-press any tile, then drag it anywhere to rearrange. The corner buttons unpin it, resize it (small, medium, wide) or give it its own colour. Tap empty space or press back when done
 - Tilt on press, flip-in animation, optional wallpaper behind the tiles, optional 6 column "more tiles" layout
