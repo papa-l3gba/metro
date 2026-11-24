@@ -11,7 +11,9 @@ import android.view.View;
 class Icon extends View {
 
     static final int PREV = 0, PLAY = 1, PAUSE = 2, NEXT = 3, SEARCH = 4, SETTINGS = 5,
-            NOTE = 6, CLOSE = 7, RESIZE = 8, COLOR = 9;
+            NOTE = 6, CLOSE = 7, RESIZE = 8, COLOR = 9,
+            SUN = 10, MOON = 11, PARTLY = 12, CLOUD = 13, RAIN = 14, SNOW = 15, STORM = 16, FOG = 17,
+            PHOTO = 18, MOTION = 19, DOWNLOAD = 20, UPLOAD = 21;
 
     int type;
     int color = Color.WHITE;
@@ -116,10 +118,128 @@ class Icon extends View {
                 c.drawRect(4, 13, 11, 20, fill);
                 c.drawRect(13, 13, 20, 20, fill);
                 break;
+            case SUN:
+                sun(c, 12, 12, 4.2f, 1f);
+                break;
+            case MOON:
+                path.addCircle(12, 12, 8, Path.Direction.CW);
+                Path cut = new Path();
+                cut.addCircle(16.5f, 8.5f, 7, Path.Direction.CW);
+                path.op(cut, Path.Op.DIFFERENCE);
+                c.drawPath(path, fill);
+                path.reset();
+                break;
+            case PARTLY:
+                sun(c, 8.5f, 8.5f, 3.2f, 0.75f);
+                cloud(c, 2.5f, 3.5f, 0.85f);
+                break;
+            case CLOUD:
+                cloud(c, 0, 0, 1f);
+                break;
+            case RAIN:
+                cloud(c, 0, -3, 1f);
+                stroke.setStrokeWidth(1.8f);
+                c.drawLine(8, 17, 6.5f, 21, stroke);
+                c.drawLine(12.5f, 17, 11, 21, stroke);
+                c.drawLine(17, 17, 15.5f, 21, stroke);
+                break;
+            case SNOW:
+                cloud(c, 0, -3, 1f);
+                c.drawCircle(7.5f, 19, 1.3f, fill);
+                c.drawCircle(12, 21, 1.3f, fill);
+                c.drawCircle(16.5f, 19, 1.3f, fill);
+                break;
+            case STORM:
+                cloud(c, 0, -3, 1f);
+                path.moveTo(13, 15);
+                path.lineTo(9.5f, 20);
+                path.lineTo(12, 20);
+                path.lineTo(10.5f, 23.5f);
+                path.lineTo(15, 18);
+                path.lineTo(12.5f, 18);
+                path.close();
+                c.drawPath(path, fill);
+                path.reset();
+                break;
+            case FOG:
+                stroke.setStrokeWidth(2f);
+                c.drawLine(4, 8, 20, 8, stroke);
+                c.drawLine(2, 12, 18, 12, stroke);
+                c.drawLine(5, 16, 21, 16, stroke);
+                break;
+            case PHOTO:
+                stroke.setStrokeWidth(2f);
+                c.drawRect(3, 5, 21, 19, stroke);
+                c.drawCircle(8.5f, 10, 1.8f, fill);
+                path.moveTo(4, 18);
+                path.lineTo(10, 12.5f);
+                path.lineTo(14, 16);
+                path.lineTo(16.5f, 13.5f);
+                path.lineTo(20, 18);
+                path.close();
+                c.drawPath(path, fill);
+                path.reset();
+                break;
+            case MOTION:
+                stroke.setStrokeWidth(2f);
+                c.drawRect(4, 4, 20, 20, stroke);
+                path.moveTo(12, 7);
+                path.lineTo(16, 11);
+                path.lineTo(8, 11);
+                path.close();
+                path.moveTo(12, 17);
+                path.lineTo(16, 13);
+                path.lineTo(8, 13);
+                path.close();
+                c.drawPath(path, fill);
+                path.reset();
+                break;
+            case DOWNLOAD:
+            case UPLOAD:
+                stroke.setStrokeWidth(2.2f);
+                c.drawLine(12, 3, 12, 15, stroke);
+                if (type == DOWNLOAD) {
+                    path.moveTo(7, 10.5f);
+                    path.lineTo(12, 15.5f);
+                    path.lineTo(17, 10.5f);
+                } else {
+                    path.moveTo(7, 7.5f);
+                    path.lineTo(12, 2.5f);
+                    path.lineTo(17, 7.5f);
+                }
+                c.drawPath(path, stroke);
+                path.reset();
+                c.drawLine(4, 20, 20, 20, stroke);
+                break;
             default:
                 break;
         }
         if (!path.isEmpty() && type != NOTE && type != RESIZE) c.drawPath(path, fill);
+        c.restore();
+    }
+
+    private void sun(Canvas c, float cx, float cy, float r, float scale) {
+        c.drawCircle(cx, cy, r, fill);
+        stroke.setStrokeWidth(1.8f * scale);
+        for (int i = 0; i < 8; i++) {
+            double a = Math.PI / 4 * i;
+            float r1 = r + 2.2f * scale, r2 = r + 4.6f * scale;
+            c.drawLine(cx + (float) Math.cos(a) * r1, cy + (float) Math.sin(a) * r1,
+                    cx + (float) Math.cos(a) * r2, cy + (float) Math.sin(a) * r2, stroke);
+        }
+    }
+
+    /** A flat cloud centred on the grid, nudged by dx/dy and scaled around its middle. */
+    private void cloud(Canvas c, float dx, float dy, float s) {
+        c.save();
+        c.translate(dx, dy);
+        c.scale(s, s, 12, 14);
+        Path p = new Path();
+        p.addCircle(8, 14, 4.5f, Path.Direction.CW);
+        p.addCircle(13, 11, 5.5f, Path.Direction.CW);
+        p.addCircle(17.5f, 14.5f, 4f, Path.Direction.CW);
+        p.addRect(8, 14, 17.5f, 18.5f, Path.Direction.CW);
+        c.drawPath(p, fill);
         c.restore();
     }
 

@@ -3,12 +3,16 @@
 Windows Phone style launcher for the FiiO M21 (Android 12+).
 
 ## Start screen
-- Turnstile animation when opening apps, tiles swing back in when you return
-- Live tiles with flat white glyphs (every app icon is turned into a white Metro glyph; switch to original icons in settings)
-- **Now playing tile**: album art, track and artist from whatever is playing (Poweramp, Spotify, FiiO Music, Tidal, Qobuz...) with previous / play-pause / next, track time and a progress bar you can tap or drag to seek.
-- **Clock tile** with date and battery
-- **Edit mode**: long-press any tile, then drag it anywhere to rearrange. The corner buttons unpin it, resize it (small, medium, wide) or give it its own colour. Tap empty space or press back when done
-- Tilt on press, flip-in animation, optional wallpaper behind the tiles, optional 6 column "more tiles" layout
+- Live tiles with flat white glyphs (or original icons), notification counts on app tiles
+- **Clock tile** in Windows 10 Mobile style: big time over the day, the date slides in
+- **Weather tile**: pick your city in settings (Open-Meteo, no account), temperature, conditions, high/low; tap to refresh
+- **Now playing tile**: album art, track and artist from whatever is playing, previous / play-pause / next, track time and a progress bar you can tap or drag to seek. Album art slides in like a WP live tile
+- **Photos tile** (optional): a slideshow of your pictures
+- Live tiles slide like Windows Phone; turn it off in settings, or per tile from the edit palette
+- **Edit mode**: long-press any tile, then drag it anywhere. Corner buttons unpin or resize it; the colour strip at the bottom recolours it
+- Background: black, your phone wallpaper, or your own picture with see-through tiles (Windows 10 Mobile style, gentle parallax)
+- Apps open with the Android zoom from the tile you tapped
+- Back up and restore your whole layout from settings
 
 ## App list (swipe left)
 - Search box at the top, settings button next to it
