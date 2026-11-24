@@ -2,6 +2,10 @@ plugins {
     id 'com.android.application'
 }
 
+// CI sets GITHUB_RUN_NUMBER, so every GitHub build gets a higher version code
+// and installs straight over the previous one.
+def buildNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+
 android {
     namespace 'com.ludwig.metrostart'
     compileSdk 34
@@ -10,13 +14,29 @@ android {
         applicationId 'com.ludwig.metrostart'
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName '1.0'
+        versionCode buildNumber
+        versionName "2.${buildNumber}"
+    }
+
+    // One fixed key for every build. Without it each CI runner signs with a fresh
+    // debug key and Android refuses to update the installed app.
+    // This is a personal sideloaded launcher, so the key lives in the repo.
+    signingConfigs {
+        metro {
+            storeFile rootProject.file('metro.keystore')
+            storePassword 'metrolauncher'
+            keyAlias 'metro'
+            keyPassword 'metrolauncher'
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig signingConfigs.metro
+        }
         release {
             minifyEnabled false
+            signingConfig signingConfigs.metro
         }
     }
 
