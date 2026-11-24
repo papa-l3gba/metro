@@ -103,7 +103,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     static final String PHOTOS = "photos";
     static final int REQ_PICTURE = 11, REQ_BACKUP = 12, REQ_RESTORE = 13, REQ_PHOTOS = 14, REQ_AUDIO = 15;
     static final String[] SPEED_NAMES = {"slow", "normal", "fast"};
-    static final int[] SPEED_GAP = {6000, 3500, 2200}, SPEED_ANIM = {800, 600, 420};
+    // seconds between slides of the same tile, and how long one slide takes
+    static final int[] SPEED_GAP = {20000, 12000, 7000}, SPEED_ANIM = {950, 800, 600};
     static final String[] BG_NAMES = {"black", "phone wallpaper", "my picture"};
     static final int[] ALPHAS = {100, 80, 60, 40};
     static final String[] ALPHA_NAMES = {"solid", "slightly see-through", "see-through", "glass"};
@@ -198,6 +199,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         int idx;
         boolean photos;
         ValueAnimator anim;
+        long nextAt;
     }
 
     final List<Live> lives = new ArrayList<>();
@@ -213,12 +215,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     int liveSpeed;
     long lastScrollAt;
     int bgGen;
+    Runnable pendingTilt = () -> { };
 
     final Runnable liveTick = new Runnable() {
         @Override
         public void run() {
             advanceLive();
-            handler.postDelayed(this, SPEED_GAP[liveSpeed]);
+            handler.postDelayed(this, 1000);
         }
     };
 
@@ -278,8 +281,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         accent = sp.getInt("accent", PALETTE[5]);
         mixed = sp.getBoolean("mixed", false);
         whiteIcons = sp.getBoolean("whiteIcons", true);
-        bgMode = sp.getInt("bgMode", sp.getBoolean("wallpaper", false) ? 1 : 0);
-        tileAlpha = sp.getInt("tileAlpha", 100);
+        // custom backgrounds were removed (glitchy on the M21): Metro is always on black
+        bgMode = 0;
+        tileAlpha = 100;
+        if (sp.contains("bgMode")) {
+            sp.edit().remove("bgMode").remove("tileAlpha").remove("wallpaper").apply();
+            new File(getFilesDir(), "background.jpg").delete();
+        }
         motion = sp.getBoolean("motion", true);
         liveSpeed = Math.max(0, Math.min(2, sp.getInt("liveSpeed", 1)));
         badges = sp.getBoolean("badges", true);
@@ -322,7 +330,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         resumed = true;
         handler.post(tick);
         handler.post(progressTick);
-        handler.postDelayed(liveTick, SPEED_GAP[liveSpeed]);
+        handler.postDelayed(liveTick, 1000);
+        long now0 = SystemClock.uptimeMillis();
+        for (Live l : lives) l.nextAt = Math.max(l.nextAt, now0 + SPEED_GAP[liveSpeed] / 2);
         np.start();
         updateMusic();
         settleTiles();
@@ -867,6 +877,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         l.pin = pin;
         l.tile = t;
         l.pages = pages;
+        l.nextAt = firstSlide();
         lives.add(l);
     }
 
@@ -1103,6 +1114,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         l.tile = t;
         l.pages = new View[]{a, b};
         l.photos = true;
+        l.nextAt = firstSlide();
         lives.add(l);
         t.post(() -> loadPhoto(l, 0, null));
     }
@@ -1176,23 +1188,31 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         for (int k = 0; k < lives.size(); k++) {
             final Live l = lives.get((liveTurn + k) % lives.size());
             if (!liveAllowed(l) || !l.tile.isShown()) continue;
+            if (SystemClock.uptimeMillis() < l.nextAt) continue;
             boolean music = l.pin.key.equals(MUSIC);
+            if (music && !musicIdle) {
+                // a song is playing: keep the cover, song info and buttons steady
+                if (l.idx != 0) showPage(l, 0, true);
+                continue;
+            }
             if (music && musicIdle && !hasAudioAccess()) {
                 askAudioOnce();
                 if (l.idx != 0) showPage(l, 0, false);
                 continue;
             }
-            if (music && !musicIdle && (musicArtFull == null || musicArtFull.getDrawable() == null)) {
-                if (l.idx != 0) showPage(l, 0, false);
-                continue;
-            }
             liveTurn = (liveTurn + k + 1) % lives.size();
+            l.nextAt = SystemClock.uptimeMillis() + SPEED_GAP[liveSpeed] + rnd.nextInt(3000);
             final int next = (l.idx + 1) % l.pages.length;
             if (l.photos) loadPhoto(l, next, () -> showPage(l, next, true));
             else if (music && musicIdle && next == 1) loadCover(() -> showPage(l, next, true));
             else showPage(l, next, true);
             return;
         }
+    }
+
+    /** Spreads the first slides out so tiles never move together. */
+    long firstSlide() {
+        return SystemClock.uptimeMillis() + SPEED_GAP[liveSpeed] / 2 + rnd.nextInt(SPEED_GAP[liveSpeed]);
     }
 
     /** Slides page `next` up into the tile. Always ends in a clean state, even if interrupted. */
@@ -1436,8 +1456,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                     .setInterpolator(new LinearInterpolator()).start();
         }
         lastProgress = f;
-        if (musicElapsed != null) musicElapsed.setText(fmt(p));
-        if (musicTotal != null) musicTotal.setText(fmt(d));
+        setIfChanged(musicElapsed, fmt(p));
+        setIfChanged(musicTotal, fmt(d));
+    }
+
+    static void setIfChanged(TextView v, String s) {
+        if (v != null && !s.contentEquals(v.getText())) v.setText(s);
     }
 
     Icon control(int type, View.OnClickListener l) {
@@ -1487,7 +1511,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
         }
         if (musicIdle != wasIdle && !musicIdle) {
-            for (Live l : lives) if (l.pin.key.equals(MUSIC) && art == null) showPage(l, 0, false);
+            for (Live l : lives) if (l.pin.key.equals(MUSIC)) showPage(l, 0, true);
         }
         musicNote.setVisibility(art == null ? View.VISIBLE : View.GONE);
         if (musicScrim != null) musicScrim.setVisibility(art == null ? View.GONE : View.VISIBLE);
@@ -1759,15 +1783,27 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         // Normal mode: Windows Phone tilt on press
         switch (a) {
             case MotionEvent.ACTION_DOWN: {
-                float nx = (ev.getX() / Math.max(1, v.getWidth()) - 0.5f) * 2f;
-                float ny = (ev.getY() / Math.max(1, v.getHeight()) - 0.5f) * 2f;
-                v.setCameraDistance(8000f * density);
-                v.animate().rotationY(nx * 9f).rotationX(-ny * 9f)
-                        .scaleX(0.96f).scaleY(0.96f).setDuration(80).start();
+                // Wait a moment before tilting: if the finger starts scrolling instead,
+                // the tile never moves, so scrolls start without a hitch.
+                final float nx = (ev.getX() / Math.max(1, v.getWidth()) - 0.5f) * 2f;
+                final float ny = (ev.getY() / Math.max(1, v.getHeight()) - 0.5f) * 2f;
+                handler.removeCallbacks(pendingTilt);
+                pendingTilt = () -> {
+                    v.setCameraDistance(8000f * density);
+                    v.animate().rotationY(nx * 9f).rotationX(-ny * 9f)
+                            .scaleX(0.96f).scaleY(0.96f).setDuration(80).start();
+                };
+                handler.postDelayed(pendingTilt, ViewConfiguration.getTapTimeout());
                 break;
             }
+            case MotionEvent.ACTION_MOVE:
+                if (Math.abs(ev.getRawX() - downRawX) > slop || Math.abs(ev.getRawY() - downRawY) > slop) {
+                    handler.removeCallbacks(pendingTilt);
+                }
+                break;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
+                handler.removeCallbacks(pendingTilt);
                 if (!editMode) {
                     v.animate().rotationY(0f).rotationX(0f).scaleX(1f).scaleY(1f)
                             .setDuration(110).start();
@@ -2497,42 +2533,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             rebuildStart();
             refresh.run();
         });
-
-        settingsItem(col, "background", BG_NAMES[bgMode], 0, () -> {
-            List<String> labels = new ArrayList<>();
-            List<Runnable> acts = new ArrayList<>();
-            labels.add("black");
-            acts.add(() -> setBgMode(0));
-            labels.add("phone wallpaper");
-            acts.add(() -> setBgMode(1));
-            labels.add("my picture");
-            acts.add(() -> {
-                if (new File(getFilesDir(), "background.jpg").exists()) setBgMode(2);
-                else pickPicture();
-            });
-            showMenu("background", labels, acts);
-        });
-        if (bgMode == 2) {
-            settingsItem(col, "choose picture", "pick a photo for behind the tiles", 0, this::pickPicture);
-        } else if (bgMode == 1) {
-            settingsItem(col, "change phone wallpaper", "opens Android's wallpaper picker", 0, () -> {
-                try {
-                    startActivity(Intent.createChooser(new Intent(Intent.ACTION_SET_WALLPAPER), "wallpaper"));
-                } catch (Exception ignored) {
-                }
-            });
-        }
-        if (bgMode != 0) {
-            int ai = 0;
-            for (int k = 0; k < ALPHAS.length; k++) if (ALPHAS[k] == tileAlpha) ai = k;
-            final int next = (ai + 1) % ALPHAS.length;
-            settingsItem(col, "tile transparency", ALPHA_NAMES[ai], 0, () -> {
-                tileAlpha = ALPHAS[next];
-                sp.edit().putInt("tileAlpha", tileAlpha).apply();
-                rebuildStart();
-                refresh.run();
-            });
-        }
 
         settingsItem(col, "live tile motion", motion ? "on, tiles slide like windows phone" : "off, tiles stay still", 0, () -> {
             motion = !motion;
