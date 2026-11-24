@@ -148,7 +148,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     View musicControls;
     View musicTile, musicFill, musicBar;
     TextView musicElapsed, musicTotal;
-    String lastTrackKey;
     boolean lastPlaying;
     float lastProgress = -1;
     boolean launching;
@@ -256,6 +255,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             launching = false;
             resetList();
             if (page == 0) animateTilesIn();
+            else settleTiles();
+        } else {
+            settleTiles();
         }
     }
 
@@ -696,7 +698,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         musicBar = null;
         musicElapsed = null;
         musicTotal = null;
-        lastTrackKey = null;
         lastProgress = -1;
         musicArt = new ImageView(this);
         musicArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -886,30 +887,21 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     void updateMusic() {
         if (musicArt == null) return;
-        String key = np.hasSession() && np.title() != null
-                ? np.title() + "\u0000" + np.artist() + "\u0000" + np.pkg() : "";
-        boolean changed = lastTrackKey != null && !key.equals(lastTrackKey);
-        lastTrackKey = key;
-        if (changed && musicTile != null && page == 0 && !editMode && musicTile.isShown()) {
-            flipTile(musicTile, this::applyMusic);
-        } else {
-            applyMusic();
-        }
+        applyMusic();
     }
 
-    /** Windows Phone live tile flip: fold away, swap content, fold back in. */
-    void flipTile(final View t, final Runnable swap) {
-        t.setCameraDistance(9000f * density);
-        t.setPivotY(t.getHeight() / 2f);
-        t.animate().cancel();
-        t.animate().rotationX(90f).setDuration(170).setStartDelay(0)
-                .setInterpolator(new AccelerateInterpolator(1.4f))
-                .withEndAction(() -> {
-                    swap.run();
-                    t.setRotationX(-90f);
-                    t.animate().rotationX(0f).setDuration(260)
-                            .setInterpolator(new DecelerateInterpolator(1.6f)).withEndAction(null).start();
-                }).start();
+    /** Puts every tile back to its resting state (no half-finished animation left behind). */
+    void settleTiles() {
+        for (View v : tileViews.values()) {
+            v.animate().cancel();
+            v.setRotationX(0f);
+            v.setRotationY(0f);
+            v.setAlpha(editMode ? v.getAlpha() : 1f);
+            if (!editMode) {
+                v.setScaleX(1f);
+                v.setScaleY(1f);
+            }
+        }
     }
 
     void applyMusic() {
