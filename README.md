@@ -12,7 +12,6 @@ Windows Phone style launcher for the FiiO M21 (Android 12+).
 - **Photos tile** (optional): a slideshow of your pictures
 - Live tiles slide like Windows Phone; turn it off in settings, or per tile from the edit palette
 - **Edit mode**: long-press any tile, then drag it anywhere. Corner buttons unpin or resize it; the colour strip at the bottom recolours it
-- Background: black, your phone wallpaper, or your own picture with see-through tiles (Windows 10 Mobile style, gentle parallax)
 - Apps open with the Android zoom from the tile you tapped
 - Back up and restore your whole layout from settings
 
