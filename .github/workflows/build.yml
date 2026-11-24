@@ -42,3 +42,16 @@ jobs:
           tag_name: build-${{ github.run_number }}
           name: Metro build ${{ github.run_number }}
           files: Metro.apk
+
+      - name: Remove older releases
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP: build-${{ github.run_number }}
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName' |
+          while read -r tag; do
+            if [ "$tag" != "$KEEP" ]; then
+              gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+            fi
+          done
