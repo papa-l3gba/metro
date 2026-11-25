@@ -214,7 +214,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     List<Long> albumIds;
     Uri lastPhotoUri;
     int canvasBase;
-    int insetTop, insetBottom; // status bar and navigation bar, which Metro now draws under
+    int insetTop, insetBottom; // status bar and navigation bar heights
+    int overTop = -1, overBottom = -1; // how much of Metro's page those bars actually cover
     int albumPos;
     boolean musicIdle = true;
     boolean covers;
@@ -539,23 +540,41 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
             return ins;
         });
+        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or2, ob) -> applyInsets());
     }
 
+    /**
+     * Keeps tiles clear of the status bar and navigation bar by measuring how much of the page
+     * they really cover. Some phones draw Metro under the bars and some don't; padding by the
+     * full bar height in the second case is what left a blank band on top and cut the bottom.
+     */
     void applyInsets() {
+        if (root == null || root.getHeight() == 0) return;
+        int[] loc = new int[2];
+        root.getLocationOnScreen(loc);
+        View decor = getWindow().getDecorView();
+        int top = Math.max(0, insetTop - loc[1]);
+        int bottom = Math.max(0, loc[1] + root.getHeight() - (decor.getHeight() - insetBottom));
+        if (top == overTop && bottom == overBottom) return;
+        overTop = top;
+        overBottom = bottom;
         startScroll.setClipToPadding(false);
-        startScroll.setPadding(0, insetTop, 0, 0);
-        appsPage.setPadding(0, insetTop, 0, insetBottom);
-        paletteBar.setPadding(0, 0, 0, insetBottom);
+        startScroll.setPadding(0, top, 0, 0);
+        appsPage.setPadding(0, top, 0, bottom);
+        paletteBar.setPadding(0, 0, 0, bottom);
         FrameLayout.LayoutParams dlp = (FrameLayout.LayoutParams) dock.getLayoutParams();
         if (dlp != null) {
-            dlp.bottomMargin = dp(12) + insetBottom;
+            dlp.bottomMargin = dp(12) + bottom;
             dock.setLayoutParams(dlp);
         }
-        if (canvas != null && !tileViews.isEmpty()) layoutTiles(false, null);
+        root.post(() -> {
+            if (canvas != null && !tileViews.isEmpty()) layoutTiles(false, null);
+        });
     }
 
+    /** Space kept under the last row: the navigation bar if it covers the page, plus the dock. */
     int dockSpace() {
-        return dockOn ? dp(76) + insetBottom : 0;
+        return Math.max(0, overBottom) + (dockOn ? dp(76) : 0);
     }
 
     FrameLayout.LayoutParams match() {
