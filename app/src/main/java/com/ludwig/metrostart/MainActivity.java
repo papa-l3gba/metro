@@ -217,6 +217,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     boolean glass;  // modern glass tile style
     String wall;    // background: black, glow, ocean, sunset, aurora, graphite or picture
     Bitmap wallBitmap; // the picture, decoded once at screen size
+    Bitmap frost;      // small blurred copy of the background that glass tiles show through
+    final ArrayList<View> frosted = new ArrayList<>();
+    final int[] rootLoc = new int[2], viewLoc = new int[2];
     static final String[] WALL_KEYS = {"black", "glow", "ocean", "sunset", "aurora", "graphite", "picture"};
     static final String[] WALL_NAMES = {"black", "accent glow", "ocean", "sunset", "aurora", "graphite", "my picture"};
     boolean dockOn; // bottom dock with search
@@ -521,8 +524,148 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
     }
 
-    /** The background stays still: moving a full-screen picture every scroll frame is what made it lag. */
+    /** The background stays still; glass tiles just redraw the blurred bit of it that is now behind them. */
     void parallax() {
+        if (!glass) return;
+        for (int i = 0; i < frosted.size(); i++) frosted.get(i).invalidate();
+    }
+
+    static final int FROST_SCALE = 10;
+
+    /** Builds the blurred copy of whatever background is showing: shrink it, blur it, let scaling smooth it. */
+    void buildFrost(GradientDrawable grad, Bitmap pic) {
+        int W = root.getWidth() > 0 ? root.getWidth() : getResources().getDisplayMetrics().widthPixels;
+        int H = root.getHeight() > 0 ? root.getHeight() : getResources().getDisplayMetrics().heightPixels;
+        int sw = Math.max(1, W / FROST_SCALE), sh = Math.max(1, H / FROST_SCALE);
+        Bitmap b = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas c = new android.graphics.Canvas(b);
+        c.drawColor(Color.BLACK);
+        c.scale(sw / (float) W, sh / (float) H);
+        if (grad != null) {
+            grad.setBounds(0, 0, W, H);
+            grad.draw(c);
+        }
+        if (pic != null) {
+            android.graphics.Paint pp = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+            c.drawBitmap(pic, null, new Rect(0, 0, W, H), pp);
+            c.drawColor(0x38000000); // same dim as the background itself
+        }
+        boxBlur(b, 3);
+        boxBlur(b, 3);
+        frost = b;
+        parallax();
+    }
+
+    static void boxBlur(Bitmap b, int r) {
+        int w = b.getWidth(), h = b.getHeight();
+        int[] px = new int[w * h], out = new int[w * h];
+        b.getPixels(px, 0, w, 0, 0, w, h);
+        for (int pass = 0; pass < 2; pass++) {
+            boolean horiz = pass == 0;
+            int lines = horiz ? h : w, len = horiz ? w : h;
+            for (int l = 0; l < lines; l++) {
+                for (int i = 0; i < len; i++) {
+                    int rs = 0, gs = 0, bs = 0, n = 0;
+                    for (int k = Math.max(0, i - r); k <= Math.min(len - 1, i + r); k++) {
+                        int v = horiz ? px[l * w + k] : px[k * w + l];
+                        rs += (v >> 16) & 0xFF;
+                        gs += (v >> 8) & 0xFF;
+                        bs += v & 0xFF;
+                        n++;
+                    }
+                    out[horiz ? l * w + i : i * w + l] = 0xFF000000 | ((rs / n) << 16) | ((gs / n) << 8) | (bs / n);
+                }
+            }
+            int[] t = px;
+            px = out;
+            out = t;
+        }
+        b.setPixels(px, 0, w, 0, 0, w, h);
+    }
+
+    /**
+     * Frosted glass: shows the blurred background exactly where the view sits on screen,
+     * a light tint, a soft top highlight and a thin bright rim, all with rounded corners.
+     */
+    class FrostDrawable extends Drawable {
+        final View host;
+        final int tint;
+        final float radius;
+        final android.graphics.Paint bmp = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG | android.graphics.Paint.ANTI_ALIAS_FLAG);
+        final android.graphics.Paint fill = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        final android.graphics.Paint rim = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        final android.graphics.Path clip = new android.graphics.Path();
+        final android.graphics.RectF rf = new android.graphics.RectF();
+        final Rect src = new Rect();
+        android.graphics.Shader light, edge;
+        int shaderTop = -1, shaderBottom = -1;
+
+        FrostDrawable(View host, int tint, float radius) {
+            this.host = host;
+            this.tint = tint;
+            this.radius = radius;
+            rim.setStyle(android.graphics.Paint.Style.STROKE);
+            rim.setStrokeWidth(Math.max(1, dp(1)));
+        }
+
+        @Override
+        public void draw(android.graphics.Canvas c) {
+            Rect bd = getBounds();
+            if (bd.isEmpty()) return;
+            rf.set(bd);
+            clip.reset();
+            clip.addRoundRect(rf, radius, radius, android.graphics.Path.Direction.CW);
+            int save = c.save();
+            c.clipPath(clip);
+            if (frost != null && root != null) {
+                root.getLocationOnScreen(rootLoc);
+                host.getLocationOnScreen(viewLoc);
+                float sx = host.getScaleX();
+                int x = viewLoc[0] - rootLoc[0], y = viewLoc[1] - rootLoc[1];
+                int w = Math.round(bd.width() * sx), h = Math.round(bd.height() * host.getScaleY());
+                src.set(x / FROST_SCALE, y / FROST_SCALE, (x + w) / FROST_SCALE, (y + h) / FROST_SCALE);
+                c.drawBitmap(frost, src, bd, bmp);
+            } else {
+                c.drawColor(0xFF101418);
+            }
+            // tint: a little of the tile colour plus a milky white lift
+            fill.setShader(null);
+            fill.setColor((tint & 0x00FFFFFF) | 0x47000000);
+            c.drawRect(bd, fill);
+            fill.setColor(0x1AFFFFFF);
+            c.drawRect(bd, fill);
+            if (bd.top != shaderTop || bd.bottom != shaderBottom) { // made once per size, not every frame
+                shaderTop = bd.top;
+                shaderBottom = bd.bottom;
+                light = new android.graphics.LinearGradient(0, bd.top, 0, bd.top + bd.height() * 0.6f,
+                        0x33FFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP);
+                edge = new android.graphics.LinearGradient(0, bd.top, 0, bd.bottom,
+                        0x99FFFFFF, 0x26FFFFFF, android.graphics.Shader.TileMode.CLAMP);
+            }
+            // soft light from the top
+            fill.setShader(light);
+            c.drawRect(bd, fill);
+            fill.setShader(null);
+            c.restoreToCount(save);
+            // bright rim, stronger on top like light catching the edge
+            float hw = rim.getStrokeWidth() / 2f;
+            rf.inset(hw, hw);
+            rim.setShader(edge);
+            c.drawRoundRect(rf, radius, radius, rim);
+        }
+
+        @Override
+        public void setAlpha(int a) {
+        }
+
+        @Override
+        public void setColorFilter(android.graphics.ColorFilter cf) {
+        }
+
+        @Override
+        public int getOpacity() {
+            return android.graphics.PixelFormat.TRANSLUCENT;
+        }
     }
 
     GradientDrawable wallGradient(String key) {
@@ -562,6 +705,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (grad == null && glass && !picture) grad = wallGradient("glow"); // glass needs something to sit on
         if (grad != null) root.setBackground(grad);
         else root.setBackgroundColor(Color.BLACK);
+        final GradientDrawable fgrad = grad == null ? null : (GradientDrawable) grad.getConstantState().newDrawable().mutate();
+        if (glass) {
+            buildFrost(fgrad, picture ? wallBitmap : null);
+            if (root.getWidth() == 0) root.post(() -> { if (gen == bgGen && glass) buildFrost(fgrad, "picture".equals(wall) ? wallBitmap : null); });
+        } else {
+            frost = null;
+        }
 
         if (picture) {
             if (wallBitmap != null) {
@@ -581,6 +731,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                         }
                         wallBitmap = pic;
                         showWall(pic, true);
+                        if (glass) buildFrost(fgrad, pic);
                     });
                 });
             }
@@ -779,6 +930,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     void rebuildStart() {
         canvas.removeAllViews();
         tileViews.clear();
+        frosted.clear();
         clockTime = clockDate = null;
         clockDay = clockBigDate = clockMonth = null;
         wxTemp = wxCity = wxDesc = wxHiLo = null;
@@ -837,7 +989,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 v.setTranslationY(y);
             }
         }
-        canvasBase = dp(14) + rows * (unit + gap) + dp(60) + (dockOn ? dp(76) : 0);
+        // scrolling ends with the last row's bottom right at the screen bottom (or the dock)
+        canvasBase = dp(14) + rows * (unit + gap) + (dockOn ? dp(76) : 0); // one thin gap under the last row
         canvas.setMinimumHeight(canvasBase + (editMode ? dp(240) : 0));
     }
 
@@ -2299,28 +2452,18 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         return autoColor(byKey.get(key));
     }
 
-    /** Classic flat Metro colour, or frosted glass: tinted see-through fill, top sheen, thin light edge. */
+    /** Classic flat Metro colour, or frosted glass that blurs the background behind the tile. */
     void paintTile(View v, int c) {
         if (!glass) {
             v.setBackgroundColor(tileBg(c));
             return;
         }
-        float r = dp(10);
-        GradientDrawable fill = new GradientDrawable();
-        fill.setColor((mix(c, Color.WHITE, 0.15f) & 0x00FFFFFF) | 0x59000000);
-        fill.setCornerRadius(r);
-        GradientDrawable sheen = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x38FFFFFF, 0x10FFFFFF, 0x00FFFFFF});
-        sheen.setCornerRadius(r);
-        GradientDrawable edge = new GradientDrawable();
-        edge.setColor(Color.TRANSPARENT);
-        edge.setCornerRadius(r);
-        edge.setStroke(Math.max(1, dp(1)), 0x55FFFFFF);
-        v.setBackground(new android.graphics.drawable.LayerDrawable(new Drawable[]{fill, sheen, edge}));
+        v.setBackground(new FrostDrawable(v, c, dp(14)));
+        if (!frosted.contains(v)) frosted.add(v);
     }
 
     ViewOutlineProvider rounded() {
-        final float r = dp(10);
+        final float r = dp(14);
         return new ViewOutlineProvider() {
             @Override
             public void getOutline(View v, android.graphics.Outline o) {
@@ -2345,9 +2488,15 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         dock.removeAllViews();
         GradientDrawable bgd = new GradientDrawable();
         bgd.setCornerRadius(dp(24));
-        bgd.setColor(glass ? 0x40FFFFFF : 0xF21C1C1C);
+        bgd.setColor(0xF21C1C1C);
         bgd.setStroke(Math.max(1, dp(1)), glass ? 0x55FFFFFF : 0x22FFFFFF);
-        dock.setBackground(bgd);
+        if (glass) {
+            dock.setBackground(new FrostDrawable(dock, Color.WHITE, dp(24)));
+            if (!frosted.contains(dock)) frosted.add(dock);
+        } else {
+            dock.setBackground(bgd);
+            frosted.remove(dock);
+        }
 
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
