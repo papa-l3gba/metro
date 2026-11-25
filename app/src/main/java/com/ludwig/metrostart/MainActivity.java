@@ -2090,7 +2090,15 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             v.setRotationX(0f);
             v.setScaleX(0.92f);
             v.setScaleY(0.92f);
-            final float ty = v.getTranslationY();
+            float target = v.getTranslationY();
+            for (Map.Entry<Pin, View> en : tileViews.entrySet()) {
+                if (en.getValue() == v) {
+                    Rect r = pinRects.get(en.getKey());
+                    if (r != null) target = r.top; // the real grid spot, even if a previous animation was cut short
+                    break;
+                }
+            }
+            final float ty = target;
             v.setTranslationY(ty + dp(18));
             long delay = (long) (Math.max(0, ty - startScroll.getScrollY())
                     / Math.max(1, unit + gap)) * 14L + (long) (v.getTranslationX() / Math.max(1, unit + gap)) * 4L;
@@ -2314,100 +2322,43 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         refreshDock();
     }
 
-    /** Colour panel at the bottom of the start screen for the selected tile: every colour visible, no scrolling. */
+    /** The bottom panel is gone: tile options open from the colour button on the tile itself. */
     void showPalette() {
-        if (editing == null) {
-            hidePalette();
-            return;
-        }
-        final Pin pin = editing;
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(12);
-        panel.setPadding(pad, dp(10), pad, dp(14));
+        hidePalette();
+    }
 
-        // header: tile name + live motion switch
-        LinearLayout head = new LinearLayout(this);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView name = text(15, false);
-        name.setText(titleOf(pin.key).toLowerCase(Locale.getDefault()) + " colour");
-        head.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        boolean live = false;
-        for (Live l : lives) if (l.pin == pin) live = true;
-        if (live) {
-            final boolean still = sp.getBoolean("still_" + pin.key, false);
-            TextView m = text(14, false);
-            m.setText(still ? "motion off" : "motion on");
-            m.setTextColor(still ? DIM_TEXT : Color.WHITE);
-            m.setPadding(dp(12), dp(8), dp(4), dp(8));
-            m.setOnClickListener(v -> {
-                sp.edit().putBoolean("still_" + pin.key, !still).apply();
-                for (Live l : lives) if (l.pin == pin) showPage(l, 0, false);
-                showPalette();
-            });
-            head.addView(m);
-        }
-        panel.addView(head, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        // one big button: the full colour screen opens on top, so nothing behind it can swipe
-        final Integer current = customColors.get(pin.key);
-        LinearLayout pick = new LinearLayout(this);
-        pick.setGravity(Gravity.CENTER_VERTICAL);
-        pick.setPadding(dp(4), dp(10), dp(4), dp(4));
-        View sw = new View(this);
-        GradientDrawable gd = new GradientDrawable();
-        gd.setColor(colorFor(pin.key));
-        gd.setStroke(dp(1), 0x66FFFFFF);
-        sw.setBackground(gd);
-        pick.addView(sw, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        TextView pl = text(17, false);
-        pl.setText(current == null ? "choose a colour..." : "change colour...");
-        pl.setPadding(dp(14), 0, 0, 0);
-        pick.addView(pl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        pick.setOnClickListener(v -> showColorPicker(titleOf(pin.key).toLowerCase(Locale.getDefault()) + " colour",
+    /** Colour, size and motion for one tile, from the little colour button on the tile. */
+    void tileOptions(final Pin pin) {
+        List<String> labels = new ArrayList<>();
+        List<Runnable> acts = new ArrayList<>();
+        labels.add("change colour...");
+        acts.add(() -> showColorPicker(titleOf(pin.key).toLowerCase(Locale.getDefault()) + " colour",
                 true, colorFor(pin.key), c -> setTileColor(pin, c)));
-        panel.addView(pick, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        // size: small, medium or wide, one tap each
-        LinearLayout sizes = new LinearLayout(this);
-        sizes.setPadding(0, dp(10), 0, 0);
         char[] codes = {'s', 'm', 'w'};
         String[] names = {"small", "medium", "wide"};
+        int sel = -1;
         for (int i = 0; i < 3; i++) {
             final char code = codes[i];
-            TextView b = text(15, false);
-            b.setText(names[i]);
-            b.setGravity(Gravity.CENTER);
-            b.setPadding(0, dp(10), 0, dp(10));
-            GradientDrawable bd = new GradientDrawable();
-            boolean on = pin.size == code;
-            bd.setColor(on ? accent : Color.TRANSPARENT);
-            bd.setStroke(dp(1), on ? accent : 0x66FFFFFF);
-            b.setBackground(bd);
-            b.setOnClickListener(v -> {
+            if (pin.size == code) sel = labels.size();
+            labels.add(names[i]);
+            acts.add(() -> {
                 if (pin.size == code) return;
                 pin.size = code;
                 savePins();
                 rebuildStart();
-                showPalette();
             });
-            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (i < 2) blp.rightMargin = dp(8);
-            sizes.addView(b, blp);
         }
-        panel.addView(sizes, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        paletteBar.removeAllViews();
-        paletteBar.addView(panel);
-        canvas.setMinimumHeight(canvasBase + dp(240)); // room to scroll the bottom tiles above the panel
-        if (paletteBar.getVisibility() != View.VISIBLE) {
-            paletteBar.setVisibility(View.VISIBLE);
-            paletteBar.setTranslationY(dp(260));
-            paletteBar.animate().translationY(0).setDuration(220)
-                    .setInterpolator(new DecelerateInterpolator(2f)).start();
+        boolean live = false;
+        for (Live l : lives) if (l.pin == pin) live = true;
+        if (live) {
+            final boolean still = sp.getBoolean("still_" + pin.key, false);
+            labels.add(still ? "turn motion on" : "turn motion off");
+            acts.add(() -> {
+                sp.edit().putBoolean("still_" + pin.key, !still).apply();
+                for (Live l : lives) if (l.pin == pin) showPage(l, 0, false);
+            });
         }
+        showMenu(titleOf(pin.key).toLowerCase(Locale.getDefault()), labels, acts, sel);
     }
 
     void hidePalette() {
@@ -2461,6 +2412,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             savePins();
             rebuildStart();
         });
+        badge(t, Icon.COLOR, Gravity.BOTTOM | Gravity.START, "colour and size", v -> tileOptions(pin));
         badge(t, Icon.RESIZE, Gravity.BOTTOM | Gravity.END, "resize", v -> {
             pin.size = pin.size == 'w' ? 's' : pin.size == 's' ? 'm' : 'w';
             savePins();
