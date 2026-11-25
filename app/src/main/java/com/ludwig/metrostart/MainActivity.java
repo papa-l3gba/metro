@@ -211,6 +211,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     List<Long> albumIds;
     Uri lastPhotoUri;
     int canvasBase;
+    final ArrayList<Integer> rowEnds = new ArrayList<>(); // bottoms of rows no tile crosses
     int albumPos;
     boolean musicIdle = true;
     boolean covers;
@@ -385,7 +386,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (page != 0) {
             pager.setPage(0, true);
         } else {
-            startScroll.smoothScrollTo(0, 0);
+            ((SnapScroll) startScroll).glide(((SnapScroll) startScroll).firstRest());
             animateTilesIn();
         }
     }
@@ -397,7 +398,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         } else if (page != 0) {
             pager.setPage(0, true);
         } else {
-            startScroll.smoothScrollTo(0, 0);
+            ((SnapScroll) startScroll).glide(((SnapScroll) startScroll).firstRest());
         }
     }
 
@@ -411,7 +412,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     void buildUi() {
         // ---- Start page
         startPage = new FrameLayout(this);
-        startScroll = new ScrollView(this);
+        startScroll = new SnapScroll(this);
         startScroll.setVerticalScrollBarEnabled(false);
         startScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         canvas = new FrameLayout(this);
@@ -991,6 +992,20 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
         // scrolling ends with the last row's bottom right at the screen bottom (or the dock)
         canvasBase = dp(14) + rows * (unit + gap) + (dockOn ? dp(76) : 0); // one thin gap under the last row
+        // the screen may only rest where a row ends flush at the bottom, never through a tile
+        rowEnds.clear();
+        for (int k = 1; k <= rows; k++) {
+            int end = dp(14) + k * (unit + gap) - gap;
+            boolean crossed = false;
+            for (Rect r : pinRects.values()) {
+                if (r.top < end && r.bottom > end) {
+                    crossed = true;
+                    break;
+                }
+            }
+            if (!crossed) rowEnds.add(end);
+        }
+        if (!editMode && !dragging) startScroll.post(() -> ((SnapScroll) startScroll).settle());
         canvas.setMinimumHeight(canvasBase + (editMode ? dp(240) : 0));
     }
 
@@ -2398,6 +2413,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             v.setTranslationZ(0);
             v.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(150).start();
         }
+        startScroll.postDelayed(() -> { // line the rows up again after editing
+            SnapScroll ss = (SnapScroll) startScroll;
+            if (ss.snapping()) ss.glide(ss.snap(ss.getScrollY()));
+        }, 260);
     }
 
     void removeBadges(FrameLayout t) {
@@ -3574,6 +3593,106 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     // ------------------------------------------------------------------ pager
+
+    /**
+     * Start screen scroller that only comes to rest where a row of tiles ends flush with the bottom
+     * of the screen (with the usual thin gap), so a tile is never cut through its name.
+     */
+    class SnapScroll extends ScrollView {
+        boolean flung;
+        ValueAnimator glider;
+
+        SnapScroll(Context c) {
+            super(c);
+        }
+
+        boolean snapping() {
+            return !editMode && !dragging && getChildCount() > 0 && getHeight() > 0 && !rowEnds.isEmpty();
+        }
+
+        int maxScroll() {
+            return Math.max(0, getChildAt(0).getHeight() - getHeight());
+        }
+
+        /** Scroll position that puts the end of this row right at the bottom (above the dock if it's on). */
+        int restFor(int end) {
+            return end + gap + (dockOn ? dp(76) : 0) - getHeight();
+        }
+
+        int firstRest() {
+            if (!snapping()) return 0;
+            int max = maxScroll();
+            for (int end : rowEnds) {
+                int t = restFor(end);
+                if (t >= 0) return Math.min(t, max);
+            }
+            return 0;
+        }
+
+        int snap(int y) {
+            int max = maxScroll(), best = firstRest(), bestD = Math.abs(best - y);
+            for (int end : rowEnds) {
+                int t = restFor(end);
+                if (t < 0 || t > max) continue;
+                int d = Math.abs(t - y);
+                if (d < bestD) {
+                    best = t;
+                    bestD = d;
+                }
+            }
+            return best;
+        }
+
+        void settle() {
+            if (!snapping()) return;
+            if (glider != null && glider.isRunning()) return;
+            int t = snap(getScrollY());
+            if (t != getScrollY()) scrollTo(0, t);
+        }
+
+        void glide(int target) {
+            if (glider != null) glider.cancel();
+            int d = Math.abs(target - getScrollY());
+            if (d == 0) return;
+            glider = ValueAnimator.ofInt(getScrollY(), target);
+            glider.setDuration(Math.min(600, 200 + d / 3));
+            glider.setInterpolator(new DecelerateInterpolator(1.6f));
+            glider.addUpdateListener(an -> scrollTo(0, (int) an.getAnimatedValue()));
+            glider.start();
+        }
+
+        @Override
+        public void fling(int velocityY) {
+            if (!snapping()) {
+                super.fling(velocityY);
+                return;
+            }
+            flung = true;
+            android.widget.OverScroller s = new android.widget.OverScroller(getContext());
+            s.fling(0, getScrollY(), 0, velocityY, 0, 0, 0, maxScroll());
+            glide(snap(s.getFinalY()));
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) {
+                flung = false;
+                if (glider != null) glider.cancel();
+            }
+            boolean r = super.onTouchEvent(e);
+            if ((a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) && !flung && snapping()) {
+                glide(snap(getScrollY()));
+            }
+            return r;
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int ow, int oh) {
+            super.onSizeChanged(w, h, ow, oh);
+            post(this::settle);
+        }
+    }
 
     class Pager extends FrameLayout {
         float downX, downY, lastX;
