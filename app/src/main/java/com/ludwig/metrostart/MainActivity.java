@@ -211,7 +211,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     List<Long> albumIds;
     Uri lastPhotoUri;
     int canvasBase;
-    int pageH, fitRows; // start page height, and how many whole rows fit in it
     int albumPos;
     boolean musicIdle = true;
     boolean covers;
@@ -409,7 +408,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     void buildUi() {
         // ---- Start page
         startPage = new FrameLayout(this);
-        startScroll = new SnapScroll(this);
+        startScroll = new ScrollView(this);
         startScroll.setVerticalScrollBarEnabled(false);
         startScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         canvas = new FrameLayout(this);
@@ -418,13 +417,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         startScroll.addView(canvas, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         startPage.addView(startScroll, match());
-        startPage.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or2, ob) -> {
-            int h = b - t;
-            if (h > 0 && h != pageH) {
-                pageH = h;
-                v.post(this::rebuildStart); // size tiles so whole rows fit the screen
-            }
-        });
 
         // ---- Apps page: search + settings on top, A to Z list below
         appsPage = new FrameLayout(this);
@@ -801,22 +793,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         margin = dp(cols == 4 ? 12 : 8);
         gap = dp(cols == 4 ? 6 : 4);
         unit = (W - 2 * margin - (cols - 1) * gap) / cols;
-        fitRows = 0;
-        int viewPad = 0;
-        if (pageH > 0) {
-            // fit whole rows on screen: the visible area ends right after a gap, never through a tile
-            int avail = pageH - (dockOn ? dp(76) : 0) - dp(14);
-            // tiles keep their full width; any space left under the last whole row stays empty
-            int n = Math.max(1, avail / (unit + gap));
-            fitRows = n;
-            viewPad = Math.max(0, avail - n * (unit + gap));
-        }
-        FrameLayout.LayoutParams slp = (FrameLayout.LayoutParams) startScroll.getLayoutParams();
-        int bottom = (dockOn ? dp(76) : 0) + viewPad;
-        if (slp != null && slp.bottomMargin != bottom) {
-            slp.bottomMargin = bottom;
-            startScroll.setLayoutParams(slp);
-        }
 
         for (Pin pin : pins) {
             if (!valid(pin)) continue;
@@ -861,9 +837,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 v.setTranslationY(y);
             }
         }
-        canvasBase = fitRows > 0
-                ? dp(14) + Math.max(rows, fitRows) * (unit + gap) // scrolls in whole rows
-                : dp(14) + rows * (unit + gap) + dp(60) + (dockOn ? dp(76) : 0);
+        canvasBase = dp(14) + rows * (unit + gap) + dp(60) + (dockOn ? dp(76) : 0);
         canvas.setMinimumHeight(canvasBase + (editMode ? dp(240) : 0));
     }
 
@@ -2271,10 +2245,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             v.setTranslationZ(0);
             v.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(150).start();
         }
-        startScroll.postDelayed(() -> { // line the rows up again after editing
-            SnapScroll ss = (SnapScroll) startScroll;
-            if (ss.snapping()) ss.glide(ss.snap(ss.getScrollY()));
-        }, 260);
     }
 
     void removeBadges(FrameLayout t) {
@@ -3455,67 +3425,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     // ------------------------------------------------------------------ pager
-
-    /** Start screen scroller that always comes to rest on a row boundary, so no tile is cut in half. */
-    class SnapScroll extends ScrollView {
-        boolean flung;
-        ValueAnimator glider;
-
-        SnapScroll(Context c) {
-            super(c);
-        }
-
-        boolean snapping() {
-            return fitRows > 0 && !editMode && getChildCount() > 0;
-        }
-
-        int maxScroll() {
-            return Math.max(0, getChildAt(0).getHeight() - getHeight());
-        }
-
-        int snap(int y) {
-            int p = unit + gap;
-            int t = Math.round(y / (float) p) * p;
-            return Math.max(0, Math.min(maxScroll(), t));
-        }
-
-        void glide(int target) {
-            int d = Math.abs(target - getScrollY());
-            if (d == 0) return;
-            if (glider != null) glider.cancel();
-            glider = ValueAnimator.ofInt(getScrollY(), target);
-            glider.setDuration(Math.min(650, 220 + d / 4));
-            glider.setInterpolator(new DecelerateInterpolator(1.6f));
-            glider.addUpdateListener(an -> scrollTo(0, (int) an.getAnimatedValue()));
-            glider.start();
-        }
-
-        @Override
-        public void fling(int velocityY) {
-            if (!snapping()) {
-                super.fling(velocityY);
-                return;
-            }
-            flung = true;
-            android.widget.OverScroller s = new android.widget.OverScroller(getContext());
-            s.fling(0, getScrollY(), 0, velocityY, 0, 0, 0, maxScroll());
-            glide(snap(s.getFinalY()));
-        }
-
-        @Override
-        public boolean onTouchEvent(MotionEvent e) {
-            int a = e.getActionMasked();
-            if (a == MotionEvent.ACTION_DOWN) {
-                flung = false;
-                if (glider != null) glider.cancel(); // a touch stops the glide where it is
-            }
-            boolean r = super.onTouchEvent(e);
-            if ((a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) && !flung && snapping()) {
-                glide(snap(getScrollY()));
-            }
-            return r;
-        }
-    }
 
     class Pager extends FrameLayout {
         float downX, downY, lastX;
