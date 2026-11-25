@@ -211,7 +211,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     List<Long> albumIds;
     Uri lastPhotoUri;
     int canvasBase;
-    final ArrayList<Integer> rowEnds = new ArrayList<>(); // bottoms of rows no tile crosses
+    int insetTop, insetBottom; // status bar and navigation bar, which Metro now draws under
     int albumPos;
     boolean musicIdle = true;
     boolean covers;
@@ -386,7 +386,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (page != 0) {
             pager.setPage(0, true);
         } else {
-            ((SnapScroll) startScroll).glide(((SnapScroll) startScroll).firstRest());
+            startScroll.smoothScrollTo(0, 0);
             animateTilesIn();
         }
     }
@@ -398,7 +398,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         } else if (page != 0) {
             pager.setPage(0, true);
         } else {
-            ((SnapScroll) startScroll).glide(((SnapScroll) startScroll).firstRest());
+            startScroll.smoothScrollTo(0, 0);
         }
     }
 
@@ -412,7 +412,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     void buildUi() {
         // ---- Start page
         startPage = new FrameLayout(this);
-        startScroll = new SnapScroll(this);
+        startScroll = new ScrollView(this);
         startScroll.setVerticalScrollBarEnabled(false);
         startScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         canvas = new FrameLayout(this);
@@ -518,6 +518,41 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         root.addView(bgImage, match());
         root.addView(pager, match());
         setContentView(root);
+
+        // draw edge to edge: the background runs under the status and navigation bars,
+        // tiles start right under the status bar and can use the full height of the screen
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        if (Build.VERSION.SDK_INT >= 29) {
+            getWindow().setNavigationBarContrastEnforced(false);
+            getWindow().setStatusBarContrastEnforced(false);
+        }
+        root.setOnApplyWindowInsetsListener((v, ins) -> {
+            int t = ins.getSystemWindowInsetTop(), b = ins.getSystemWindowInsetBottom();
+            if (t != insetTop || b != insetBottom) {
+                insetTop = t;
+                insetBottom = b;
+                applyInsets();
+            }
+            return ins;
+        });
+    }
+
+    void applyInsets() {
+        startScroll.setClipToPadding(false);
+        startScroll.setPadding(0, insetTop, 0, 0);
+        appsPage.setPadding(0, insetTop, 0, insetBottom);
+        paletteBar.setPadding(0, 0, 0, insetBottom);
+        FrameLayout.LayoutParams dlp = (FrameLayout.LayoutParams) dock.getLayoutParams();
+        if (dlp != null) {
+            dlp.bottomMargin = dp(12) + insetBottom;
+            dock.setLayoutParams(dlp);
+        }
+        if (canvas != null && !tileViews.isEmpty()) layoutTiles(false, null);
+    }
+
+    int dockSpace() {
+        return dockOn ? dp(76) + insetBottom : 0;
     }
 
     FrameLayout.LayoutParams match() {
@@ -742,8 +777,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             bgImage.setVisibility(View.GONE);
         }
         boolean shows = !"black".equals(wall) || glass;
-        getWindow().setStatusBarColor(shows ? 0x33000000 : Color.BLACK);
-        getWindow().setNavigationBarColor(shows ? 0x33000000 : Color.BLACK);
+        getWindow().setStatusBarColor(Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(Color.TRANSPARENT);
         pager.setBackgroundColor(Color.TRANSPARENT);
         startPage.setBackgroundColor(Color.TRANSPARENT);
         appsPage.setBackgroundColor(shows ? 0xE0000000 : Color.TRANSPARENT);
@@ -978,7 +1013,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             int cw = spanW(pin), ch = spanH(pin);
             int[] pos = place(occ, cw, ch);
             int x = margin + pos[1] * (unit + gap);
-            int y = dp(14) + pos[0] * (unit + gap);
+            int y = gap + pos[0] * (unit + gap);
             pinRects.put(pin, new Rect(x, y, x + cw * unit + (cw - 1) * gap, y + ch * unit + (ch - 1) * gap));
             rows = Math.max(rows, pos[0] + ch);
             if (v == skip) continue;
@@ -991,21 +1026,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
         }
         // scrolling ends with the last row's bottom right at the screen bottom (or the dock)
-        canvasBase = dp(14) + rows * (unit + gap) + (dockOn ? dp(76) : 0); // one thin gap under the last row
-        // the screen may only rest where a row ends flush at the bottom, never through a tile
-        rowEnds.clear();
-        for (int k = 1; k <= rows; k++) {
-            int end = dp(14) + k * (unit + gap) - gap;
-            boolean crossed = false;
-            for (Rect r : pinRects.values()) {
-                if (r.top < end && r.bottom > end) {
-                    crossed = true;
-                    break;
-                }
-            }
-            if (!crossed) rowEnds.add(end);
-        }
-        if (!editMode && !dragging) startScroll.post(() -> ((SnapScroll) startScroll).settle());
+        canvasBase = gap + rows * (unit + gap) + dockSpace(); // one thin gap above the first row and under the last
         canvas.setMinimumHeight(canvasBase + (editMode ? dp(240) : 0));
     }
 
@@ -2413,10 +2434,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             v.setTranslationZ(0);
             v.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(150).start();
         }
-        startScroll.postDelayed(() -> { // line the rows up again after editing
-            SnapScroll ss = (SnapScroll) startScroll;
-            if (ss.snapping()) ss.glide(ss.snap(ss.getScrollY()));
-        }, 260);
     }
 
     void removeBadges(FrameLayout t) {
@@ -3090,13 +3107,32 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             refresh.run();
         });
 
-        settingsItem(col, "tile colours", mixed ? "from each app's icon" : "accent colour", 0, () -> {
-            mixed = !mixed;
-            sp.edit().putBoolean("mixed", mixed).apply();
-            autoColors.clear();
-            rebuildStart();
-            rebuildAll();
-            refresh.run();
+        settingsItem(col, "tile colours", mixed ? "from each app's icon"
+                : customColors.isEmpty() ? "same colour for all tiles (accent colour)"
+                : "accent colour, " + customColors.size() + " with their own colour", 0, () -> {
+            List<String> labels = new ArrayList<>();
+            List<Runnable> acts = new ArrayList<>();
+            labels.add("same colour for all tiles");
+            acts.add(() -> {
+                mixed = false;
+                sp.edit().putBoolean("mixed", false).apply();
+                customColors.clear();
+                saveCustomColors();
+                autoColors.clear();
+                rebuildStart();
+                rebuildAll();
+                refresh.run();
+            });
+            labels.add("colour from each app's icon");
+            acts.add(() -> {
+                mixed = true;
+                sp.edit().putBoolean("mixed", true).apply();
+                autoColors.clear();
+                rebuildStart();
+                rebuildAll();
+                refresh.run();
+            });
+            showMenu("tile colours", labels, acts, mixed ? 1 : customColors.isEmpty() ? 0 : -1);
         });
 
         if (!customColors.isEmpty()) {
@@ -3593,106 +3629,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     // ------------------------------------------------------------------ pager
-
-    /**
-     * Start screen scroller that only comes to rest where a row of tiles ends flush with the bottom
-     * of the screen (with the usual thin gap), so a tile is never cut through its name.
-     */
-    class SnapScroll extends ScrollView {
-        boolean flung;
-        ValueAnimator glider;
-
-        SnapScroll(Context c) {
-            super(c);
-        }
-
-        boolean snapping() {
-            return !editMode && !dragging && getChildCount() > 0 && getHeight() > 0 && !rowEnds.isEmpty();
-        }
-
-        int maxScroll() {
-            return Math.max(0, getChildAt(0).getHeight() - getHeight());
-        }
-
-        /** Scroll position that puts the end of this row right at the bottom (above the dock if it's on). */
-        int restFor(int end) {
-            return end + gap + (dockOn ? dp(76) : 0) - getHeight();
-        }
-
-        int firstRest() {
-            if (!snapping()) return 0;
-            int max = maxScroll();
-            for (int end : rowEnds) {
-                int t = restFor(end);
-                if (t >= 0) return Math.min(t, max);
-            }
-            return 0;
-        }
-
-        int snap(int y) {
-            int max = maxScroll(), best = firstRest(), bestD = Math.abs(best - y);
-            for (int end : rowEnds) {
-                int t = restFor(end);
-                if (t < 0 || t > max) continue;
-                int d = Math.abs(t - y);
-                if (d < bestD) {
-                    best = t;
-                    bestD = d;
-                }
-            }
-            return best;
-        }
-
-        void settle() {
-            if (!snapping()) return;
-            if (glider != null && glider.isRunning()) return;
-            int t = snap(getScrollY());
-            if (t != getScrollY()) scrollTo(0, t);
-        }
-
-        void glide(int target) {
-            if (glider != null) glider.cancel();
-            int d = Math.abs(target - getScrollY());
-            if (d == 0) return;
-            glider = ValueAnimator.ofInt(getScrollY(), target);
-            glider.setDuration(Math.min(600, 200 + d / 3));
-            glider.setInterpolator(new DecelerateInterpolator(1.6f));
-            glider.addUpdateListener(an -> scrollTo(0, (int) an.getAnimatedValue()));
-            glider.start();
-        }
-
-        @Override
-        public void fling(int velocityY) {
-            if (!snapping()) {
-                super.fling(velocityY);
-                return;
-            }
-            flung = true;
-            android.widget.OverScroller s = new android.widget.OverScroller(getContext());
-            s.fling(0, getScrollY(), 0, velocityY, 0, 0, 0, maxScroll());
-            glide(snap(s.getFinalY()));
-        }
-
-        @Override
-        public boolean onTouchEvent(MotionEvent e) {
-            int a = e.getActionMasked();
-            if (a == MotionEvent.ACTION_DOWN) {
-                flung = false;
-                if (glider != null) glider.cancel();
-            }
-            boolean r = super.onTouchEvent(e);
-            if ((a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) && !flung && snapping()) {
-                glide(snap(getScrollY()));
-            }
-            return r;
-        }
-
-        @Override
-        protected void onSizeChanged(int w, int h, int ow, int oh) {
-            super.onSizeChanged(w, h, ow, oh);
-            post(this::settle);
-        }
-    }
 
     class Pager extends FrameLayout {
         float downX, downY, lastX;
