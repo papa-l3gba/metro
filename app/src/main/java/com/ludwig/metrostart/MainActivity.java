@@ -806,15 +806,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (pageH > 0) {
             // fit whole rows on screen: the visible area ends right after a gap, never through a tile
             int avail = pageH - (dockOn ? dp(76) : 0) - dp(14);
+            // tiles keep their full width; any space left under the last whole row stays empty
             int n = Math.max(1, avail / (unit + gap));
-            int shrunk = avail / (n + 1) - gap;
-            if (shrunk >= unit * 0.9f) { // one more row fits if tiles get a little smaller
-                unit = shrunk;
-                n++;
-            }
             fitRows = n;
             viewPad = Math.max(0, avail - n * (unit + gap));
-            margin = (W - cols * unit - (cols - 1) * gap) / 2;
         }
         FrameLayout.LayoutParams slp = (FrameLayout.LayoutParams) startScroll.getLayoutParams();
         int bottom = (dockOn ? dp(76) : 0) + viewPad;
