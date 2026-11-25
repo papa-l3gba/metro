@@ -94,6 +94,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             0xFF825A2C, 0xFF6D8764, 0xFF647687, 0xFF76608A, 0xFF87794E
     };
     static final int CHROME = 0xFF1F1F1F;
+    /** Fast-out, gentle-in curve that modern phones use for UI motion. */
+    static final android.view.animation.PathInterpolator SNAPPY =
+            new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f);
     static final int DIM_TEXT = 0xFF8A8A8A;
 
     static final String PREFS = "metro";
@@ -2081,16 +2084,19 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             v.setPivotX(0f);
             v.setPivotY(lp.height / 2f);
             v.animate().cancel();
+            v.setPivotX(lp.width / 2f);
             v.setAlpha(0f);
-            v.setRotationY(-70f);
+            v.setRotationY(0f);
             v.setRotationX(0f);
-            v.setScaleX(1f);
-            v.setScaleY(1f);
-            long delay = (long) (Math.max(0, v.getTranslationY() - startScroll.getScrollY())
-                    / Math.max(1, unit + gap)) * 18L + (long) (v.getTranslationX() / Math.max(1, unit + gap)) * 6L;
-            v.animate().alpha(1f).rotationY(0f)
-                    .setStartDelay(Math.min(delay, 220L)).setDuration(240)
-                    .setInterpolator(new DecelerateInterpolator(1.6f))
+            v.setScaleX(0.92f);
+            v.setScaleY(0.92f);
+            final float ty = v.getTranslationY();
+            v.setTranslationY(ty + dp(18));
+            long delay = (long) (Math.max(0, ty - startScroll.getScrollY())
+                    / Math.max(1, unit + gap)) * 14L + (long) (v.getTranslationX() / Math.max(1, unit + gap)) * 4L;
+            v.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(ty)
+                    .setStartDelay(Math.min(delay, 120L)).setDuration(200)
+                    .setInterpolator(SNAPPY)
                     .withEndAction(() -> {
                         v.setPivotX(v.getWidth() / 2f);
                         v.setPivotY(v.getHeight() / 2f);
@@ -2175,11 +2181,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 final float ny = (ev.getY() / Math.max(1, v.getHeight()) - 0.5f) * 2f;
                 handler.removeCallbacks(pendingTilt);
                 pendingTilt = () -> {
-                    v.setCameraDistance(8000f * density);
-                    v.animate().rotationY(nx * 9f).rotationX(-ny * 9f)
-                            .scaleX(0.96f).scaleY(0.96f).setDuration(80).start();
+                    v.animate().rotationY(0f).rotationX(0f)
+                            .scaleX(0.94f).scaleY(0.94f).setDuration(90).setInterpolator(SNAPPY).start();
                 };
-                handler.postDelayed(pendingTilt, ViewConfiguration.getTapTimeout());
+                handler.postDelayed(pendingTilt, 40);
                 break;
             }
             case MotionEvent.ACTION_MOVE:
@@ -2192,7 +2197,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 handler.removeCallbacks(pendingTilt);
                 if (!editMode) {
                     v.animate().rotationY(0f).rotationX(0f).scaleX(1f).scaleY(1f)
-                            .setDuration(110).start();
+                            .setDuration(220).setInterpolator(new android.view.animation.OvershootInterpolator(2.2f)).start();
                 }
                 break;
             default:
@@ -2851,7 +2856,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             t.setCameraDistance(8000f * density);
             t.setAlpha(0f);
             t.setRotationX(-80f);
-            t.animate().alpha(1f).rotationX(0f).setStartDelay(i * 14L).setDuration(260)
+            t.animate().alpha(1f).rotationX(0f).setStartDelay(i * 8L).setDuration(190)
                     .setInterpolator(new DecelerateInterpolator(1.6f)).start();
         }
         ScrollView sv = new ScrollView(this);
@@ -2878,7 +2883,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     boolean startFrom(Intent i, View from, String error) {
         try {
             if (from != null && from.getWidth() > 0) {
-                Bundle opts = ActivityOptions.makeScaleUpAnimation(
+                Bundle opts = ActivityOptions.makeClipRevealAnimation(
                         from, 0, 0, from.getWidth(), from.getHeight()).toBundle();
                 if (i.getSourceBounds() == null) {
                     int[] loc = new int[2];
@@ -3144,7 +3149,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         dlg.show();
         sv.setAlpha(0f);
         sv.setTranslationY(dp(40));
-        sv.animate().alpha(1f).translationY(0).setDuration(200)
+        sv.animate().alpha(1f).translationY(0).setDuration(170)
                 .setInterpolator(new DecelerateInterpolator(1.5f)).start();
     }
 
@@ -3168,7 +3173,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         dlg.show();
         sv.setAlpha(0f);
         sv.setTranslationY(dp(40));
-        sv.animate().alpha(1f).translationY(0).setDuration(220)
+        sv.animate().alpha(1f).translationY(0).setDuration(170)
                 .setInterpolator(new DecelerateInterpolator(1.5f)).start();
     }
 
@@ -3713,7 +3718,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
         content.setAlpha(0f);
         content.setTranslationY(dp(30));
-        content.animate().alpha(1f).translationY(0).setDuration(200)
+        content.animate().alpha(1f).translationY(0).setDuration(160)
                 .setInterpolator(new DecelerateInterpolator(1.5f)).start();
     }
 
@@ -3750,7 +3755,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             col.addView(item);
             item.setAlpha(0f);
             item.setTranslationX(dp(48));
-            item.animate().alpha(1f).translationX(0f).setStartDelay(60 + i * 35L).setDuration(260)
+            item.animate().alpha(1f).translationX(0f).setStartDelay(30 + i * 18L).setDuration(180)
                     .setInterpolator(new DecelerateInterpolator(2f)).start();
         }
         ScrollView sv = new ScrollView(this);
@@ -3833,8 +3838,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 return;
             }
             anim = ValueAnimator.ofFloat(offset, to);
-            anim.setDuration(280);
-            anim.setInterpolator(new DecelerateInterpolator(1.8f));
+            anim.setDuration(230);
+            anim.setInterpolator(SNAPPY);
             anim.addUpdateListener(a -> {
                 offset = (float) a.getAnimatedValue();
                 applyOffset();
