@@ -214,6 +214,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     int albumPos;
     boolean musicIdle = true;
     boolean covers;
+    boolean glass;  // modern glass tile style
+    boolean dockOn; // bottom dock with search
+    FrameLayout dock;
     int slideSec;   // seconds between slides of the same tile
     long lastScrollAt;
     int bgGen;
@@ -292,6 +295,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
         motion = sp.getBoolean("motion", true);
         covers = sp.getBoolean("covers", true);
+        glass = sp.getBoolean("glass", false);
+        dockOn = sp.getBoolean("dock", true);
         slideSec = sp.getInt("slideSec", new int[]{20, 12, 7}[Math.max(0, Math.min(2, sp.getInt("liveSpeed", 1)))]);
         badges = sp.getBoolean("badges", true);
         weather = new Weather(sp);
@@ -481,6 +486,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         paletteBar.setBackgroundColor(0xF2101010);
         paletteBar.setClickable(true); // touches on the panel never reach the tiles or the pager
         paletteBar.setVisibility(View.GONE);
+        dock = new FrameLayout(this);
+        dock.setClickable(true);
+        FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(60), Gravity.BOTTOM);
+        dlp.setMargins(dp(12), 0, dp(12), dp(12));
+        startPage.addView(dock, dlp);
         startPage.addView(paletteBar, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
@@ -566,12 +577,18 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         // cover it. Toggling the wallpaper flag at runtime is what glitched on some devices.
         getWindow().setBackgroundDrawable(new ColorDrawable(bgMode == 1 ? Color.TRANSPARENT : Color.BLACK));
         root.setBackgroundColor(bgMode == 1 ? Color.TRANSPARENT : Color.BLACK);
+        if (glass) {
+            // glass tiles need something to sit on: a fixed, built-in accent glow (cheap to draw)
+            GradientDrawable glow = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{mix(accent, Color.WHITE, 0.10f), mix(accent, Color.BLACK, 0.40f), mix(accent, Color.BLACK, 0.75f)});
+            root.setBackground(glow);
+        }
         showsBg = bgMode != 0;
         getWindow().setStatusBarColor(showsBg ? 0x55000000 : Color.BLACK);
         getWindow().setNavigationBarColor(showsBg ? 0x55000000 : Color.BLACK);
         pager.setBackgroundColor(Color.TRANSPARENT);
         startPage.setBackgroundColor(showsBg ? 0x22000000 : Color.TRANSPARENT);
-        appsPage.setBackgroundColor(showsBg ? 0xD9000000 : Color.TRANSPARENT);
+        appsPage.setBackgroundColor(showsBg || glass ? 0xE0000000 : Color.TRANSPARENT);
         root.post(this::parallax);
     }
 
@@ -743,6 +760,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             if (editing != null && !tileViews.containsKey(editing)) editing = null;
             applyEditVisuals();
         }
+        refreshDock();
     }
 
     /** Places tiles on the grid in pin order. Tiles sit at translationX/Y so moves can animate. */
@@ -768,7 +786,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 v.setTranslationY(y);
             }
         }
-        canvasBase = dp(14) + rows * (unit + gap) + dp(60);
+        canvasBase = dp(14) + rows * (unit + gap) + dp(60) + (dockOn ? dp(76) : 0);
         canvas.setMinimumHeight(canvasBase + (editMode ? dp(240) : 0));
     }
 
@@ -796,10 +814,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     View makeTile(final Pin pin, int tw, int th) {
         FrameLayout t = new FrameLayout(this);
-        t.setBackgroundColor(tileBg(colorFor(pin.key)));
+        paintTile(t, colorFor(pin.key));
         // sliding pages must never draw outside their own tile
         t.setClipChildren(true);
-        t.setOutlineProvider(ViewOutlineProvider.BOUNDS);
+        t.setOutlineProvider(glass ? rounded() : ViewOutlineProvider.BOUNDS);
         t.setClipToOutline(true);
 
         if (pin.key.equals(CLOCK)) {
@@ -975,7 +993,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             // Wide player = two tiles on the grid: the cover is exactly two columns,
             // then the same black gutter as between app tiles, then the info panel.
             tile.setBackgroundColor(Color.TRANSPARENT);
-            musicArt.setBackgroundColor(tileBg(colorFor(pin.key)));
+            paintTile(musicArt, colorFor(pin.key));
+            if (glass) {
+                musicArt.setOutlineProvider(rounded());
+                musicArt.setClipToOutline(true);
+            }
         }
         t.addView(musicArt, new FrameLayout.LayoutParams(artSize, th, Gravity.START));
 
@@ -1045,7 +1067,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             ctl.addView(control(Icon.NEXT, v -> np.next()), new LinearLayout.LayoutParams(dp(44), dp(40)));
             musicControls = ctl;
             text.addView(ctl);
-            text.setBackgroundColor(tileBg(colorFor(pin.key)));
+            paintTile(text, colorFor(pin.key));
             FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
                     tw - artSize - gap, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END);
             t.addView(text, tlp);
@@ -2044,6 +2066,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
         }
         showPalette();
+        refreshDock();
     }
 
     /** Colour panel at the bottom of the start screen for the selected tile: every colour visible, no scrolling. */
@@ -2150,8 +2173,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (t != null && pin.key.equals(MUSIC) && pin.size == 'w') {
             rebuildStart(); // the wide player paints its two halves itself
         } else if (t != null) {
-            final int to = tileBg(colorFor(pin.key));
-            t.setBackgroundColor(to);
+            paintTile(t, colorFor(pin.key));
             t.setScaleX(0.97f);
             t.setScaleY(0.97f);
             t.animate().scaleX(1.04f).scaleY(1.04f).setDuration(160).start();
@@ -2166,6 +2188,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         editMode = false;
         editing = null;
         hidePalette();
+        refreshDock();
         for (View v : tileViews.values()) {
             if (v instanceof FrameLayout) removeBadges((FrameLayout) v);
             v.setTranslationZ(0);
@@ -2223,6 +2246,166 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             return accent;
         }
         return autoColor(byKey.get(key));
+    }
+
+    /** Classic flat Metro colour, or frosted glass: tinted see-through fill, top sheen, thin light edge. */
+    void paintTile(View v, int c) {
+        if (!glass) {
+            v.setBackgroundColor(tileBg(c));
+            return;
+        }
+        float r = dp(10);
+        GradientDrawable fill = new GradientDrawable();
+        fill.setColor((mix(c, Color.WHITE, 0.15f) & 0x00FFFFFF) | 0x59000000);
+        fill.setCornerRadius(r);
+        GradientDrawable sheen = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x38FFFFFF, 0x10FFFFFF, 0x00FFFFFF});
+        sheen.setCornerRadius(r);
+        GradientDrawable edge = new GradientDrawable();
+        edge.setColor(Color.TRANSPARENT);
+        edge.setCornerRadius(r);
+        edge.setStroke(Math.max(1, dp(1)), 0x55FFFFFF);
+        v.setBackground(new android.graphics.drawable.LayerDrawable(new Drawable[]{fill, sheen, edge}));
+    }
+
+    ViewOutlineProvider rounded() {
+        final float r = dp(10);
+        return new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, android.graphics.Outline o) {
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), r);
+            }
+        };
+    }
+
+    // ------------------------------------------------------------------ dock
+
+    static final String[] DOCK_LEFT_DEFAULT = {"com.maxmpz.audioplayer", "com.fiio.music", "com.spotify.music"};
+    static final String[] DOCK_RIGHT_DEFAULT = {"com.android.vending", "com.android.settings"};
+
+    /** Bottom dock: an app on each side and a search pill in the middle. */
+    void refreshDock() {
+        if (dock == null) return;
+        if (!dockOn || editMode) {
+            dock.setVisibility(View.GONE);
+            return;
+        }
+        dock.setVisibility(View.VISIBLE);
+        dock.removeAllViews();
+        GradientDrawable bgd = new GradientDrawable();
+        bgd.setCornerRadius(dp(24));
+        bgd.setColor(glass ? 0x40FFFFFF : 0xF21C1C1C);
+        bgd.setStroke(Math.max(1, dp(1)), glass ? 0x55FFFFFF : 0x22FFFFFF);
+        dock.setBackground(bgd);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(10), 0, dp(10), 0);
+        row.addView(dockShortcut("dockLeft", DOCK_LEFT_DEFAULT), new LinearLayout.LayoutParams(dp(44), dp(44)));
+
+        LinearLayout pill = new LinearLayout(this);
+        pill.setGravity(Gravity.CENTER);
+        GradientDrawable pd = new GradientDrawable();
+        pd.setCornerRadius(dp(19));
+        pd.setColor(glass ? 0x59FFFFFF : 0xFF333333);
+        pill.setBackground(pd);
+        Icon si = new Icon(this, Icon.SEARCH, 0.1f);
+        pill.addView(si, new LinearLayout.LayoutParams(dp(18), dp(18)));
+        TextView st = text(15, false);
+        st.setText("search");
+        st.setPadding(dp(8), 0, 0, 0);
+        pill.addView(st);
+        pill.setOnClickListener(v -> webSearch());
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, dp(38), 1f);
+        plp.setMargins(dp(12), 0, dp(12), 0);
+        row.addView(pill, plp);
+
+        row.addView(dockShortcut("dockRight", DOCK_RIGHT_DEFAULT), new LinearLayout.LayoutParams(dp(44), dp(44)));
+        dock.addView(row, match());
+    }
+
+    View dockShortcut(final String pref, String[] defaults) {
+        String key = sp.getString(pref, null);
+        if (key == null) {
+            for (String pkg : defaults) {
+                for (AppEntry e : apps) {
+                    if (e.pkg.equals(pkg)) {
+                        key = e.key;
+                        break;
+                    }
+                }
+                if (key != null) break;
+            }
+        }
+        final AppEntry e = key == null ? null : byKey.get(key);
+        View v;
+        if (e != null && e.icon != null) {
+            ImageView iv = new ImageView(this);
+            iv.setImageDrawable(e.icon);
+            iv.setPadding(dp(3), dp(3), dp(3), dp(3));
+            iv.setContentDescription(e.label);
+            v = iv;
+        } else {
+            TextView plus = text(26, true);
+            plus.setText("+");
+            plus.setGravity(Gravity.CENTER);
+            plus.setAlpha(0.8f);
+            v = plus;
+        }
+        final View fv = v;
+        v.setOnClickListener(x -> {
+            if (e != null) launch(e, fv);
+            else pickDockApp(pref);
+        });
+        v.setOnLongClickListener(x -> {
+            x.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            pickDockApp(pref);
+            return true;
+        });
+        return v;
+    }
+
+    void pickDockApp(final String pref) {
+        List<String> labels = new ArrayList<>();
+        List<Runnable> acts = new ArrayList<>();
+        labels.add("nothing");
+        acts.add(() -> {
+            sp.edit().putString(pref, "").apply();
+            refreshDock();
+        });
+        for (final AppEntry e : apps) {
+            labels.add(e.label.toLowerCase(Locale.getDefault()));
+            acts.add(() -> {
+                sp.edit().putString(pref, e.key).apply();
+                refreshDock();
+            });
+        }
+        showMenu("dock app", labels, acts);
+    }
+
+    /** Google search when available, then the browser, then Metro's own app search. */
+    void webSearch() {
+        Intent[] tries = {
+                new Intent("android.search.action.GLOBAL_SEARCH").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                pm.getLaunchIntentForPackage("com.google.android.googlequicksearchbox"),
+                new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        };
+        for (Intent i : tries) {
+            if (i == null) continue;
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (i.resolveActivity(pm) != null && startFrom(i, dock, null)) return;
+        }
+        pager.setPage(1, true);
+        search.requestFocus();
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) imm.showSoftInput(search, 0);
+    }
+
+    static int mix(int a, int b, float t) {
+        int r = (int) (Color.red(a) + (Color.red(b) - Color.red(a)) * t);
+        int g = (int) (Color.green(a) + (Color.green(b) - Color.green(a)) * t);
+        int bl = (int) (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t);
+        return Color.rgb(r, g, bl);
     }
 
     int tileBg(int c) {
@@ -2641,11 +2824,28 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                     accent = c;
                     sp.edit().putInt("accent", accent).apply();
                     autoColors.clear();
+                    applyBackground();
                     rebuildStart();
                     rebuildAll();
                     animateTilesIn();
                     refresh.run();
                 }));
+
+        settingsItem(col, "tile style", glass ? "glass, frosted see-through tiles" : "classic, flat windows phone tiles", 0, () -> {
+            glass = !glass;
+            sp.edit().putBoolean("glass", glass).apply();
+            applyBackground();
+            rebuildStart();
+            animateTilesIn();
+            refresh.run();
+        });
+
+        settingsItem(col, "dock", dockOn ? "on, search and two apps at the bottom. long-press an app to change it" : "off", 0, () -> {
+            dockOn = !dockOn;
+            sp.edit().putBoolean("dock", dockOn).apply();
+            rebuildStart();
+            refresh.run();
+        });
 
         settingsItem(col, "tile colours", mixed ? "from each app's icon" : "accent colour", 0, () -> {
             mixed = !mixed;
