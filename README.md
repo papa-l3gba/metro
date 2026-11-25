@@ -8,6 +8,7 @@ Windows Phone style launcher for the FiiO M21 (Android 12+).
 - **Weather in the clock tile**: the clock tile slides between time, date and weather (Open-Meteo, no account); tap its weather side or settings to pick your city
 - **Album covers**: when nothing plays, the music tile slides through covers from your music library
 - **Slide time**: choose 3 to 60 seconds between live tile slides in settings; tiles hold still while you scroll
+- **Tile style**: classic flat Metro tiles or modern frosted glass tiles over an accent glow (settings)
 - **Now playing tile**: album art, track and artist from whatever is playing, previous / play-pause / next, track time and a progress bar you can tap or drag to seek. Album art slides in like a WP live tile
 - **Photos tile** (optional): a slideshow of your pictures
 - Live tiles slide like Windows Phone; turn it off in settings, or per tile from the edit palette

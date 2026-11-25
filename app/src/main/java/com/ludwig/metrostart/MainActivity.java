@@ -214,6 +214,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     int albumPos;
     boolean musicIdle = true;
     boolean covers;
+    boolean glass;  // modern glass tile style
     int slideSec;   // seconds between slides of the same tile
     long lastScrollAt;
     int bgGen;
@@ -292,6 +293,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
         motion = sp.getBoolean("motion", true);
         covers = sp.getBoolean("covers", true);
+        glass = sp.getBoolean("glass", false);
         slideSec = sp.getInt("slideSec", new int[]{20, 12, 7}[Math.max(0, Math.min(2, sp.getInt("liveSpeed", 1)))]);
         badges = sp.getBoolean("badges", true);
         weather = new Weather(sp);
@@ -566,12 +568,18 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         // cover it. Toggling the wallpaper flag at runtime is what glitched on some devices.
         getWindow().setBackgroundDrawable(new ColorDrawable(bgMode == 1 ? Color.TRANSPARENT : Color.BLACK));
         root.setBackgroundColor(bgMode == 1 ? Color.TRANSPARENT : Color.BLACK);
+        if (glass) {
+            // glass tiles need something to sit on: a fixed, built-in accent glow (cheap to draw)
+            GradientDrawable glow = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{mix(accent, Color.BLACK, 0.45f), mix(accent, Color.BLACK, 0.78f), 0xFF05060A});
+            root.setBackground(glow);
+        }
         showsBg = bgMode != 0;
         getWindow().setStatusBarColor(showsBg ? 0x55000000 : Color.BLACK);
         getWindow().setNavigationBarColor(showsBg ? 0x55000000 : Color.BLACK);
         pager.setBackgroundColor(Color.TRANSPARENT);
         startPage.setBackgroundColor(showsBg ? 0x22000000 : Color.TRANSPARENT);
-        appsPage.setBackgroundColor(showsBg ? 0xD9000000 : Color.TRANSPARENT);
+        appsPage.setBackgroundColor(showsBg || glass ? 0xE0000000 : Color.TRANSPARENT);
         root.post(this::parallax);
     }
 
@@ -796,7 +804,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     View makeTile(final Pin pin, int tw, int th) {
         FrameLayout t = new FrameLayout(this);
-        t.setBackgroundColor(tileBg(colorFor(pin.key)));
+        paintTile(t, colorFor(pin.key));
         // sliding pages must never draw outside their own tile
         t.setClipChildren(true);
         t.setOutlineProvider(ViewOutlineProvider.BOUNDS);
@@ -975,7 +983,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             // Wide player = two tiles on the grid: the cover is exactly two columns,
             // then the same black gutter as between app tiles, then the info panel.
             tile.setBackgroundColor(Color.TRANSPARENT);
-            musicArt.setBackgroundColor(tileBg(colorFor(pin.key)));
+            paintTile(musicArt, colorFor(pin.key));
         }
         t.addView(musicArt, new FrameLayout.LayoutParams(artSize, th, Gravity.START));
 
@@ -1045,7 +1053,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             ctl.addView(control(Icon.NEXT, v -> np.next()), new LinearLayout.LayoutParams(dp(44), dp(40)));
             musicControls = ctl;
             text.addView(ctl);
-            text.setBackgroundColor(tileBg(colorFor(pin.key)));
+            paintTile(text, colorFor(pin.key));
             FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
                     tw - artSize - gap, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END);
             t.addView(text, tlp);
@@ -2150,8 +2158,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (t != null && pin.key.equals(MUSIC) && pin.size == 'w') {
             rebuildStart(); // the wide player paints its two halves itself
         } else if (t != null) {
-            final int to = tileBg(colorFor(pin.key));
-            t.setBackgroundColor(to);
+            paintTile(t, colorFor(pin.key));
             t.setScaleX(0.97f);
             t.setScaleY(0.97f);
             t.animate().scaleX(1.04f).scaleY(1.04f).setDuration(160).start();
@@ -2223,6 +2230,29 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             return accent;
         }
         return autoColor(byKey.get(key));
+    }
+
+    /** Classic flat Metro colour, or frosted glass: tinted see-through fill, top sheen, thin light edge. */
+    void paintTile(View v, int c) {
+        if (!glass) {
+            v.setBackgroundColor(tileBg(c));
+            return;
+        }
+        GradientDrawable fill = new GradientDrawable();
+        fill.setColor((c & 0x00FFFFFF) | 0x66000000);
+        GradientDrawable sheen = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x33FFFFFF, 0x0DFFFFFF, 0x00FFFFFF});
+        GradientDrawable edge = new GradientDrawable();
+        edge.setColor(Color.TRANSPARENT);
+        edge.setStroke(Math.max(1, dp(1)), 0x4DFFFFFF);
+        v.setBackground(new android.graphics.drawable.LayerDrawable(new Drawable[]{fill, sheen, edge}));
+    }
+
+    static int mix(int a, int b, float t) {
+        int r = (int) (Color.red(a) + (Color.red(b) - Color.red(a)) * t);
+        int g = (int) (Color.green(a) + (Color.green(b) - Color.green(a)) * t);
+        int bl = (int) (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t);
+        return Color.rgb(r, g, bl);
     }
 
     int tileBg(int c) {
@@ -2641,11 +2671,21 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                     accent = c;
                     sp.edit().putInt("accent", accent).apply();
                     autoColors.clear();
+                    applyBackground();
                     rebuildStart();
                     rebuildAll();
                     animateTilesIn();
                     refresh.run();
                 }));
+
+        settingsItem(col, "tile style", glass ? "glass, frosted see-through tiles" : "classic, flat windows phone tiles", 0, () -> {
+            glass = !glass;
+            sp.edit().putBoolean("glass", glass).apply();
+            applyBackground();
+            rebuildStart();
+            animateTilesIn();
+            refresh.run();
+        });
 
         settingsItem(col, "tile colours", mixed ? "from each app's icon" : "accent colour", 0, () -> {
             mixed = !mixed;
