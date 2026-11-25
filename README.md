@@ -10,6 +10,7 @@ Windows Phone style launcher for the FiiO M21 (Android 12+).
 - **Slide time**: choose 3 to 60 seconds between live tile slides in settings; tiles hold still while you scroll
 - **Tile style**: classic flat Metro tiles or modern frosted glass tiles (rounded, see-through) over an accent glow (settings)
 - **Dock**: glass bar at the bottom with a search pill (Google search, browser or Metro app search) and an app on each side; long-press to change them
+- **Background**: black, accent glow, ocean, sunset, aurora, graphite or your own picture (drawn by Metro, cropped to the screen once, no system wallpaper)
 - **Now playing tile**: album art, track and artist from whatever is playing, previous / play-pause / next, track time and a progress bar you can tap or drag to seek. Album art slides in like a WP live tile
 - **Photos tile** (optional): a slideshow of your pictures
 - Live tiles slide like Windows Phone; turn it off in settings, or per tile from the edit palette

@@ -215,6 +215,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     boolean musicIdle = true;
     boolean covers;
     boolean glass;  // modern glass tile style
+    String wall;    // background: black, glow, ocean, sunset, aurora, graphite or picture
+    Bitmap wallBitmap; // the picture, decoded once at screen size
+    static final String[] WALL_KEYS = {"black", "glow", "ocean", "sunset", "aurora", "graphite", "picture"};
+    static final String[] WALL_NAMES = {"black", "accent glow", "ocean", "sunset", "aurora", "graphite", "my picture"};
     boolean dockOn; // bottom dock with search
     FrameLayout dock;
     int slideSec;   // seconds between slides of the same tile
@@ -286,13 +290,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         accent = sp.getInt("accent", PALETTE[5]);
         mixed = sp.getBoolean("mixed", false);
         whiteIcons = sp.getBoolean("whiteIcons", true);
-        // custom backgrounds were removed (glitchy on the M21): Metro is always on black
+        // the old system-wallpaper background is gone for good; Metro draws its own background now
         bgMode = 0;
         tileAlpha = 100;
-        if (sp.contains("bgMode")) {
-            sp.edit().remove("bgMode").remove("tileAlpha").remove("wallpaper").apply();
-            new File(getFilesDir(), "background.jpg").delete();
-        }
+        if (sp.contains("bgMode")) sp.edit().remove("bgMode").remove("tileAlpha").remove("wallpaper").apply();
+        wall = sp.getString("wall", "black");
         motion = sp.getBoolean("motion", true);
         covers = sp.getBoolean("covers", true);
         glass = sp.getBoolean("glass", false);
@@ -507,8 +509,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         root = new FrameLayout(this);
         bgImage = new ImageView(this);
         bgImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        bgImage.setScaleX(1.2f);
-        bgImage.setScaleY(1.2f);
+
         bgImage.setVisibility(View.GONE);
         root.addView(bgImage, match());
         root.addView(pager, match());
@@ -520,76 +521,126 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
     }
 
-    /** Moves the background picture a little as you scroll and swipe, like Windows 10 Mobile. */
+    /** The background stays still: moving a full-screen picture every scroll frame is what made it lag. */
     void parallax() {
-        if (bgImage == null || bgImage.getVisibility() != View.VISIBLE) return;
-        int h = Math.max(1, root.getHeight());
-        float y = -Math.min(startScroll.getScrollY() * 0.06f, h * 0.09f);
-        bgImage.setTranslationY(y + h * 0.045f);
-        bgImage.setTranslationX(pager.offset * 0.08f + root.getWidth() * 0.04f);
     }
 
+    GradientDrawable wallGradient(String key) {
+        int[] c;
+        switch (key) {
+            case "glow":
+                c = new int[]{mix(accent, Color.WHITE, 0.10f), mix(accent, Color.BLACK, 0.40f), mix(accent, Color.BLACK, 0.75f)};
+                break;
+            case "ocean":
+                c = new int[]{0xFF2B6CC4, 0xFF0F3566, 0xFF050B18};
+                break;
+            case "sunset":
+                c = new int[]{0xFFE0644B, 0xFF7A2E5A, 0xFF120814};
+                break;
+            case "aurora":
+                c = new int[]{0xFF1FA38A, 0xFF1C3F6E, 0xFF0A0F24};
+                break;
+            case "graphite":
+                c = new int[]{0xFF50555E, 0xFF1C1E22, 0xFF070708};
+                break;
+            default:
+                return null;
+        }
+        return new GradientDrawable(GradientDrawable.Orientation.TL_BR, c);
+    }
+
+    /**
+     * Metro paints its own background: a colour, a built-in gradient, or your picture.
+     * The picture is decoded once, off the main thread, cropped to the screen and kept in memory,
+     * so switching pages or scrolling never redecodes or moves it.
+     */
     void applyBackground() {
-        boolean showsBg = bgMode != 0;
         final int gen = ++bgGen;
-        if (bgMode == 2) {
-            // decode off the main thread, sized to the screen, so switching never stalls or runs out of memory
-            final File f = new File(getFilesDir(), "background.jpg");
-            final int W = getResources().getDisplayMetrics().widthPixels;
-            final int H = getResources().getDisplayMetrics().heightPixels;
-            bg.execute(() -> {
-                Bitmap pic = null;
-                try {
-                    if (f.exists()) {
-                        BitmapFactory.Options o = new BitmapFactory.Options();
-                        o.inJustDecodeBounds = true;
-                        BitmapFactory.decodeFile(f.getPath(), o);
-                        int sample = 1;
-                        while (o.outWidth / (sample * 2) >= W * 1.25f && o.outHeight / (sample * 2) >= H * 1.25f) {
-                            sample *= 2;
+        getWindow().setBackgroundDrawable(new ColorDrawable(Color.BLACK));
+        boolean picture = "picture".equals(wall);
+        GradientDrawable grad = wallGradient(wall);
+        if (grad == null && glass && !picture) grad = wallGradient("glow"); // glass needs something to sit on
+        if (grad != null) root.setBackground(grad);
+        else root.setBackgroundColor(Color.BLACK);
+
+        if (picture) {
+            if (wallBitmap != null) {
+                showWall(wallBitmap, false);
+            } else {
+                final File f = new File(getFilesDir(), "background.jpg");
+                final int W = getResources().getDisplayMetrics().widthPixels;
+                final int H = getResources().getDisplayMetrics().heightPixels;
+                bg.execute(() -> {
+                    Bitmap pic = decodeWall(f, W, H);
+                    handler.post(() -> {
+                        if (gen != bgGen) return;
+                        if (pic == null) {
+                            Toast.makeText(this, "couldn't load your picture", Toast.LENGTH_SHORT).show();
+                            setWall("black");
+                            return;
                         }
-                        BitmapFactory.Options o2 = new BitmapFactory.Options();
-                        o2.inSampleSize = sample;
-                        pic = BitmapFactory.decodeFile(f.getPath(), o2);
-                    }
-                } catch (Throwable ignored) {
-                }
-                final Bitmap done = pic;
-                handler.post(() -> {
-                    if (gen != bgGen) return;
-                    if (done == null) {
-                        setBgMode(0);
-                        return;
-                    }
-                    bgImage.setImageBitmap(done);
-                    bgImage.setAlpha(0f);
-                    bgImage.setVisibility(View.VISIBLE);
-                    bgImage.animate().alpha(1f).setDuration(250).start();
-                    parallax();
+                        wallBitmap = pic;
+                        showWall(pic, true);
+                    });
                 });
-            });
+            }
         } else {
             bgImage.animate().cancel();
             bgImage.setImageBitmap(null);
             bgImage.setVisibility(View.GONE);
         }
-        // The theme always shows the phone wallpaper behind Metro; black and picture modes simply
-        // cover it. Toggling the wallpaper flag at runtime is what glitched on some devices.
-        getWindow().setBackgroundDrawable(new ColorDrawable(bgMode == 1 ? Color.TRANSPARENT : Color.BLACK));
-        root.setBackgroundColor(bgMode == 1 ? Color.TRANSPARENT : Color.BLACK);
-        if (glass) {
-            // glass tiles need something to sit on: a fixed, built-in accent glow (cheap to draw)
-            GradientDrawable glow = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                    new int[]{mix(accent, Color.WHITE, 0.10f), mix(accent, Color.BLACK, 0.40f), mix(accent, Color.BLACK, 0.75f)});
-            root.setBackground(glow);
-        }
-        showsBg = bgMode != 0;
-        getWindow().setStatusBarColor(showsBg ? 0x55000000 : Color.BLACK);
-        getWindow().setNavigationBarColor(showsBg ? 0x55000000 : Color.BLACK);
+        boolean shows = !"black".equals(wall) || glass;
+        getWindow().setStatusBarColor(shows ? 0x33000000 : Color.BLACK);
+        getWindow().setNavigationBarColor(shows ? 0x33000000 : Color.BLACK);
         pager.setBackgroundColor(Color.TRANSPARENT);
-        startPage.setBackgroundColor(showsBg ? 0x22000000 : Color.TRANSPARENT);
-        appsPage.setBackgroundColor(showsBg || glass ? 0xE0000000 : Color.TRANSPARENT);
-        root.post(this::parallax);
+        startPage.setBackgroundColor(Color.TRANSPARENT);
+        appsPage.setBackgroundColor(shows ? 0xE0000000 : Color.TRANSPARENT);
+    }
+
+    void showWall(Bitmap b, boolean fade) {
+        bgImage.setImageBitmap(b);
+        bgImage.setColorFilter(0x38000000, android.graphics.PorterDuff.Mode.SRC_ATOP); // keeps white text readable
+        bgImage.setVisibility(View.VISIBLE);
+        if (fade) {
+            bgImage.setAlpha(0f);
+            bgImage.animate().alpha(1f).setDuration(250).start();
+        } else {
+            bgImage.setAlpha(1f);
+        }
+    }
+
+    /** Decodes the saved picture and crops it to exactly the screen size (centre crop). */
+    static Bitmap decodeWall(File f, int W, int H) {
+        try {
+            if (!f.exists()) return null;
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(f.getPath(), o);
+            int sample = 1;
+            while (o.outWidth / (sample * 2) >= W && o.outHeight / (sample * 2) >= H) sample *= 2;
+            BitmapFactory.Options o2 = new BitmapFactory.Options();
+            o2.inSampleSize = sample;
+            Bitmap src = BitmapFactory.decodeFile(f.getPath(), o2);
+            if (src == null) return null;
+            float scale = Math.max(W / (float) src.getWidth(), H / (float) src.getHeight());
+            int cw = Math.round(W / scale), ch = Math.round(H / scale);
+            int cx = Math.max(0, (src.getWidth() - cw) / 2), cy = Math.max(0, (src.getHeight() - ch) / 2);
+            Bitmap crop = Bitmap.createBitmap(src, cx, cy, Math.min(cw, src.getWidth() - cx), Math.min(ch, src.getHeight() - cy));
+            Bitmap out = Bitmap.createScaledBitmap(crop, W, H, true);
+            if (crop != src) src.recycle();
+            if (out != crop) crop.recycle();
+            return out;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    void setWall(String key) {
+        wall = key;
+        sp.edit().putString("wall", key).apply();
+        applyBackground();
+        refreshDock();
+        refreshSettings();
     }
 
     // ------------------------------------------------------------------ data
@@ -2831,6 +2882,30 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                     refresh.run();
                 }));
 
+        int wi = 0;
+        for (int k = 0; k < WALL_KEYS.length; k++) if (WALL_KEYS[k].equals(wall)) wi = k;
+        settingsItem(col, "background", WALL_NAMES[wi] + (glass ? "" : ". glass tile style looks best on it"), 0, () -> {
+            List<String> labels = new ArrayList<>();
+            List<Runnable> acts = new ArrayList<>();
+            int sel = -1;
+            for (int k = 0; k < WALL_KEYS.length; k++) {
+                final String key = WALL_KEYS[k];
+                if (key.equals(wall)) sel = k;
+                labels.add(WALL_NAMES[k]);
+                if (key.equals("picture")) {
+                    acts.add(() -> {
+                        if (new File(getFilesDir(), "background.jpg").exists()) setWall("picture");
+                        else pickPicture();
+                    });
+                } else {
+                    acts.add(() -> setWall(key));
+                }
+            }
+            labels.add("choose a new picture...");
+            acts.add(this::pickPicture);
+            showMenu("background", labels, acts, sel);
+        });
+
         settingsItem(col, "tile style", glass ? "glass, frosted see-through tiles" : "classic, flat windows phone tiles", 0, () -> {
             glass = !glass;
             sp.edit().putBoolean("glass", glass).apply();
@@ -3051,15 +3126,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         col.addView(item);
     }
 
-    void setBgMode(int m) {
-        bgMode = m;
-        if (m != 0 && tileAlpha >= 100) tileAlpha = 80;
-        sp.edit().putInt("bgMode", bgMode).putInt("tileAlpha", tileAlpha).apply();
-        applyBackground();
-        rebuildStart();
-        refreshSettings();
-    }
-
     void pinSpecial(String key, char size) {
         if (isPinned(key)) return;
         pins.add(Math.min(2, pins.size()), new Pin(key, size));
@@ -3142,10 +3208,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                         Toast.makeText(this, "couldn't open that picture", Toast.LENGTH_SHORT).show();
                         return;
                     }
-                    bgMode = 2;
-                    if (tileAlpha >= 100) tileAlpha = 60;
-                    sp.edit().putInt("bgMode", 2).putInt("tileAlpha", tileAlpha).apply();
-                    applyBackground();
+                    wallBitmap = null; // decode the new picture
+                    setWall("picture");
                     rebuildStart();
                     refreshSettings();
                 });
