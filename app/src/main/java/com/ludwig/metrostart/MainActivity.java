@@ -94,6 +94,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             0xFF825A2C, 0xFF6D8764, 0xFF647687, 0xFF76608A, 0xFF87794E
     };
     static final int CHROME = 0xFF1F1F1F;
+    /** Fast-out, gentle-in curve that modern phones use for UI motion. */
+    static final android.view.animation.PathInterpolator SNAPPY =
+            new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f);
     static final int DIM_TEXT = 0xFF8A8A8A;
 
     static final String PREFS = "metro";
@@ -2081,16 +2084,19 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             v.setPivotX(0f);
             v.setPivotY(lp.height / 2f);
             v.animate().cancel();
+            v.setPivotX(lp.width / 2f);
             v.setAlpha(0f);
-            v.setRotationY(-70f);
+            v.setRotationY(0f);
             v.setRotationX(0f);
-            v.setScaleX(1f);
-            v.setScaleY(1f);
-            long delay = (long) (Math.max(0, v.getTranslationY() - startScroll.getScrollY())
-                    / Math.max(1, unit + gap)) * 18L + (long) (v.getTranslationX() / Math.max(1, unit + gap)) * 6L;
-            v.animate().alpha(1f).rotationY(0f)
-                    .setStartDelay(Math.min(delay, 220L)).setDuration(240)
-                    .setInterpolator(new DecelerateInterpolator(1.6f))
+            v.setScaleX(0.92f);
+            v.setScaleY(0.92f);
+            final float ty = v.getTranslationY();
+            v.setTranslationY(ty + dp(18));
+            long delay = (long) (Math.max(0, ty - startScroll.getScrollY())
+                    / Math.max(1, unit + gap)) * 14L + (long) (v.getTranslationX() / Math.max(1, unit + gap)) * 4L;
+            v.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(ty)
+                    .setStartDelay(Math.min(delay, 120L)).setDuration(200)
+                    .setInterpolator(SNAPPY)
                     .withEndAction(() -> {
                         v.setPivotX(v.getWidth() / 2f);
                         v.setPivotY(v.getHeight() / 2f);
@@ -2175,11 +2181,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 final float ny = (ev.getY() / Math.max(1, v.getHeight()) - 0.5f) * 2f;
                 handler.removeCallbacks(pendingTilt);
                 pendingTilt = () -> {
-                    v.setCameraDistance(8000f * density);
-                    v.animate().rotationY(nx * 9f).rotationX(-ny * 9f)
-                            .scaleX(0.96f).scaleY(0.96f).setDuration(80).start();
+                    v.animate().rotationY(0f).rotationX(0f)
+                            .scaleX(0.94f).scaleY(0.94f).setDuration(90).setInterpolator(SNAPPY).start();
                 };
-                handler.postDelayed(pendingTilt, ViewConfiguration.getTapTimeout());
+                handler.postDelayed(pendingTilt, 40);
                 break;
             }
             case MotionEvent.ACTION_MOVE:
@@ -2192,7 +2197,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 handler.removeCallbacks(pendingTilt);
                 if (!editMode) {
                     v.animate().rotationY(0f).rotationX(0f).scaleX(1f).scaleY(1f)
-                            .setDuration(110).start();
+                            .setDuration(220).setInterpolator(new android.view.animation.OvershootInterpolator(2.2f)).start();
                 }
                 break;
             default:
@@ -2345,48 +2350,55 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         panel.addView(head, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        List<Integer> colors = new ArrayList<>();
-        colors.add(null); // auto
-        for (int c : PALETTE) colors.add(c);
-        colors.add(0xFF1F1F1F);
-        colors.add(0xFF000000);
-        colors.add(0xFFFFFFFF);
-        int per = 8, g = dp(6);
-        int W = getResources().getDisplayMetrics().widthPixels;
-        int sz = (W - 2 * pad - (per - 1) * g) / per;
-        Integer current = customColors.get(pin.key);
-        LinearLayout row = null;
-        for (int i = 0; i < colors.size(); i++) {
-            if (i % per == 0) {
-                row = new LinearLayout(this);
-                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                rlp.topMargin = g;
-                panel.addView(row, rlp);
-            }
-            final Integer c = colors.get(i);
-            View sw;
-            if (c == null) {
-                TextView d = text(11, false);
-                d.setText("auto");
-                d.setGravity(Gravity.CENTER);
-                GradientDrawable bd = new GradientDrawable();
-                bd.setStroke(dp(current == null ? 3 : 1), Color.WHITE);
-                d.setBackground(bd);
-                sw = d;
-            } else {
-                sw = new View(this);
-                GradientDrawable gd = new GradientDrawable();
-                gd.setColor(c);
-                if (current != null && current.intValue() == c) gd.setStroke(dp(3), c == 0xFFFFFFFF ? accent : Color.WHITE);
-                else if (c == Color.BLACK) gd.setStroke(dp(1), 0xFF555555);
-                sw.setBackground(gd);
-            }
-            sw.setOnClickListener(v -> setTileColor(pin, c));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(sz, sz);
-            if (i % per != per - 1) lp.rightMargin = g;
-            row.addView(sw, lp);
+        // one big button: the full colour screen opens on top, so nothing behind it can swipe
+        final Integer current = customColors.get(pin.key);
+        LinearLayout pick = new LinearLayout(this);
+        pick.setGravity(Gravity.CENTER_VERTICAL);
+        pick.setPadding(dp(4), dp(10), dp(4), dp(4));
+        View sw = new View(this);
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(colorFor(pin.key));
+        gd.setStroke(dp(1), 0x66FFFFFF);
+        sw.setBackground(gd);
+        pick.addView(sw, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        TextView pl = text(17, false);
+        pl.setText(current == null ? "choose a colour..." : "change colour...");
+        pl.setPadding(dp(14), 0, 0, 0);
+        pick.addView(pl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        pick.setOnClickListener(v -> showColorPicker(titleOf(pin.key).toLowerCase(Locale.getDefault()) + " colour",
+                true, colorFor(pin.key), c -> setTileColor(pin, c)));
+        panel.addView(pick, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // size: small, medium or wide, one tap each
+        LinearLayout sizes = new LinearLayout(this);
+        sizes.setPadding(0, dp(10), 0, 0);
+        char[] codes = {'s', 'm', 'w'};
+        String[] names = {"small", "medium", "wide"};
+        for (int i = 0; i < 3; i++) {
+            final char code = codes[i];
+            TextView b = text(15, false);
+            b.setText(names[i]);
+            b.setGravity(Gravity.CENTER);
+            b.setPadding(0, dp(10), 0, dp(10));
+            GradientDrawable bd = new GradientDrawable();
+            boolean on = pin.size == code;
+            bd.setColor(on ? accent : Color.TRANSPARENT);
+            bd.setStroke(dp(1), on ? accent : 0x66FFFFFF);
+            b.setBackground(bd);
+            b.setOnClickListener(v -> {
+                if (pin.size == code) return;
+                pin.size = code;
+                savePins();
+                rebuildStart();
+                showPalette();
+            });
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i < 2) blp.rightMargin = dp(8);
+            sizes.addView(b, blp);
         }
+        panel.addView(sizes, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         paletteBar.removeAllViews();
         paletteBar.addView(panel);
         canvas.setMinimumHeight(canvasBase + dp(240)); // room to scroll the bottom tiles above the panel
@@ -2844,7 +2856,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             t.setCameraDistance(8000f * density);
             t.setAlpha(0f);
             t.setRotationX(-80f);
-            t.animate().alpha(1f).rotationX(0f).setStartDelay(i * 14L).setDuration(260)
+            t.animate().alpha(1f).rotationX(0f).setStartDelay(i * 8L).setDuration(190)
                     .setInterpolator(new DecelerateInterpolator(1.6f)).start();
         }
         ScrollView sv = new ScrollView(this);
@@ -2871,7 +2883,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     boolean startFrom(Intent i, View from, String error) {
         try {
             if (from != null && from.getWidth() > 0) {
-                Bundle opts = ActivityOptions.makeScaleUpAnimation(
+                Bundle opts = ActivityOptions.makeClipRevealAnimation(
                         from, 0, 0, from.getWidth(), from.getHeight()).toBundle();
                 if (i.getSourceBounds() == null) {
                     int[] loc = new int[2];
@@ -2946,28 +2958,150 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     /** Palette grid. With allowDefault, a first "default" swatch passes null back. */
+    /** Extra ready-made colours: popular app colours and deeper/softer shades. */
+    static final int[] MORE_COLORS = {
+            0xFF1DB954, 0xFF1ED760, 0xFF25D366, 0xFF00C853, 0xFF2E7D32, 0xFF004D40,
+            0xFFFF0000, 0xFFE50914, 0xFFC62828, 0xFFFA243C, 0xFFE1306C, 0xFFFF5500,
+            0xFFFF9900, 0xFFFFC107, 0xFFFFEB3B, 0xFFCDDC39, 0xFF8BC34A, 0xFF009688,
+            0xFF1877F2, 0xFF1DA1F2, 0xFF0A66C2, 0xFF3F51B5, 0xFF283593, 0xFF0D47A1,
+            0xFF7C4DFF, 0xFFA238FF, 0xFF9C27B0, 0xFF5865F2, 0xFFFF4081, 0xFFFF80AB,
+            0xFF795548, 0xFF5D4037, 0xFF9E9E9E, 0xFF607D8B, 0xFF37474F, 0xFF263238,
+            0xFF1F1F1F, 0xFF000000, 0xFFFFFFFF, 0xFFB0BEC5, 0xFFFFE0B2, 0xFFB2DFDB
+    };
+
     void showColorPicker(String title, boolean allowDefault, final ColorPick cb) {
-        final Dialog dlg = newOverlay();
+        showColorPicker(title, allowDefault, accent, cb);
+    }
+
+    /**
+     * Full-screen colour chooser: ready-made colours, plus any colour at all with hue,
+     * saturation and brightness sliders. It covers the whole screen, so nothing behind it can swipe.
+     */
+    void showColorPicker(String title, boolean allowDefault, int start, final ColorPick cb) {
+        final Dialog dlg = new Dialog(this, android.R.style.Theme_Black_NoTitleBar);
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(Color.BLACK);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(20), dp(16), dp(20), dp(16));
+        int pad = dp(20);
+        col.setPadding(pad, dp(18), pad, dp(30));
+        sv.addView(col);
 
         TextView tt = new TextView(this);
         tt.setText(title.toUpperCase(Locale.getDefault()));
         tt.setTextColor(DIM_TEXT);
         tt.setTextSize(14);
-        tt.setPadding(0, 0, 0, dp(12));
         col.addView(tt);
 
         int W = getResources().getDisplayMetrics().widthPixels;
-        int per = 5;
-        int g = dp(6);
-        int s = (W - 2 * dp(20) - (per - 1) * g) / per;
+        int per = 6, g = dp(8);
+        int s = (W - 2 * pad - (per - 1) * g) / per;
+
+        // --- any colour
+        final float[] hsv = new float[3];
+        Color.colorToHSV(start, hsv);
+        final View preview = new View(this);
+        final TextView hex = new TextView(this);
+        hex.setTextColor(Color.WHITE);
+        hex.setTextSize(15);
+        hex.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(0, dp(14), 0, dp(6));
+        top.addView(preview, new LinearLayout.LayoutParams(dp(84), dp(84)));
+        LinearLayout side = new LinearLayout(this);
+        side.setOrientation(LinearLayout.VERTICAL);
+        side.setPadding(dp(16), 0, 0, 0);
+        side.addView(hex);
+        TextView use = new TextView(this);
+        use.setText("use this colour");
+        use.setTextColor(Color.WHITE);
+        use.setTextSize(16);
+        use.setGravity(Gravity.CENTER);
+        use.setPadding(dp(16), dp(10), dp(16), dp(10));
+        LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ulp.topMargin = dp(8);
+        side.addView(use, ulp);
+        top.addView(side, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        col.addView(top);
+
+        final android.widget.SeekBar hue = new android.widget.SeekBar(this);
+        final android.widget.SeekBar sat = new android.widget.SeekBar(this);
+        final android.widget.SeekBar val = new android.widget.SeekBar(this);
+        final Runnable[] paint = new Runnable[1];
+        paint[0] = () -> {
+            int c = Color.HSVToColor(hsv);
+            preview.setBackgroundColor(c);
+            hex.setText(String.format(Locale.US, "#%06X", c & 0xFFFFFF));
+            GradientDrawable ub = new GradientDrawable();
+            ub.setColor(c);
+            ub.setStroke(dp(2), Color.WHITE);
+            use.setBackground(ub);
+            float[] full = {hsv[0], 1f, 1f};
+            sat.setProgressDrawable(bar(new int[]{Color.HSVToColor(new float[]{hsv[0], 0f, hsv[2]}),
+                    Color.HSVToColor(new float[]{hsv[0], 1f, hsv[2]})}));
+            val.setProgressDrawable(bar(new int[]{Color.BLACK, Color.HSVToColor(new float[]{hsv[0], hsv[1], 1f})}));
+            hue.setThumbTintList(android.content.res.ColorStateList.valueOf(Color.HSVToColor(full)));
+        };
+        int[] rainbow = new int[7];
+        for (int i = 0; i < 7; i++) rainbow[i] = Color.HSVToColor(new float[]{i * 60f, 1f, 1f});
+        hue.setProgressDrawable(bar(rainbow));
+        hue.setMax(360);
+        sat.setMax(100);
+        val.setMax(100);
+        hue.setProgress(Math.round(hsv[0]));
+        sat.setProgress(Math.round(hsv[1] * 100));
+        val.setProgress(Math.round(hsv[2] * 100));
+        android.widget.SeekBar.OnSeekBarChangeListener l = new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(android.widget.SeekBar b, int v, boolean user) {
+                if (!user) return;
+                if (b == hue) hsv[0] = v;
+                else if (b == sat) hsv[1] = v / 100f;
+                else hsv[2] = v / 100f;
+                paint[0].run();
+            }
+
+            @Override
+            public void onStartTrackingTouch(android.widget.SeekBar b) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(android.widget.SeekBar b) {
+            }
+        };
+        String[] names = {"colour", "strength", "brightness"};
+        android.widget.SeekBar[] bars = {hue, sat, val};
+        for (int i = 0; i < 3; i++) {
+            TextView n = new TextView(this);
+            n.setText(names[i]);
+            n.setTextColor(DIM_TEXT);
+            n.setTextSize(13);
+            n.setPadding(0, dp(10), 0, dp(2));
+            col.addView(n);
+            bars[i].setOnSeekBarChangeListener(l);
+            bars[i].setThumbTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+            bars[i].setPadding(dp(14), dp(8), dp(14), dp(8));
+            col.addView(bars[i], new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+        }
+        paint[0].run();
+        use.setOnClickListener(v -> {
+            dlg.dismiss();
+            cb.picked(Color.HSVToColor(hsv));
+        });
+
+        // --- ready-made colours
+        TextView rt = new TextView(this);
+        rt.setText("READY-MADE");
+        rt.setTextColor(DIM_TEXT);
+        rt.setTextSize(14);
+        rt.setPadding(0, dp(22), 0, dp(4));
+        col.addView(rt);
         List<Integer> colors = new ArrayList<>();
         if (allowDefault) colors.add(null);
         for (int c : PALETTE) colors.add(c);
-        colors.add(0xFF1F1F1F);
-        colors.add(0xFF000000);
+        for (int c : MORE_COLORS) colors.add(c);
         LinearLayout row = null;
         for (int i = 0; i < colors.size(); i++) {
             if (i % per == 0) {
@@ -2988,14 +3122,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 sw = d;
             } else {
                 sw = new View(this);
-                if (c == Color.BLACK) {
-                    GradientDrawable bd = new GradientDrawable();
-                    bd.setColor(Color.BLACK);
-                    bd.setStroke(dp(1), 0xFF444444);
-                    sw.setBackground(bd);
-                } else {
-                    sw.setBackgroundColor(c);
-                }
+                GradientDrawable bd = new GradientDrawable();
+                bd.setColor(c);
+                if (c == start) bd.setStroke(dp(3), c == 0xFFFFFFFF ? accent : Color.WHITE);
+                else if (c == Color.BLACK) bd.setStroke(dp(1), 0xFF444444);
+                sw.setBackground(bd);
             }
             sw.setOnClickListener(v -> {
                 dlg.dismiss();
@@ -3005,7 +3136,29 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             lp.setMargins(0, 0, i % per == per - 1 ? 0 : g, g);
             row.addView(sw, lp);
         }
-        showOverlay(dlg, col);
+
+        TextView cancel = new TextView(this);
+        cancel.setText("cancel");
+        cancel.setTextColor(DIM_TEXT);
+        cancel.setTextSize(16);
+        cancel.setPadding(0, dp(18), 0, dp(10));
+        cancel.setOnClickListener(v -> dlg.dismiss());
+        col.addView(cancel);
+
+        dlg.setContentView(sv);
+        dlg.show();
+        sv.setAlpha(0f);
+        sv.setTranslationY(dp(40));
+        sv.animate().alpha(1f).translationY(0).setDuration(170)
+                .setInterpolator(new DecelerateInterpolator(1.5f)).start();
+    }
+
+    /** A rounded horizontal colour strip used as a slider track. */
+    Drawable bar(int[] colors) {
+        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, colors);
+        d.setCornerRadius(dp(14));
+        d.setStroke(dp(1), 0x44FFFFFF);
+        return d;
     }
 
     // ------------------------------------------------------------------ settings
@@ -3020,7 +3173,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         dlg.show();
         sv.setAlpha(0f);
         sv.setTranslationY(dp(40));
-        sv.animate().alpha(1f).translationY(0).setDuration(220)
+        sv.animate().alpha(1f).translationY(0).setDuration(170)
                 .setInterpolator(new DecelerateInterpolator(1.5f)).start();
     }
 
@@ -3041,9 +3194,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         sv.addView(col);
 
         TextView app = new TextView(this);
-        app.setText("METRO");
+        app.setText("METRO by Ludwig Stephan Toussaint");
         app.setTextColor(Color.WHITE);
         app.setTextSize(14);
+        app.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         col.addView(app);
         TextView title = new TextView(this);
         title.setText("settings");
@@ -3564,7 +3718,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
         content.setAlpha(0f);
         content.setTranslationY(dp(30));
-        content.animate().alpha(1f).translationY(0).setDuration(200)
+        content.animate().alpha(1f).translationY(0).setDuration(160)
                 .setInterpolator(new DecelerateInterpolator(1.5f)).start();
     }
 
@@ -3601,7 +3755,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             col.addView(item);
             item.setAlpha(0f);
             item.setTranslationX(dp(48));
-            item.animate().alpha(1f).translationX(0f).setStartDelay(60 + i * 35L).setDuration(260)
+            item.animate().alpha(1f).translationX(0f).setStartDelay(30 + i * 18L).setDuration(180)
                     .setInterpolator(new DecelerateInterpolator(2f)).start();
         }
         ScrollView sv = new ScrollView(this);
@@ -3684,8 +3838,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 return;
             }
             anim = ValueAnimator.ofFloat(offset, to);
-            anim.setDuration(280);
-            anim.setInterpolator(new DecelerateInterpolator(1.8f));
+            anim.setDuration(230);
+            anim.setInterpolator(SNAPPY);
             anim.addUpdateListener(a -> {
                 offset = (float) a.getAnimatedValue();
                 applyOffset();
