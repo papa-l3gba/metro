@@ -2413,7 +2413,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         boolean wasIdle = musicIdle;
         musicIdle = !np.hasSession() || np.title() == null;
         setCover(art, musicIdle ? null : np.title() + "\t" + np.artist());
-        if (!musicIdle && np.pkg() != null) prefetchNeighbours(np.pkg() + "\t" + np.title() + "\t" + np.artist());
         updateSongAccent(musicIdle ? null : art);
         if (musicArtFull != null) {
             if (!musicIdle) {
@@ -2706,8 +2705,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
         }
 
-        // Music tile: drag the cover sideways to skip songs. The cover follows the finger 1:1,
-        // the tile never tilts or bounces, and pages can't move while the cover is held.
+        // Music tile: swipe the cover sideways to skip songs. The cover stays still under the finger,
+        // then the song change plays the same slide as the buttons. No tilt, no bounce, no paging.
         if (pin.key.equals(MUSIC) && (a != MotionEvent.ACTION_DOWN ? musicSwipe : onCover(ev))) {
             float sdx = ev.getRawX() - downRawX, sdy = ev.getRawY() - downRawY;
             if (a == MotionEvent.ACTION_DOWN) {
@@ -2731,23 +2730,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                     }
                     if (Math.abs(sdx) > slop) {
                         coverDrag = 1;
-                        coverGrabX = sdx;
-                        coverBlack(true);
-                        // the player's queue may have moved on since the song started: look again
-                        if (np.pkg() != null && np.title() != null)
-                            prefetchNeighbours(np.pkg() + "\t" + np.title() + "\t" + np.artist(), true);
                         v.cancelLongPress();
                         v.setPressed(false);
                     }
                 }
-                if (coverDrag == 1) {
-                    if (!coverSliding && musicArt != null) {
-                        int sx = (int) -(sdx - coverGrabX);
-                        musicArt.setScrollX(sx);
-                        if (sx != 0) showNeighbour(sx > 0 ? 1 : -1);
-                    }
-                    return true;
-                }
+                if (coverDrag == 1) return true;
                 return false;
             }
             if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
@@ -2763,17 +2750,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 if (coverDrag != 1) return false;
                 coverDrag = 0;
                 v.setPressed(false);
-                if (coverSliding || musicArt == null) return true;
-                ImageView c = musicArt;
-                float moved = -c.getScrollX();
-                boolean fling = Math.abs(vx) > dp(500) && Math.signum(vx) == Math.signum(moved);
-                if (a == MotionEvent.ACTION_UP && moved != 0 && (Math.abs(moved) > c.getWidth() * 0.3f || fling)) {
-                    int dir = moved < 0 ? 1 : -1;
+                boolean fling = Math.abs(vx) > dp(400) && Math.signum(vx) == Math.signum(sdx);
+                if (a == MotionEvent.ACTION_UP && (Math.abs(sdx) > dp(56) || (fling && Math.abs(sdx) > slop))) {
                     v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-                    swipeCover(dir, Math.abs(vx));
-                    if (dir > 0) np.next(); else np.prev();
-                } else {
-                    slideCover(0, 260, new DecelerateInterpolator(1.6f), null);
+                    // same as the buttons: the player changes song, then the cover slide plays
+                    coverDir = sdx < 0 ? 1 : -1;
+                    if (sdx < 0) np.next(); else np.prev();
                 }
                 return true;
             }
@@ -3350,7 +3332,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         ImageView c = musicArt;
         if (c == null) return;
         // stays black while anything moves, and while a song plays whose cover hasn't arrived yet
-        boolean black = on || coverSliding || coverDrag != 0 || c.getScrollX() != 0
+        boolean black = on || coverSliding || c.getScrollX() != 0
                 || (coverBmp == null && !musicIdle);
         if (black) c.setBackgroundColor(Color.BLACK);
         else if (musicWide) paintTile(c, colorFor(MUSIC));
@@ -3358,29 +3340,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     /** After a swipe: the cover flies out the way it was thrown and waits for the next song. */
-    void swipeCover(final int dir, float speed) {
-        final CoverView c = musicArt;
-        int w = c.getWidth();
-        coverSliding = true;
-        coverBlack(true);
-        awaitingSong = true;
-        swipeFrom = coverSong;
-        coverDir = dir;
-        int left = Math.abs(dir * w - c.getScrollX());
-        long ms = speed > 0 ? (long) Math.max(200, Math.min(340, left * 1000f / Math.max(speed, 1))) : 300;
-        coverOut = true;
-        slideCover(dir * w, ms, new DecelerateInterpolator(1.2f), () -> {
-            coverOut = false;
-            if (TextUtils.equals(coverSong, swipeFrom)) {
-                handler.postDelayed(coverGiveUp, 1500);
-            } else if (c.side != null && !c.sideDim) {
-                finishPush(); // the new cover came in right behind the old one
-            } else {
-                coverIn(dir);
-            }
-        });
-    }
-
     /** The song didn't change after a swipe (nothing to skip to): the cover comes back. */
     final Runnable coverGiveUp = () -> {
         if (!awaitingSong || musicArt == null) return;
@@ -3455,91 +3414,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         c.setSide(art, dir);
         slideCover(dir * c.getWidth(), 420, new android.view.animation.AccelerateDecelerateInterpolator(),
                 this::finishPush);
-    }
-
-    Bitmap nextArt, prevArt;
-    String neighbourKey;
-
-    /** While dragging: the real next or previous cover when we know it, else a dim copy of this one. */
-    void showNeighbour(int dir) {
-        CoverView c = musicArt;
-        if (c == null) return;
-        Bitmap b = dir > 0 ? nextArt : prevArt;
-        boolean dim = b == null;
-        if (dim) b = coverBmp;
-        if (c.side == b && c.sideDir == dir && c.sideDim == dim) return;
-        c.setSide(b, dir, dim);
-    }
-
-    /** Looks up the covers either side of the playing song: from the player's queue, else this app's history. */
-    void prefetchNeighbours(final String key) {
-        prefetchNeighbours(key, false);
-    }
-
-    void prefetchNeighbours(final String key, boolean again) {
-        if (key == null || (!again && key.equals(neighbourKey))) return;
-        if (!key.equals(neighbourKey)) nextArt = prevArt = null;
-        neighbourKey = key;
-        final android.media.MediaDescription nd = np.queueItem(1), pd = np.queueItem(-1);
-        final String pkg = np.pkg();
-        final String id = np.title() == null ? null
-                : Integer.toHexString((np.title() + "\t" + np.artist()).hashCode());
-        final String[] hist = pkg == null ? new String[0] : sp.getString("hist_" + pkg, "").split("\n");
-        bg.execute(() -> {
-            Bitmap n = descArt(nd), p = descArt(pd);
-            if (p == null && pkg != null && id != null) {
-                // the song played before this one in the same app
-                for (int i = 0; i < hist.length - 1; i++) {
-                    if (!hist[i].startsWith(id + "\t")) continue;
-                    String prev = hist[i + 1].split("\t")[0];
-                    File f = new File(getFilesDir(), "hist/" + pkg + "_" + prev + ".png");
-                    if (f.exists()) p = BitmapFactory.decodeFile(f.getPath());
-                    break;
-                }
-            }
-            final Bitmap fn = n, fp = p;
-            handler.post(() -> {
-                if (!key.equals(neighbourKey)) return;
-                if (fn != null) nextArt = fn;
-                if (fp != null) prevArt = fp;
-                CoverView c = musicArt;
-                if (c != null && coverDrag == 1 && c.getScrollX() != 0) showNeighbour(c.getScrollX() > 0 ? 1 : -1);
-            });
-        });
-    }
-
-    /** A queue item's picture: its own bitmap, or loaded from its address (content, file or web). */
-    Bitmap descArt(android.media.MediaDescription d) {
-        if (d == null) return null;
-        try {
-            if (d.getIconBitmap() != null) return d.getIconBitmap();
-            Uri u = d.getIconUri();
-            if (u == null) return null;
-            String sch = u.getScheme();
-            InputStream in;
-            if ("http".equals(sch) || "https".equals(sch)) {
-                java.net.HttpURLConnection con = (java.net.HttpURLConnection) new java.net.URL(u.toString()).openConnection();
-                con.setConnectTimeout(4000);
-                con.setReadTimeout(4000);
-                in = con.getInputStream();
-            } else {
-                in = getContentResolver().openInputStream(u);
-            }
-            if (in == null) return null;
-            try {
-                BitmapFactory.Options o = new BitmapFactory.Options();
-                Bitmap b = BitmapFactory.decodeStream(in, null, o);
-                if (b != null && Math.max(b.getWidth(), b.getHeight()) > 600) {
-                    float sc = 600f / Math.max(b.getWidth(), b.getHeight());
-                    b = Bitmap.createScaledBitmap(b, Math.round(b.getWidth() * sc), Math.round(b.getHeight() * sc), true);
-                }
-                return b;
-            } finally {
-                in.close();
-            }
-        } catch (Exception | OutOfMemoryError e) {
-            return null;
-        }
     }
 
     /** Album cover that can also draw its neighbour, so two covers can slide edge to edge. */
