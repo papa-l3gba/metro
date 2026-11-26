@@ -209,6 +209,62 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         boolean liveSong;   // page 1 shows the song playing right now (not a past one)
         String lastShown;
         String appLabel;
+        EqBars eq;
+    }
+
+    /** Little white equalizer bars that dance on the tile of the app that's playing. */
+    static final class EqBars extends View {
+        final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        final float[] phase = {0f, 1.7f, 3.1f, 0.9f};
+        ValueAnimator anim;
+        float t;
+        boolean playing;
+
+        EqBars(Context c) {
+            super(c);
+            paint.setColor(Color.WHITE);
+        }
+
+        void setPlaying(boolean p) {
+            if (p == playing && (anim != null) == p) return;
+            playing = p;
+            if (p && anim == null) {
+                anim = ValueAnimator.ofFloat(0f, (float) (Math.PI * 2));
+                anim.setDuration(1400);
+                anim.setRepeatCount(ValueAnimator.INFINITE);
+                anim.setInterpolator(new LinearInterpolator());
+                anim.addUpdateListener(a -> {
+                    t = (float) a.getAnimatedValue();
+                    invalidate();
+                });
+                anim.start();
+            } else if (!p && anim != null) {
+                anim.cancel();
+                anim = null;
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            super.onDetachedFromWindow();
+            if (anim != null) anim.cancel();
+            anim = null;
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas c) {
+            int n = phase.length;
+            float w = getWidth(), h = getHeight();
+            float bw = w / (n * 1.6f), step = w / n;
+            for (int i = 0; i < n; i++) {
+                float f = playing
+                        ? 0.25f + 0.75f * Math.abs((float) Math.sin(t * (1 + i * 0.35f) + phase[i]))
+                        : 0.18f;
+                float x = i * step + (step - bw) / 2f;
+                c.drawRect(x, h * (1f - f), x + bw, h, paint);
+            }
+        }
     }
 
     static final Set<String> PLAYERS = new HashSet<>(java.util.Arrays.asList(
@@ -1483,6 +1539,14 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         l.pages = new View[]{front, song};
         l.player = e.pkg;
         l.appLabel = e.label;
+        EqBars eq = new EqBars(this);
+        eq.setVisibility(View.GONE);
+        int ew = dp(small ? 14 : 20), eh = dp(small ? 12 : 16);
+        FrameLayout.LayoutParams elp = new FrameLayout.LayoutParams(ew, eh,
+                small ? Gravity.BOTTOM | Gravity.END : Gravity.TOP | Gravity.END);
+        elp.setMargins(0, dp(small ? 0 : 8), dp(small ? 5 : 9), dp(small ? 5 : 0));
+        front.addView(eq, elp);
+        l.eq = eq;
         l.pArt = art;
         l.pTitle = ti;
         l.pArtist = ar;
@@ -1592,6 +1656,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 l.liveSong = true;
                 rememberSong(l.player, np.title(), np.artist(), np.art());
                 // a song just started: show it right away instead of waiting for the next slide
+                l.eq.setVisibility(View.VISIBLE);
+                l.eq.setPlaying(np.isPlaying());
+                if (isPinned(MUSIC)) {
+                    // the now playing tile already shows the cover: this tile just dances instead
+                    if (l.idx != 0) showPage(l, 0, true);
+                    continue;
+                }
                 if (l.idx == 0 && !l.shownSong && liveAllowed(l)) {
                     l.shownSong = true;
                     l.nextAt = SystemClock.uptimeMillis() + slideGap();
@@ -1604,6 +1675,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 if (l.pTitle != null) l.pTitle.setText(np.title());
                 if (l.pArtist != null) l.pArtist.setText(np.artist() == null ? "" : np.artist());
             } else {
+                l.eq.setPlaying(false);
+                l.eq.setVisibility(View.GONE);
                 l.shownSong = false;
                 if (l.liveSong) {
                     l.liveSong = false;
@@ -1724,6 +1797,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             final Live l = lives.get((liveTurn + k) % lives.size());
             if (!liveAllowed(l) || !l.tile.isShown()) continue;
             if (SystemClock.uptimeMillis() < l.nextAt) continue;
+            if (l.player != null && playerActive(l) && isPinned(MUSIC)) {
+                if (l.idx != 0) showPage(l, 0, true);
+                continue;
+            }
             if (l.player != null && !playerActive(l)) {
                 // nothing playing in this app: like Windows Phone, it still flips through
                 // songs you played in it (or covers from your library), on its own timing
