@@ -2727,6 +2727,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                     if (Math.abs(sdx) > slop) {
                         coverDrag = 1;
                         coverGrabX = sdx;
+                        coverBlack(true);
                         v.cancelLongPress();
                         v.setPressed(false);
                     }
@@ -3324,11 +3325,20 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             @Override
             public void onAnimationEnd(Animator an) {
                 if (coverAnim == an) coverAnim = null;
+                if (!cancelled && to == 0 && musicArt == c) coverBlack(false);
                 if (!cancelled && end != null && musicArt == c) end.run();
             }
         });
         coverAnim = va;
         va.start();
+    }
+
+    /** Black behind the cover while it slides, the tile colour again once it's back in place. */
+    void coverBlack(boolean on) {
+        ImageView c = musicArt;
+        if (c == null) return;
+        if (on) c.setBackgroundColor(Color.BLACK);
+        else paintTile(c, colorFor(MUSIC));
     }
 
     /** After a swipe: the cover flies out the way it was thrown and waits for the next song. */
@@ -3393,6 +3403,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         coverSliding = true;
         final int dir = coverDir;
         coverOut = true;
+        coverBlack(true);
         slideCover(dir * c.getWidth(), 200, new AccelerateInterpolator(1.4f), () -> {
             coverOut = false;
             coverIn(dir);
@@ -3462,7 +3473,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             View v = en.getValue();
             if (pin.key.equals(MUSIC) && pin.size == 'w') {
                 if (musicPanel != null) paintTile(musicPanel, colorFor(pin.key));
-                if (musicArt != null) paintTile(musicArt, colorFor(pin.key));
+                if (musicArt != null && musicArt.getScrollX() == 0) paintTile(musicArt, colorFor(pin.key));
             } else {
                 paintTile(v, colorFor(pin.key));
             }
