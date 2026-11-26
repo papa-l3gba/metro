@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
@@ -307,7 +308,53 @@ final class NowPlaying {
         Bitmap b = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
         if (b == null) b = m.getBitmap(MediaMetadata.METADATA_KEY_ART);
         if (b == null) b = m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
-        return b;
+        return isPlaceholder(b) ? null : b;
+    }
+
+    private static Bitmap phChecked;
+    private static boolean phResult;
+
+    /**
+     * True for a stand-in cover rather than real album art: one flat colour with only white or grey
+     * shapes on it, like Spotify's grey loading square or its green disc with a white ring.
+     */
+    static synchronized boolean isPlaceholder(Bitmap b) {
+        if (b == null) return false;
+        if (b == phChecked) return phResult;
+        boolean res = false;
+        try {
+            Bitmap s = Bitmap.createScaledBitmap(b, 16, 16, true);
+            int base = s.getPixel(0, 0);
+            float[] hsv = new float[3];
+            Color.colorToHSV(base, hsv);
+            float baseV = hsv[2], baseH = hsv[0], baseS = hsv[1];
+            int flat = 0, light = 0, grey = 0, other = 0;
+            for (int y = 0; y < 16; y++) {
+                for (int x = 0; x < 16; x++) {
+                    int c = s.getPixel(x, y);
+                    Color.colorToHSV(c, hsv);
+                    if (hsv[1] < 0.12f) grey++;
+                    if (Math.abs(Color.red(c) - Color.red(base)) < 24 && Math.abs(Color.green(c) - Color.green(base)) < 24
+                            && Math.abs(Color.blue(c) - Color.blue(base)) < 24) {
+                        flat++;
+                    } else if (hsv[1] < 0.2f) {
+                        if (hsv[2] > 0.45f) light++; // white or light grey drawing on top
+                    } else {
+                        float dh = Math.abs(hsv[0] - baseH);
+                        if (baseS < 0.2f || Math.min(dh, 360f - dh) >= 20f) other++; // a colour of its own
+                    }
+                }
+            }
+            // grey square with a lighter icon
+            if (grey == 256 && flat >= 150 && baseV > 0.08f && baseV < 0.6f) res = true;
+            // flat background with only a white/grey ring or note: nothing like a photo or artwork
+            // (edges blending the two count as the background's colour)
+            if (baseV > 0.12f && flat >= 90 && light >= 8 && other <= 4) res = true;
+        } catch (Exception ignored) {
+        }
+        phChecked = b;
+        phResult = res;
+        return res;
     }
 
     // ------------------------------------------------------------------ controls
