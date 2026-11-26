@@ -206,6 +206,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         ImageView pArt;
         TextView pTitle, pArtist;
         boolean shownSong;
+        boolean liveSong;   // page 1 shows the song playing right now (not a past one)
+        String lastShown;
+        String appLabel;
     }
 
     static final Set<String> PLAYERS = new HashSet<>(java.util.Arrays.asList(
@@ -1469,12 +1472,86 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         l.tile = t;
         l.pages = new View[]{front, song};
         l.player = e.pkg;
+        l.appLabel = e.label;
         l.pArt = art;
         l.pTitle = ti;
         l.pArtist = ar;
         l.nextAt = firstSlide();
         lives.add(l);
         t.post(this::applyPlayerTiles);
+    }
+
+    final Map<String, String> savedSong = new HashMap<>();
+
+    /** Keeps the last songs played in each music app, so its tile can show them later. */
+    void rememberSong(String pkg, String title, String artist, Bitmap art) {
+        if (pkg == null || title == null) return;
+        final String id = Integer.toHexString((title + "\t" + artist).hashCode());
+        if (id.equals(savedSong.get(pkg))) return;
+        if (art != null) savedSong.put(pkg, id); // the cover often arrives a moment after the title
+        List<String> hist = new ArrayList<>();
+        String old = sp.getString("hist_" + pkg, "");
+        for (String line : old.split("\n")) if (!line.isEmpty() && !line.startsWith(id + "\t")) hist.add(line);
+        hist.add(0, id + "\t" + title.replace('\t', ' ').replace('\n', ' ') + "\t"
+                + (artist == null ? "" : artist.replace('\t', ' ').replace('\n', ' ')));
+        while (hist.size() > 12) {
+            String gone = hist.remove(hist.size() - 1);
+            new File(getFilesDir(), "hist/" + pkg + "_" + gone.split("\t")[0] + ".png").delete();
+        }
+        sp.edit().putString("hist_" + pkg, TextUtils.join("\n", hist)).apply();
+        if (art == null) return;
+        final Bitmap a = art;
+        bg.execute(() -> {
+            try {
+                File dir = new File(getFilesDir(), "hist");
+                dir.mkdirs();
+                int max = 360;
+                float sc = Math.min(1f, max / (float) Math.max(a.getWidth(), a.getHeight()));
+                Bitmap small = sc < 1f ? Bitmap.createScaledBitmap(a, Math.round(a.getWidth() * sc),
+                        Math.round(a.getHeight() * sc), true) : a;
+                try (FileOutputStream out = new FileOutputStream(new File(dir, pkg + "_" + id + ".png"))) {
+                    small.compress(Bitmap.CompressFormat.PNG, 90, out);
+                }
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    /** Picks a random past song of this app (or a library cover) for its tile's back page. */
+    void loadIdleSong(final Live l, final Runnable then) {
+        final String[] hist = sp.getString("hist_" + l.player, "").split("\n");
+        final boolean lib = covers && hasAudioAccess();
+        final int w = Math.max(1, l.tile.getWidth()), h = Math.max(1, l.tile.getHeight());
+        bg.execute(() -> {
+            String title = null, artist = null;
+            Bitmap art = null;
+            List<String> pick = new ArrayList<>();
+            for (String line : hist) if (!line.isEmpty()) pick.add(line);
+            if (pick.size() > 1 && l.lastShown != null) pick.remove(l.lastShown);
+            // mostly its own songs; now and then a cover from your library, when there is one
+            if (!pick.isEmpty() && (!lib || rnd.nextInt(4) != 0)) {
+                String line = pick.get(rnd.nextInt(pick.size()));
+                String[] f = line.split("\t", -1);
+                l.lastShown = line;
+                title = f.length > 1 ? f[1] : null;
+                artist = f.length > 2 ? f[2] : null;
+                File file = new File(getFilesDir(), "hist/" + l.player + "_" + f[0] + ".png");
+                if (file.exists()) art = BitmapFactory.decodeFile(file.getPath());
+            } else if (lib) {
+                art = randomLibraryCover(w, h);
+            }
+            if (art == null && title == null) return;
+            final String t = title, ar = artist;
+            final Bitmap b = art;
+            handler.post(() -> {
+                if (playerActive(l) || l.idx != 0) return;
+                l.pArt.setImageBitmap(b);
+                l.pArt.setBackgroundColor(b == null ? 0x33000000 : 0);
+                if (l.pTitle != null) l.pTitle.setText(t == null ? l.appLabel : t);
+                if (l.pArtist != null) l.pArtist.setText(ar == null ? "" : ar);
+                then.run();
+            });
+        });
     }
 
     /** True while this music app is the one playing a song we can show. */
@@ -1502,6 +1579,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         for (Live l : lives) {
             if (l.player == null) continue;
             if (playerActive(l)) {
+                l.liveSong = true;
+                rememberSong(l.player, np.title(), np.artist(), np.art());
                 // a song just started: show it right away instead of waiting for the next slide
                 if (l.idx == 0 && !l.shownSong && liveAllowed(l)) {
                     l.shownSong = true;
@@ -1516,7 +1595,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 if (l.pArtist != null) l.pArtist.setText(np.artist() == null ? "" : np.artist());
             } else {
                 l.shownSong = false;
-                if (l.idx != 0) showPage(l, 0, true);
+                if (l.liveSong) {
+                    l.liveSong = false;
+                    if (l.idx != 0) showPage(l, 0, true);
+                }
             }
         }
     }
@@ -1633,8 +1715,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             if (!liveAllowed(l) || !l.tile.isShown()) continue;
             if (SystemClock.uptimeMillis() < l.nextAt) continue;
             if (l.player != null && !playerActive(l)) {
+                // nothing playing in this app: like Windows Phone, it still flips through
+                // songs you played in it (or covers from your library), on its own timing
+                liveTurn = (liveTurn + k + 1) % lives.size();
+                l.nextAt = SystemClock.uptimeMillis() + slideGap() + rnd.nextInt(Math.max(500, slideGap() / 2));
                 if (l.idx != 0) showPage(l, 0, true);
-                continue;
+                else loadIdleSong(l, () -> showPage(l, 1, true));
+                return;
             }
             boolean music = l.pin.key.equals(MUSIC);
             if (music && !musicIdle) {
@@ -1847,6 +1934,17 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (target == null) return;
         final int w = Math.max(1, target.getWidth()), h = Math.max(1, target.getHeight());
         bg.execute(() -> {
+            final Bitmap done = randomLibraryCover(w, h);
+            handler.post(() -> {
+                if (done == null || target != musicArtFull || !musicIdle) return;
+                target.setImageBitmap(done);
+                if (then != null) then.run();
+            });
+        });
+    }
+
+    /** A random album cover from the music on this device (background thread only). */
+    Bitmap randomLibraryCover(int w, int h) {
             Bitmap bmp = null;
             try {
                 if (albumIds == null) {
@@ -1865,13 +1963,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 }
             } catch (Exception ignored) {
             }
-            final Bitmap done = bmp;
-            handler.post(() -> {
-                if (done == null || target != musicArtFull || !musicIdle) return;
-                target.setImageBitmap(done);
-                if (then != null) then.run();
-            });
-        });
+            return bmp;
     }
 
     Bitmap albumArt(long id, int w, int h) {
