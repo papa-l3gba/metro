@@ -1695,14 +1695,22 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             for (String line : hist) if (!line.isEmpty()) pick.add(line);
             if (pick.size() > 1 && l.lastShown != null) pick.remove(l.lastShown);
             // only what was played in this very app, never covers from other apps or the library
-            if (!pick.isEmpty()) {
-                String line = pick.get(rnd.nextInt(pick.size()));
+            Collections.shuffle(pick, rnd);
+            for (String line : pick) {
                 String[] f = line.split("\t", -1);
-                l.lastShown = line;
-                title = f.length > 1 ? f[1] : null;
-                artist = f.length > 2 ? f[2] : null;
                 File file = new File(getFilesDir(), "hist/" + l.player + "_" + f[0] + ".png");
-                if (file.exists()) art = BitmapFactory.decodeFile(file.getPath());
+                Bitmap a = file.exists() ? BitmapFactory.decodeFile(file.getPath()) : null;
+                if (a != null && NowPlaying.isPlaceholder(a)) {
+                    file.delete(); // a placeholder saved by an older version: never show it
+                    a = null;
+                }
+                if (title == null || (art == null && a != null)) {
+                    l.lastShown = line;
+                    title = f.length > 1 ? f[1] : null;
+                    artist = f.length > 2 ? f[2] : null;
+                    art = a;
+                }
+                if (art != null) break;
             }
             if (art == null && title == null) return;
             final String t = title, ar = artist;
@@ -3458,36 +3466,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
     }
 
-    Bitmap placeholderChecked;
-    boolean placeholderResult;
-
-    /** A flat grey cover with one light shape on it: what Spotify sends before the real art loads. */
+    /** Placeholder cover (Spotify's grey or green disc and the like): see NowPlaying.isPlaceholder. */
     boolean isPlaceholderArt(Bitmap b) {
-        if (b == null) return false;
-        if (b == placeholderChecked) return placeholderResult;
-        boolean res = false;
-        try {
-            Bitmap s = Bitmap.createScaledBitmap(b, 16, 16, true);
-            float[] hsv = new float[3];
-            int grey = 0, flat = 0;
-            int base = s.getPixel(0, 0);
-            Color.colorToHSV(base, hsv);
-            float baseV = hsv[2];
-            for (int y = 0; y < 16; y++) {
-                for (int x = 0; x < 16; x++) {
-                    int c = s.getPixel(x, y);
-                    Color.colorToHSV(c, hsv);
-                    if (hsv[1] < 0.1f) grey++;
-                    if (Math.abs(Color.red(c) - Color.red(base)) < 10 && Math.abs(Color.green(c) - Color.green(base)) < 10
-                            && Math.abs(Color.blue(c) - Color.blue(base)) < 10) flat++;
-                }
-            }
-            res = grey == 256 && flat >= 150 && baseV > 0.08f && baseV < 0.6f;
-        } catch (Exception ignored) {
-        }
-        placeholderChecked = b;
-        placeholderResult = res;
-        return res;
+        return NowPlaying.isPlaceholder(b);
     }
 
     /** Picks the strongest colour of an album cover, toned so white text stays readable. */
