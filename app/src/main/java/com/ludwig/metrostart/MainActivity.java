@@ -173,7 +173,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     LinearLayout allList;
     EditText search;
     TextView clockTime, clockDate;
-    ImageView musicArt;
+    CoverView musicArt;
     View musicScrim;
     Icon musicNote, musicPlay;
     TextView musicTitle, musicArtist, musicSource;
@@ -319,7 +319,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     String coverSong;     // the song whose cover is showing
     Bitmap coverBmp;
     boolean coverSliding;
-    boolean coverOut;      // old cover is still flying out
+    boolean coverOut;
+    boolean musicWide;      // old cover is still flying out
     boolean awaitingSong;  // swiped: waiting for the player to change song
     String swipeFrom;      // song showing when the swipe happened
     int coverDrag;         // 0: not decided yet, 1: dragging the cover sideways
@@ -1442,8 +1443,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         musicElapsed = null;
         musicTotal = null;
         lastProgress = -1;
-        musicArt = new ImageView(this);
+        musicArt = new CoverView(this);
         musicArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        musicWide = wide;
         if (wide) {
             // Wide player = two tiles on the grid: the cover is exactly two columns,
             // then the same black gutter as between app tiles, then the info panel.
@@ -3327,7 +3329,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             @Override
             public void onAnimationEnd(Animator an) {
                 if (coverAnim == an) coverAnim = null;
-                if (!cancelled && to == 0 && musicArt == c) coverBlack(false);
+                if (!cancelled && to == 0 && musicArt == c) c.post(() -> {
+                    if (musicArt == c) coverBlack(false);
+                });
                 if (!cancelled && end != null && musicArt == c) end.run();
             }
         });
@@ -3339,27 +3343,34 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     void coverBlack(boolean on) {
         ImageView c = musicArt;
         if (c == null) return;
-        if (on) c.setBackgroundColor(Color.BLACK);
-        else paintTile(c, colorFor(MUSIC));
+        // stays black while anything moves, and while a song plays whose cover hasn't arrived yet
+        boolean black = on || coverSliding || coverDrag != 0 || c.getScrollX() != 0
+                || (coverBmp == null && !musicIdle);
+        if (black) c.setBackgroundColor(Color.BLACK);
+        else if (musicWide) paintTile(c, colorFor(MUSIC));
+        else c.setBackground(null); // small tiles: the tile's own colour shows behind
     }
 
     /** After a swipe: the cover flies out the way it was thrown and waits for the next song. */
     void swipeCover(final int dir, float speed) {
-        final ImageView c = musicArt;
+        final CoverView c = musicArt;
         int w = c.getWidth();
         coverSliding = true;
+        coverBlack(true);
         awaitingSong = true;
         swipeFrom = coverSong;
         coverDir = dir;
         int left = Math.abs(dir * w - c.getScrollX());
-        long ms = speed > 0 ? (long) Math.max(110, Math.min(240, left * 1000f / Math.max(speed, 1))) : 200;
+        long ms = speed > 0 ? (long) Math.max(200, Math.min(340, left * 1000f / Math.max(speed, 1))) : 300;
         coverOut = true;
-        slideCover(dir * w, ms, new DecelerateInterpolator(), () -> {
+        slideCover(dir * w, ms, new DecelerateInterpolator(1.2f), () -> {
             coverOut = false;
-            if (!TextUtils.equals(coverSong, swipeFrom)) {
-                coverIn(dir);
-            } else {
+            if (TextUtils.equals(coverSong, swipeFrom)) {
                 handler.postDelayed(coverGiveUp, 1500);
+            } else if (c.side != null) {
+                finishPush(); // the new cover came in right behind the old one
+            } else {
+                coverIn(dir);
             }
         });
     }
@@ -3368,48 +3379,102 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     final Runnable coverGiveUp = () -> {
         if (!awaitingSong || musicArt == null) return;
         awaitingSong = false;
+        musicArt.setSide(null, 0);
         musicArt.setImageBitmap(coverBmp);
         slideCover(0, 300, new DecelerateInterpolator(1.6f), () -> coverSliding = false);
     };
 
-    /** The new cover glides in from the other side. */
-    void coverIn(int dir) {
-        ImageView c = musicArt;
+    /** The pushed-in cover is now the cover: swap it in place, nothing visible changes. */
+    void finishPush() {
+        CoverView c = musicArt;
         if (c == null) return;
         handler.removeCallbacks(coverGiveUp);
         awaitingSong = false;
         c.setImageBitmap(coverBmp);
-        c.setScrollX(-dir * c.getWidth());
-        slideCover(0, 320, new DecelerateInterpolator(1.8f), () -> {
-            coverSliding = false;
-            c.setImageBitmap(coverBmp);
-        });
+        c.setSide(null, 0);
+        c.setScrollX(0);
+        coverSliding = false;
+        coverDir = 1;
+        coverBlack(false);
     }
 
-    /** Shows the cover; when the song changes, the old cover slides out and the new one slides in. */
+    /** The new cover arrived after the old one had left: it glides in from the same side. */
+    void coverIn(int dir) {
+        CoverView c = musicArt;
+        if (c == null) return;
+        handler.removeCallbacks(coverGiveUp);
+        awaitingSong = false;
+        c.setSide(null, 0);
+        c.setImageBitmap(coverBmp);
+        c.setScrollX(-dir * c.getWidth());
+        slideCover(0, 320, new DecelerateInterpolator(1.8f), this::finishPush);
+    }
+
+    /**
+     * Shows the cover. When the song changes, the old and new covers move together edge to edge,
+     * like pages: next comes in from the right, previous from the left.
+     */
     void setCover(final Bitmap art, String song) {
-        final ImageView c = musicArt;
+        final CoverView c = musicArt;
         boolean changed = song != null && coverSong != null && !song.equals(coverSong);
         coverSong = song;
         coverBmp = art;
         if (awaitingSong) {
-            // a swipe is waiting for this: bring the new cover in once the old one is out
-            if (!coverOut && !TextUtils.equals(song, swipeFrom)) coverIn(coverDir);
+            if (!TextUtils.equals(song, swipeFrom)) {
+                if (coverOut) c.setSide(art, coverDir); // rides in right behind the old cover
+                else coverIn(coverDir);
+            }
             return;
         }
-        if (coverSliding) return; // the slide in progress picks up the newest cover
+        if (coverSliding) {
+            if (c.side != null) c.setSide(art, c.sideDir); // newest art for the cover coming in
+            return;
+        }
         if (!changed || !c.isShown() || c.getDrawable() == null || !resumed || c.getWidth() == 0) {
             c.setImageBitmap(art);
+            coverBlack(false);
             return;
         }
         coverSliding = true;
         final int dir = coverDir;
-        coverOut = true;
         coverBlack(true);
-        slideCover(dir * c.getWidth(), 200, new AccelerateInterpolator(1.4f), () -> {
-            coverOut = false;
-            coverIn(dir);
-        });
+        c.setSide(art, dir);
+        slideCover(dir * c.getWidth(), 420, new android.view.animation.AccelerateDecelerateInterpolator(),
+                this::finishPush);
+    }
+
+    /** Album cover that can also draw its neighbour, so two covers can slide edge to edge. */
+    static class CoverView extends ImageView {
+        Bitmap side;
+        int sideDir;
+        final Rect src = new Rect();
+        final android.graphics.RectF dst = new android.graphics.RectF();
+        final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+
+        CoverView(Context c) {
+            super(c);
+        }
+
+        void setSide(Bitmap b, int dir) {
+            side = b;
+            sideDir = b == null ? 0 : dir;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas cv) {
+            super.onDraw(cv);
+            Bitmap b = side;
+            if (b == null || b.isRecycled() || sideDir == 0) return;
+            int w = getWidth(), h = getHeight();
+            if (w == 0 || h == 0) return;
+            float sc = Math.max(w / (float) b.getWidth(), h / (float) b.getHeight());
+            int sw = Math.round(w / sc), sh = Math.round(h / sc);
+            int sx = (b.getWidth() - sw) / 2, sy = (b.getHeight() - sh) / 2;
+            src.set(sx, sy, sx + sw, sy + sh);
+            dst.set(sideDir * w, 0, sideDir * w + w, h);
+            cv.drawBitmap(b, src, dst, paint);
+        }
     }
 
     Bitmap placeholderChecked;
@@ -3507,7 +3572,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             View v = en.getValue();
             if (pin.key.equals(MUSIC) && pin.size == 'w') {
                 if (musicPanel != null) paintTile(musicPanel, colorFor(pin.key));
-                if (musicArt != null && musicArt.getScrollX() == 0) paintTile(musicArt, colorFor(pin.key));
+                coverBlack(false); // keeps black while the cover moves
             } else {
                 paintTile(v, colorFor(pin.key));
             }
