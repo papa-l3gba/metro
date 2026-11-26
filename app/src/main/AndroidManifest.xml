@@ -4,6 +4,9 @@
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <!-- weather tile (Open-Meteo) -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- glance screen over the lock screen, only when you turn it on -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- photos tile, asked only when you add it -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <!-- album covers on the music tile when nothing plays -->
@@ -19,6 +22,21 @@
         </intent>
         <intent>
             <action android:name="android.media.browse.MediaBrowserService" />
+        </intent>
+        <intent>
+            <action android:name="org.adw.launcher.THEMES" />
+        </intent>
+        <intent>
+            <action android:name="com.novalauncher.THEME" />
+        </intent>
+        <intent>
+            <action android:name="com.gau.go.launcherex.theme" />
+        </intent>
+        <intent>
+            <action android:name="com.teslacoilsw.launcher.THEME" />
+        </intent>
+        <intent>
+            <action android:name="com.fede.launcher.THEME_ICONPACK" />
         </intent>
     </queries>
 
@@ -45,6 +63,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".GlanceActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:taskAffinity="com.ludwig.metrostart.glance"
+            android:launchMode="singleTask"
+            android:noHistory="true" />
 
         <!-- Lets the now playing tile read media sessions (Poweramp, Spotify, FiiO Music...). -->
         <service

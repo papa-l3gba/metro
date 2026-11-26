@@ -407,6 +407,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         slop = ViewConfiguration.get(this).getScaledTouchSlop();
         accent = sp.getInt("accent", PALETTE[5]);
         albumAccent = sp.getBoolean("albumAccent", true);
+        if (sp.getBoolean("glance", false)) GlanceActivity.setEnabled(this, true);
         mixed = sp.getBoolean("mixed", false);
         whiteIcons = sp.getBoolean("whiteIcons", true);
         // the old system-wallpaper background is gone for good; Metro draws its own background now
@@ -1016,6 +1017,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         byKey.clear();
         autoColors.clear();
         glyphCache.clear();
+        String packName = sp.getString("iconPack", null);
+        IconPack pack = packName == null ? null : IconPack.load(pm, packName);
         Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         for (ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
             String pkg = ri.activityInfo.packageName;
@@ -1025,7 +1028,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             e.cn = new ComponentName(pkg, ri.activityInfo.name);
             e.key = e.cn.flattenToString();
             e.label = String.valueOf(ri.loadLabel(pm));
-            e.icon = ri.loadIcon(pm);
+            Drawable themed = pack == null ? null : pack.icon(pkg, ri.activityInfo.name);
+            e.icon = themed != null ? themed : ri.loadIcon(pm);
             apps.add(e);
             byKey.put(e.key, e);
         }
@@ -3877,6 +3881,47 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             refresh.run();
         });
 
+        final java.util.Map<String, String> packs = IconPack.installed(pm);
+        String packNow = sp.getString("iconPack", null);
+        settingsItem(col, "icon pack", packNow != null && packs.containsKey(packNow) ? packs.get(packNow)
+                : packs.isEmpty() ? "none installed. get one from the play store" : "none", 0, () -> {
+            if (packs.isEmpty()) {
+                Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=icon%20pack&c=apps"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try {
+                    startActivity(i);
+                } catch (Exception ex) {
+                    Toast.makeText(this, "no store app found", Toast.LENGTH_SHORT).show();
+                }
+                return;
+            }
+            final List<String> ids = new ArrayList<>(), names = new ArrayList<>();
+            ids.add(null);
+            names.add("none (app icons)");
+            for (java.util.Map.Entry<String, String> en : packs.entrySet()) {
+                ids.add(en.getKey());
+                names.add(en.getValue());
+            }
+            List<Runnable> acts = new ArrayList<>();
+            for (int i = 0; i < ids.size(); i++) {
+                final int k = i;
+                acts.add(() -> {
+                    if (ids.get(k) == null) sp.edit().remove("iconPack").apply();
+                    else sp.edit().putString("iconPack", ids.get(k)).apply();
+                    if (ids.get(k) != null && whiteIcons) {
+                        // packs are drawn in colour: show them as they are
+                        whiteIcons = false;
+                        sp.edit().putBoolean("whiteIcons", false).apply();
+                    }
+                    loadApps();
+                    rebuildStart();
+                    rebuildAll();
+                    refresh.run();
+                });
+            }
+            showMenu("icon pack", names, acts, Math.max(0, ids.indexOf(sp.getString("iconPack", null))));
+        });
+
         settingsItem(col, "show more tiles", cols == 6 ? "on, 6 small tiles per row" : "off, 4 small tiles per row", 0, () -> {
             cols = cols == 6 ? 4 : 6;
             sp.edit().putInt("cols", cols).apply();
@@ -3975,6 +4020,30 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 showMenu("photos folder", names, acts, Math.max(0, ids.indexOf(cur)));
             });
         }
+        final boolean glanceOn = sp.getBoolean("glance", false);
+        settingsItem(col, "glance screen", glanceOn
+                ? "on. big clock and song when you wake the player"
+                : "off. tap for a big clock and song when you wake the player", 0, () -> {
+            boolean on = !sp.getBoolean("glance", false);
+            sp.edit().putBoolean("glance", on).apply();
+            GlanceActivity.setEnabled(this, on);
+            if (on && Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                askPermission(Manifest.permission.POST_NOTIFICATIONS, REQ_AUDIO + 10, "notifications");
+            }
+            if (on && Build.VERSION.SDK_INT >= 34) {
+                android.app.NotificationManager nm = getSystemService(android.app.NotificationManager.class);
+                if (nm != null && !nm.canUseFullScreenIntent()) {
+                    Toast.makeText(this, "allow Metro to show full screen, then come back", Toast.LENGTH_LONG).show();
+                    try {
+                        startActivity(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                                Uri.fromParts("package", getPackageName(), null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+            refresh.run();
+        });
         settingsItem(col, "battery & volume tile", isPinned(SYSTEM) ? "pinned to start. tap to remove it"
                 : "battery level and music volume. tap to pin", 0, () -> {
             if (isPinned(SYSTEM)) {
