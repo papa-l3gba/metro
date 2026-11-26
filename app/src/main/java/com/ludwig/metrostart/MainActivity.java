@@ -104,6 +104,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     static final String MUSIC = "music";
     static final String WEATHER = "weather";
     static final String PHOTOS = "photos";
+    static final String SYSTEM = "system"; // battery and volume tile
     static final int REQ_PICTURE = 11, REQ_BACKUP = 12, REQ_RESTORE = 13, REQ_PHOTOS = 14, REQ_AUDIO = 15;
     static final int[] SLIDE_SECONDS = {3, 5, 8, 10, 12, 15, 20, 30, 45, 60};
 
@@ -304,6 +305,15 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     final List<Live> lives = new ArrayList<>();
+    TextView sysBattery, sysBatteryNote, sysVolume;
+    View sysBatteryFill;
+    BroadcastReceiver volReceiver;
+    boolean albumAccent;  // tiles take their colour from the cover that's playing
+    int songAccent;       // that colour, 0 when nothing plays
+    View musicPanel;      // info half of the wide music tile
+    boolean musicSwipe;   // finger is on the music tile: horizontal swipes skip songs
+    float pullStartY = -2;
+    boolean pulled;
     int liveTurn;
     TextView wxTemp, wxCity, wxDesc, wxHiLo;
     Icon wxIcon;
@@ -354,6 +364,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         @Override
         public void run() {
             updateClock();
+            updateSystem();
             handler.postDelayed(this, 15000);
         }
     };
@@ -395,6 +406,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         density = getResources().getDisplayMetrics().density;
         slop = ViewConfiguration.get(this).getScaledTouchSlop();
         accent = sp.getInt("accent", PALETTE[5]);
+        albumAccent = sp.getBoolean("albumAccent", true);
         mixed = sp.getBoolean("mixed", false);
         whiteIcons = sp.getBoolean("whiteIcons", true);
         // the old system-wallpaper background is gone for good; Metro draws its own background now
@@ -483,6 +495,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     protected void onDestroy() {
         super.onDestroy();
         np.release();
+        if (volReceiver != null) {
+            try {
+                unregisterReceiver(volReceiver);
+            } catch (Exception ignored) {
+            }
+        }
         try {
             unregisterReceiver(pkgReceiver);
         } catch (Exception ignored) {
@@ -526,6 +544,33 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         startScroll = new ScrollView(this);
         startScroll.setVerticalScrollBarEnabled(false);
         startScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        // pull down at the top of Start to search your apps
+        startScroll.setOnTouchListener((v, ev) -> {
+            int act = ev.getActionMasked();
+            if (pullStartY == -2 && (act == MotionEvent.ACTION_DOWN || act == MotionEvent.ACTION_MOVE)) {
+                // the gesture may start on a tile: arm on the first event the scroller sees
+                pullStartY = startScroll.getScrollY() == 0 && !editMode ? ev.getRawY() : -1;
+                pulled = false;
+            }
+            switch (act) {
+                case MotionEvent.ACTION_DOWN:
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    if (pullStartY >= 0 && startScroll.getScrollY() == 0 && !pulled
+                            && ev.getRawY() - pullStartY > dp(110)) {
+                        pulled = true;
+                        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                        openAppSearch();
+                    } else if (startScroll.getScrollY() > 0) {
+                        pullStartY = -1;
+                    }
+                    break;
+                default:
+                    pullStartY = -2;
+                    break;
+            }
+            return false;
+        });
         canvas = new FrameLayout(this);
         canvas.setClipChildren(false);
         canvas.setOnClickListener(v -> exitEdit());
@@ -1094,7 +1139,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     boolean valid(Pin p) {
         return p.key.equals(CLOCK) || p.key.equals(MUSIC)
-                || p.key.equals(PHOTOS) || byKey.containsKey(p.key);
+                || p.key.equals(PHOTOS) || p.key.equals(SYSTEM) || byKey.containsKey(p.key);
     }
 
     void rebuildStart() {
@@ -1110,6 +1155,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         badgeViews.clear();
         musicArt = null;
         musicTile = musicFill = musicBar = null;
+        musicPanel = null;
+        sysBattery = sysBatteryNote = sysVolume = null;
+        sysBatteryFill = null;
         musicElapsed = musicTotal = null;
         int W = getResources().getDisplayMetrics().widthPixels;
         margin = dp(cols == 4 ? 12 : 8);
@@ -1200,6 +1248,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             buildMusicTile(t, pin, tw, th);
         } else if (pin.key.equals(PHOTOS)) {
             buildPhotosTile(t, pin, tw, th);
+        } else if (pin.key.equals(SYSTEM)) {
+            buildSystemTile(t, pin, tw, th);
         } else {
             AppEntry e = byKey.get(pin.key);
             int g = pin.size == 's' ? (int) (tw * 0.52f)
@@ -1445,6 +1495,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             musicControls = ctl;
             text.addView(ctl);
             paintTile(text, colorFor(pin.key));
+            musicPanel = text;
             FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
                     tw - artSize - gap, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END);
             t.addView(text, tlp);
@@ -1695,6 +1746,93 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
     }
 
+    // ------------------------------------------------------------------ battery & volume tile
+
+    /** Battery level on one side, music volume on the other, flipping like a live tile. */
+    void buildSystemTile(FrameLayout t, Pin pin, int tw, int th) {
+        boolean small = pin.size == 's';
+        FrameLayout bat = page(), vol = page();
+        sysBatteryFill = new View(this);
+        sysBatteryFill.setBackgroundColor(0x26FFFFFF);
+        bat.addView(sysBatteryFill, new FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.START));
+        LinearLayout bl = new LinearLayout(this);
+        bl.setOrientation(LinearLayout.VERTICAL);
+        bl.setGravity(Gravity.BOTTOM | Gravity.START);
+        bl.setPadding(dp(small ? 6 : 12), dp(6), dp(8), dp(small ? 6 : 10));
+        sysBattery = text(small ? 20 : 40, true);
+        bl.addView(sysBattery);
+        if (!small) {
+            sysBatteryNote = text(12, false);
+            sysBatteryNote.setAlpha(0.85f);
+            bl.addView(sysBatteryNote);
+        }
+        bat.addView(bl, match());
+
+        LinearLayout vl = new LinearLayout(this);
+        vl.setOrientation(LinearLayout.VERTICAL);
+        vl.setGravity(Gravity.BOTTOM | Gravity.START);
+        vl.setPadding(dp(small ? 6 : 12), dp(6), dp(8), dp(small ? 6 : 10));
+        sysVolume = text(small ? 20 : 40, true);
+        vl.addView(sysVolume);
+        if (!small) {
+            TextView vn = text(12, false);
+            vn.setAlpha(0.85f);
+            vn.setText("volume");
+            vl.addView(vn);
+        }
+        vol.addView(vl, match());
+        addLive(pin, t, bat, vol);
+        if (volReceiver == null) {
+            volReceiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context c, Intent i) {
+                    updateSystem();
+                }
+            };
+            IntentFilter f = new IntentFilter("android.media.VOLUME_CHANGED_ACTION");
+            f.addAction(Intent.ACTION_BATTERY_CHANGED);
+            try {
+                if (Build.VERSION.SDK_INT >= 33) registerReceiver(volReceiver, f, Context.RECEIVER_EXPORTED);
+                else registerReceiver(volReceiver, f);
+            } catch (Exception ignored) {
+            }
+        }
+        t.post(this::updateSystem);
+    }
+
+    void updateSystem() {
+        if (sysBattery == null) return;
+        Intent b = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        if (b != null) {
+            int level = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+            int scale = Math.max(1, b.getIntExtra(BatteryManager.EXTRA_SCALE, 100));
+            int pct = level < 0 ? 0 : Math.round(level * 100f / scale);
+            int status = b.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+            boolean charging = status == BatteryManager.BATTERY_STATUS_CHARGING
+                    || status == BatteryManager.BATTERY_STATUS_FULL;
+            sysBattery.setText(pct + "%");
+            if (sysBatteryNote != null) {
+                sysBatteryNote.setText(status == BatteryManager.BATTERY_STATUS_FULL ? "charged"
+                        : charging ? "charging" : "battery");
+            }
+            View tile = (View) sysBatteryFill.getParent();
+            int w = tile == null ? 0 : tile.getWidth();
+            ViewGroup.LayoutParams lp = sysBatteryFill.getLayoutParams();
+            if (w > 0 && lp.width != w * pct / 100) {
+                lp.width = w * pct / 100;
+                sysBatteryFill.setLayoutParams(lp);
+            }
+        }
+        android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+        if (am != null && sysVolume != null) {
+            int max = Math.max(1, am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC));
+            int v = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+            // the M21 shows raw steps (0-120 style); keep that number when there are many steps
+            sysVolume.setText(max > 30 ? String.valueOf(v) : Math.round(v * 100f / max) + "%");
+        }
+    }
+
     // ------------------------------------------------------------------ photos tile
 
     void buildPhotosTile(FrameLayout t, Pin pin, int tw, int th) {
@@ -1746,8 +1884,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             try {
                 if (photoIds == null) {
                     List<Long> ids = new ArrayList<>();
+                    String bucket = sp.getString("photoBucket", null);
                     try (Cursor c = getContentResolver().query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                            new String[]{MediaStore.Images.Media._ID}, null, null,
+                            new String[]{MediaStore.Images.Media._ID},
+                            bucket == null ? null : MediaStore.Images.Media.BUCKET_ID + "=?",
+                            bucket == null ? null : new String[]{bucket},
                             MediaStore.Images.Media.DATE_ADDED + " DESC")) {
                         while (c != null && c.moveToNext() && ids.size() < 400) ids.add(c.getLong(0));
                     }
@@ -2241,6 +2382,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         boolean wasIdle = musicIdle;
         musicIdle = !np.hasSession() || np.title() == null;
         musicArt.setImageBitmap(art);
+        updateSongAccent(musicIdle ? null : art);
         if (musicArtFull != null) {
             if (!musicIdle) {
                 musicArtFull.setImageBitmap(art);
@@ -2531,6 +2673,35 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
         }
 
+        // Music tile: swipe left or right to skip songs
+        if (pin.key.equals(MUSIC)) {
+            if (a == MotionEvent.ACTION_DOWN) musicSwipe = true;
+            float sdx = ev.getRawX() - downRawX, sdy = ev.getRawY() - downRawY;
+            boolean sideways = Math.abs(sdx) > slop * 2 && Math.abs(sdx) > Math.abs(sdy) * 1.5f;
+            if (a == MotionEvent.ACTION_MOVE && sideways) {
+                handler.removeCallbacks(pendingTilt);
+                v.cancelLongPress();
+                v.getParent().requestDisallowInterceptTouchEvent(true);
+                v.setTranslationX(startTx + sdx * 0.25f);
+                return true;
+            }
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                musicSwipe = false;
+                if (sideways && a == MotionEvent.ACTION_UP && Math.abs(sdx) > dp(48)) {
+                    handler.removeCallbacks(pendingTilt);
+                    v.setPressed(false);
+                    if (sdx < 0) np.next(); else np.prev();
+                    v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                    v.animate().translationX(startTx).scaleX(1f).scaleY(1f).rotationX(0f).rotationY(0f)
+                            .setDuration(260).setInterpolator(SNAPPY).start();
+                    return true;
+                }
+                if (v.getTranslationX() != startTx) {
+                    v.animate().translationX(startTx).setDuration(200).setInterpolator(SNAPPY).start();
+                }
+            }
+        }
+
         // Normal mode: Windows Phone tilt on press
         switch (a) {
             case MotionEvent.ACTION_DOWN: {
@@ -2631,6 +2802,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         } else if (pin.key.equals(MUSIC)) {
             if (!np.hasAccess() && !np.hasSession()) showMusicSetup();
             else openPlayer(tile);
+        } else if (pin.key.equals(SYSTEM)) {
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            if (am != null) am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC,
+                    android.media.AudioManager.ADJUST_SAME, android.media.AudioManager.FLAG_SHOW_UI);
         } else if (pin.key.equals(PHOTOS)) {
             if (!hasPhotoAccess()) {
                 askPhotos();
@@ -2788,6 +2963,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (key.equals(MUSIC)) return "now playing";
         if (key.equals(WEATHER)) return "weather";
         if (key.equals(PHOTOS)) return "photos";
+        if (key.equals(SYSTEM)) return "battery & volume";
         AppEntry e = byKey.get(key);
         return e == null ? "tile" : e.label;
     }
@@ -2797,10 +2973,76 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     int colorFor(String key) {
         Integer c = customColors.get(key);
         if (c != null) return c;
-        if (key.equals(CLOCK) || key.equals(MUSIC) || key.equals(WEATHER) || key.equals(PHOTOS)) {
+        if (key.equals(CLOCK) || key.equals(MUSIC) || key.equals(WEATHER) || key.equals(PHOTOS)
+                || key.equals(SYSTEM)) {
             return accent;
         }
         return autoColor(byKey.get(key));
+    }
+
+    /** Picks the strongest colour of an album cover, toned so white text stays readable. */
+    static int coverColor(Bitmap b) {
+        if (b == null) return 0;
+        Bitmap s;
+        try {
+            s = Bitmap.createScaledBitmap(b, 24, 24, true);
+        } catch (Exception e) {
+            return 0;
+        }
+        float[] weight = new float[12];
+        float[][] sum = new float[12][3];
+        float[] hsv = new float[3];
+        for (int y = 0; y < 24; y++) {
+            for (int x = 0; x < 24; x++) {
+                int c = s.getPixel(x, y);
+                Color.colorToHSV(c, hsv);
+                if (hsv[2] < 0.25f || hsv[1] < 0.25f) continue;
+                int bin = (int) (hsv[0] / 30f) % 12;
+                float w = hsv[1] * hsv[2];
+                weight[bin] += w;
+                sum[bin][0] += Color.red(c) * w;
+                sum[bin][1] += Color.green(c) * w;
+                sum[bin][2] += Color.blue(c) * w;
+            }
+        }
+        int best = -1;
+        for (int i = 0; i < 12; i++) if (weight[i] > 0 && (best < 0 || weight[i] > weight[best])) best = i;
+        if (best < 0 || weight[best] < 8f) return 0; // black and white covers keep your own accent
+        int c = Color.rgb((int) (sum[best][0] / weight[best]), (int) (sum[best][1] / weight[best]),
+                (int) (sum[best][2] / weight[best]));
+        Color.colorToHSV(c, hsv);
+        hsv[1] = Math.max(0.55f, Math.min(0.9f, hsv[1]));
+        hsv[2] = Math.max(0.55f, Math.min(0.78f, hsv[2]));
+        return Color.HSVToColor(hsv);
+    }
+
+    Bitmap lastAccentArt;
+
+    void updateSongAccent(Bitmap art) {
+        if (art == lastAccentArt && (art != null || songAccent == 0)) return;
+        lastAccentArt = art;
+        int c = albumAccent && art != null ? coverColor(art) : 0;
+        if (c == songAccent) return;
+        songAccent = c;
+        int to = c != 0 ? c : sp.getInt("accent", PALETTE[5]);
+        if (to == accent) return;
+        accent = to;
+        autoColors.clear();
+        repaintTiles();
+    }
+
+    /** Recolours every tile in place (no rebuild), used when the accent follows the song. */
+    void repaintTiles() {
+        for (Map.Entry<Pin, View> en : tileViews.entrySet()) {
+            Pin pin = en.getKey();
+            View v = en.getValue();
+            if (pin.key.equals(MUSIC) && pin.size == 'w') {
+                if (musicPanel != null) paintTile(musicPanel, colorFor(pin.key));
+                if (musicArt != null) paintTile(musicArt, colorFor(pin.key));
+            } else {
+                paintTile(v, colorFor(pin.key));
+            }
+        }
     }
 
     /** Classic flat Metro colour, or frosted glass that blurs the background behind the tile. */
@@ -2932,6 +3174,14 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             });
         }
         showMenu("dock app", labels, acts);
+    }
+
+    /** Jumps to the app list with the search box ready to type in. */
+    void openAppSearch() {
+        pager.setPage(1, true);
+        search.requestFocus();
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) imm.showSoftInput(search, 0);
     }
 
     /** Google search when available, then the browser, then Metro's own app search. */
@@ -3512,9 +3762,24 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
         final Runnable refresh = () -> fillSettings(dlg, sv);
 
-        settingsItem(col, "accent colour", "tap to change", accent, () ->
+        settingsItem(col, "colour from album cover", albumAccent
+                ? "on, tiles take the colour of the song playing" : "off, tiles keep your accent", 0, () -> {
+            albumAccent = !albumAccent;
+            sp.edit().putBoolean("albumAccent", albumAccent).apply();
+            lastAccentArt = null;
+            updateSongAccent(albumAccent && np.title() != null ? np.art() : null);
+            if (!albumAccent && songAccent == 0 && accent != sp.getInt("accent", PALETTE[5])) {
+                accent = sp.getInt("accent", PALETTE[5]);
+                autoColors.clear();
+                repaintTiles();
+            }
+            refresh.run();
+        });
+        settingsItem(col, "accent colour", "tap to change", sp.getInt("accent", PALETTE[5]), () ->
                 showColorPicker("accent colour", false, c -> {
                     accent = c;
+                    songAccent = 0;
+                    lastAccentArt = null;
                     sp.edit().putInt("accent", accent).apply();
                     autoColors.clear();
                     applyBackground();
@@ -3676,6 +3941,48 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 pinSpecial(PHOTOS, 'w');
             } else {
                 askPhotos();
+            }
+            refresh.run();
+        });
+        if (isPinned(PHOTOS) && hasPhotoAccess()) {
+            settingsItem(col, "photos folder", sp.getString("photoBucketName", "all pictures"), 0, () -> {
+                final List<String> ids = new ArrayList<>(), names = new ArrayList<>();
+                ids.add(null);
+                names.add("all pictures");
+                try (Cursor c = getContentResolver().query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        new String[]{MediaStore.Images.Media.BUCKET_ID, MediaStore.Images.Media.BUCKET_DISPLAY_NAME},
+                        null, null, MediaStore.Images.Media.BUCKET_DISPLAY_NAME)) {
+                    while (c != null && c.moveToNext()) {
+                        String id = c.getString(0);
+                        if (id == null || ids.contains(id)) continue;
+                        ids.add(id);
+                        names.add(c.getString(1) == null ? "folder" : c.getString(1));
+                    }
+                } catch (Exception ignored) {
+                }
+                List<Runnable> acts = new ArrayList<>();
+                for (int i = 0; i < ids.size(); i++) {
+                    final int k = i;
+                    acts.add(() -> {
+                        if (ids.get(k) == null) sp.edit().remove("photoBucket").remove("photoBucketName").apply();
+                        else sp.edit().putString("photoBucket", ids.get(k)).putString("photoBucketName", names.get(k)).apply();
+                        photoIds = null;
+                        for (Live l : lives) if (l.photos) loadPhoto(l, l.idx, null);
+                        refresh.run();
+                    });
+                }
+                String cur = sp.getString("photoBucket", null);
+                showMenu("photos folder", names, acts, Math.max(0, ids.indexOf(cur)));
+            });
+        }
+        settingsItem(col, "battery & volume tile", isPinned(SYSTEM) ? "pinned to start. tap to remove it"
+                : "battery level and music volume. tap to pin", 0, () -> {
+            if (isPinned(SYSTEM)) {
+                for (int i = pins.size() - 1; i >= 0; i--) if (pins.get(i).key.equals(SYSTEM)) pins.remove(i);
+                savePins();
+                rebuildStart();
+            } else {
+                pinSpecial(SYSTEM, 'm');
             }
             refresh.run();
         });
@@ -4159,8 +4466,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
         @Override
         public boolean onInterceptTouchEvent(MotionEvent ev) {
-            // no page swipes while arranging or colouring tiles
-            if (dragging || editMode) return false;
+            // no page swipes while arranging or colouring tiles, or while skipping songs on the music tile
+            if (dragging || editMode || musicSwipe) return false;
             switch (ev.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     downX = ev.getX();
