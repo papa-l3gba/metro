@@ -380,6 +380,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        // measure the bars again once Metro is fully back, so a stale value can never stick
+        if (root != null) root.postDelayed(() -> {
+            overTop = overBottom = -1;
+            applyInsets();
+        }, 400);
         handler.post(tick);
         handler.post(progressTick);
         handler.postDelayed(liveTick, 1000);
@@ -584,11 +589,16 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
      */
     void applyInsets() {
         if (root == null || root.getHeight() == 0) return;
+        // LOCKED (Ludwig, builds 47-56): tiles sit right under the status bar and the last row stops
+        // right above the nav bar. Measure inside the window, never on screen: while Metro's window
+        // is still sliding in after you come back from an app, its on-screen position is off, and
+        // that left a big black band on top. Insets are already relative to the window.
         int[] loc = new int[2];
-        root.getLocationOnScreen(loc);
+        root.getLocationInWindow(loc);
         View decor = getWindow().getDecorView();
-        int top = Math.max(0, insetTop - loc[1]);
-        int bottom = Math.max(0, loc[1] + root.getHeight() - (decor.getHeight() - insetBottom));
+        int top = Math.min(insetTop, Math.max(0, insetTop - loc[1]));
+        int bottom = Math.min(insetBottom,
+                Math.max(0, loc[1] + root.getHeight() - (decor.getHeight() - insetBottom)));
         if (top == overTop && bottom == overBottom) return;
         overTop = top;
         overBottom = bottom;
