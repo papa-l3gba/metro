@@ -2101,7 +2101,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
         nxt.setTranslationY(h);
         ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
-        a.setDuration(slideSec <= 2 ? 400 : slideSec <= 5 ? 600 : 800);
+        a.setDuration(slideSec <= 3 ? 900 : 1200); // calm, Windows Phone pace
         a.setInterpolator(new DecelerateInterpolator(2.2f));
         a.addUpdateListener(va -> {
             float f = (float) va.getAnimatedValue();
