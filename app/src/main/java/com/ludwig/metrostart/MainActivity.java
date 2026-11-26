@@ -205,6 +205,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         String player;      // music app tile: slides to its song while that app plays
         ImageView pArt;
         TextView pTitle, pArtist;
+        boolean shownSong;
     }
 
     static final Set<String> PLAYERS = new HashSet<>(java.util.Arrays.asList(
@@ -220,6 +221,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     boolean isPlayerApp(String pkg) {
         if (pkg == null) return false;
         if (PLAYERS.contains(pkg)) return true;
+        if (sp.getStringSet("players", Collections.emptySet()).contains(pkg)) return true;
         if (mediaApps == null) {
             mediaApps = new HashSet<>();
             try {
@@ -1477,22 +1479,44 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** True while this music app is the one playing a song we can show. */
     boolean playerActive(Live l) {
-        return l.player != null && np != null && np.hasAccess() && np.hasSession()
+        return l.player != null && np != null && np.hasSession()
                 && np.title() != null && l.player.equals(np.pkg());
     }
 
     /** Fills each music app tile with its song, or sends it back to its icon when it stops. */
     void applyPlayerTiles() {
+        // any app seen playing music becomes a music tile, even if it isn't on the known list
+        String now = np != null && np.hasSession() && np.title() != null ? np.pkg() : null;
+        if (now != null && !isPlayerApp(now)) {
+            Set<String> seen = new HashSet<>(sp.getStringSet("players", Collections.emptySet()));
+            seen.add(now);
+            sp.edit().putStringSet("players", seen).apply();
+            for (Pin pin : pins) {
+                AppEntry e = byKey.get(pin.key);
+                if (e != null && now.equals(e.pkg)) {
+                    handler.post(this::rebuildStart);
+                    return;
+                }
+            }
+        }
         for (Live l : lives) {
             if (l.player == null) continue;
             if (playerActive(l)) {
+                // a song just started: show it right away instead of waiting for the next slide
+                if (l.idx == 0 && !l.shownSong && liveAllowed(l)) {
+                    l.shownSong = true;
+                    l.nextAt = SystemClock.uptimeMillis() + slideGap();
+                    final Live fl = l;
+                    handler.post(() -> showPage(fl, 1, true));
+                }
                 Bitmap art = np.art();
                 l.pArt.setImageBitmap(art);
                 l.pArt.setBackgroundColor(art == null ? 0x33000000 : 0);
                 if (l.pTitle != null) l.pTitle.setText(np.title());
                 if (l.pArtist != null) l.pArtist.setText(np.artist() == null ? "" : np.artist());
-            } else if (l.idx != 0) {
-                showPage(l, 0, true);
+            } else {
+                l.shownSong = false;
+                if (l.idx != 0) showPage(l, 0, true);
             }
         }
     }
@@ -3480,6 +3504,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         settingsItem(col, "now playing tile", npValue, 0, () -> {
             if (!access) {
                 showMusicSetup();
+            } else if (isPinned(MUSIC)) {
+                String who = np.title() != null ? appName(np.pkg()) : null;
+                Toast.makeText(this, who == null || who.isEmpty()
+                        ? "song info is on. play a song and your player's tile shows it"
+                        : "song info is on. playing in " + who, Toast.LENGTH_LONG).show();
             } else if (!isPinned(MUSIC)) {
                 pins.add(0, new Pin(MUSIC, 'w'));
                 savePins();
