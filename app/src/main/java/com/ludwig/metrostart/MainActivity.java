@@ -319,6 +319,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     String coverSong;     // the song whose cover is showing
     Bitmap coverBmp;
     boolean coverSliding;
+    boolean coverOut;      // old cover is still flying out
+    boolean awaitingSong;  // swiped: waiting for the player to change song
+    String swipeFrom;      // song showing when the swipe happened
+    int coverDrag;         // 0: not decided yet, 1: dragging the cover sideways
+    float coverGrabX;
+    VelocityTracker coverVt;
+    ValueAnimator coverAnim;
     float pullStartY = -2;
     boolean pulled;
     int liveTurn;
@@ -1169,6 +1176,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         musicTile = musicFill = musicBar = null;
         musicPanel = null;
         coverSliding = false;
+        coverOut = false;
+        awaitingSong = false;
+        coverDrag = 0;
+        handler.removeCallbacks(coverGiveUp);
+        if (coverAnim != null) coverAnim.cancel();
         coverSong = null;
         sysBattery = sysBatteryNote = sysVolume = null;
         sysBatteryFill = null;
@@ -2689,34 +2701,72 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
         }
 
-        // Music tile: swipe left or right to skip songs
+        // Music tile: drag the cover sideways to skip songs. The cover follows the finger 1:1,
+        // the tile never tilts or bounces, and pages can't move while the cover is held.
         if (pin.key.equals(MUSIC) && (a != MotionEvent.ACTION_DOWN ? musicSwipe : onCover(ev))) {
-            if (a == MotionEvent.ACTION_DOWN) musicSwipe = true;
             float sdx = ev.getRawX() - downRawX, sdy = ev.getRawY() - downRawY;
-            boolean sideways = Math.abs(sdx) > dp(24) && Math.abs(sdx) > Math.abs(sdy) * 2f;
-            if (a == MotionEvent.ACTION_MOVE && sideways) {
+            if (a == MotionEvent.ACTION_DOWN) {
+                musicSwipe = true;
+                coverDrag = 0;
                 handler.removeCallbacks(pendingTilt);
-                v.cancelLongPress();
                 v.getParent().requestDisallowInterceptTouchEvent(true);
-                v.setTranslationX(startTx + sdx * 0.25f);
-                return true;
+                if (coverVt != null) coverVt.recycle();
+                coverVt = VelocityTracker.obtain();
+                coverVt.addMovement(ev);
+                return false; // a tap still opens the player
+            }
+            if (coverVt != null) coverVt.addMovement(ev);
+            if (a == MotionEvent.ACTION_MOVE) {
+                if (coverDrag == 0) {
+                    if (Math.abs(sdy) > slop && Math.abs(sdy) > Math.abs(sdx)) {
+                        // a scroll: hand the gesture back to the page
+                        musicSwipe = false;
+                        v.getParent().requestDisallowInterceptTouchEvent(false);
+                        return false;
+                    }
+                    if (Math.abs(sdx) > slop) {
+                        coverDrag = 1;
+                        coverGrabX = sdx;
+                        v.cancelLongPress();
+                        v.setPressed(false);
+                    }
+                }
+                if (coverDrag == 1) {
+                    if (!coverSliding && musicArt != null) {
+                        musicArt.setScrollX((int) -(sdx - coverGrabX));
+                    }
+                    return true;
+                }
+                return false;
             }
             if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
                 musicSwipe = false;
-                if (sideways && a == MotionEvent.ACTION_UP && Math.abs(sdx) > dp(64)) {
-                    handler.removeCallbacks(pendingTilt);
-                    v.setPressed(false);
-                    coverDir = sdx < 0 ? 1 : -1;
-                    if (sdx < 0) np.next(); else np.prev();
+                v.getParent().requestDisallowInterceptTouchEvent(false);
+                float vx = 0;
+                if (coverVt != null) {
+                    coverVt.computeCurrentVelocity(1000);
+                    vx = coverVt.getXVelocity();
+                    coverVt.recycle();
+                    coverVt = null;
+                }
+                if (coverDrag != 1) return false;
+                coverDrag = 0;
+                v.setPressed(false);
+                if (coverSliding || musicArt == null) return true;
+                ImageView c = musicArt;
+                float moved = -c.getScrollX();
+                boolean fling = Math.abs(vx) > dp(500) && Math.signum(vx) == Math.signum(moved);
+                if (a == MotionEvent.ACTION_UP && moved != 0 && (Math.abs(moved) > c.getWidth() * 0.3f || fling)) {
+                    int dir = moved < 0 ? 1 : -1;
                     v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-                    v.animate().translationX(startTx).scaleX(1f).scaleY(1f).rotationX(0f).rotationY(0f)
-                            .setDuration(260).setInterpolator(SNAPPY).start();
-                    return true;
+                    swipeCover(dir, Math.abs(vx));
+                    if (dir > 0) np.next(); else np.prev();
+                } else {
+                    slideCover(0, 260, new DecelerateInterpolator(1.6f), null);
                 }
-                if (v.getTranslationX() != startTx) {
-                    v.animate().translationX(startTx).setDuration(200).setInterpolator(SNAPPY).start();
-                }
+                return true;
             }
+            return false;
         }
 
         // Normal mode: Windows Phone tilt on press
@@ -3254,31 +3304,99 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         return x >= loc[0] && x < loc[0] + c.getWidth() && y >= loc[1] && y < loc[1] + c.getHeight();
     }
 
+    /** Moves the cover picture inside its square (the square itself stays put). */
+    void slideCover(int to, long ms, android.animation.TimeInterpolator in, Runnable end) {
+        final ImageView c = musicArt;
+        if (c == null) return;
+        if (coverAnim != null) coverAnim.cancel();
+        ValueAnimator va = ValueAnimator.ofInt(c.getScrollX(), to);
+        va.setDuration(ms);
+        va.setInterpolator(in);
+        va.addUpdateListener(an -> c.setScrollX((Integer) an.getAnimatedValue()));
+        va.addListener(new AnimatorListenerAdapter() {
+            boolean cancelled;
+
+            @Override
+            public void onAnimationCancel(Animator an) {
+                cancelled = true;
+            }
+
+            @Override
+            public void onAnimationEnd(Animator an) {
+                if (coverAnim == an) coverAnim = null;
+                if (!cancelled && end != null && musicArt == c) end.run();
+            }
+        });
+        coverAnim = va;
+        va.start();
+    }
+
+    /** After a swipe: the cover flies out the way it was thrown and waits for the next song. */
+    void swipeCover(final int dir, float speed) {
+        final ImageView c = musicArt;
+        int w = c.getWidth();
+        coverSliding = true;
+        awaitingSong = true;
+        swipeFrom = coverSong;
+        coverDir = dir;
+        int left = Math.abs(dir * w - c.getScrollX());
+        long ms = speed > 0 ? (long) Math.max(110, Math.min(240, left * 1000f / Math.max(speed, 1))) : 200;
+        coverOut = true;
+        slideCover(dir * w, ms, new DecelerateInterpolator(), () -> {
+            coverOut = false;
+            if (!TextUtils.equals(coverSong, swipeFrom)) {
+                coverIn(dir);
+            } else {
+                handler.postDelayed(coverGiveUp, 1500);
+            }
+        });
+    }
+
+    /** The song didn't change after a swipe (nothing to skip to): the cover comes back. */
+    final Runnable coverGiveUp = () -> {
+        if (!awaitingSong || musicArt == null) return;
+        awaitingSong = false;
+        musicArt.setImageBitmap(coverBmp);
+        slideCover(0, 300, new DecelerateInterpolator(1.6f), () -> coverSliding = false);
+    };
+
+    /** The new cover glides in from the other side. */
+    void coverIn(int dir) {
+        ImageView c = musicArt;
+        if (c == null) return;
+        handler.removeCallbacks(coverGiveUp);
+        awaitingSong = false;
+        c.setImageBitmap(coverBmp);
+        c.setScrollX(-dir * c.getWidth());
+        slideCover(0, 320, new DecelerateInterpolator(1.8f), () -> {
+            coverSliding = false;
+            c.setImageBitmap(coverBmp);
+        });
+    }
+
     /** Shows the cover; when the song changes, the old cover slides out and the new one slides in. */
     void setCover(final Bitmap art, String song) {
         final ImageView c = musicArt;
         boolean changed = song != null && coverSong != null && !song.equals(coverSong);
         coverSong = song;
         coverBmp = art;
+        if (awaitingSong) {
+            // a swipe is waiting for this: bring the new cover in once the old one is out
+            if (!coverOut && !TextUtils.equals(song, swipeFrom)) coverIn(coverDir);
+            return;
+        }
         if (coverSliding) return; // the slide in progress picks up the newest cover
-        if (!changed || !c.isShown() || c.getDrawable() == null || !resumed) {
+        if (!changed || !c.isShown() || c.getDrawable() == null || !resumed || c.getWidth() == 0) {
             c.setImageBitmap(art);
             return;
         }
         coverSliding = true;
-        final float d = dp(36) * coverDir;
-        coverDir = 1;
-        c.animate().cancel();
-        c.animate().translationX(-d).alpha(0f).setDuration(160).setInterpolator(new AccelerateInterpolator())
-                .withEndAction(() -> {
-                    c.setImageBitmap(coverBmp);
-                    c.setTranslationX(d);
-                    c.animate().translationX(0f).alpha(1f).setDuration(260).setInterpolator(SNAPPY)
-                            .withEndAction(() -> {
-                                coverSliding = false;
-                                c.setImageBitmap(coverBmp);
-                            }).start();
-                }).start();
+        final int dir = coverDir;
+        coverOut = true;
+        slideCover(dir * c.getWidth(), 200, new AccelerateInterpolator(1.4f), () -> {
+            coverOut = false;
+            coverIn(dir);
+        });
     }
 
     /** Picks the strongest colour of an album cover, toned so white text stays readable. */
@@ -3293,11 +3411,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         float[] weight = new float[12];
         float[][] sum = new float[12][3];
         float[] hsv = new float[3];
+        float light = 0;
         for (int y = 0; y < 24; y++) {
             for (int x = 0; x < 24; x++) {
                 int c = s.getPixel(x, y);
                 Color.colorToHSV(c, hsv);
-                if (hsv[2] < 0.25f || hsv[1] < 0.25f) continue;
+                light += hsv[2];
+                if (hsv[2] < 0.18f || hsv[1] < 0.2f) continue;
                 int bin = (int) (hsv[0] / 30f) % 12;
                 float w = hsv[1] * hsv[2];
                 weight[bin] += w;
@@ -3308,7 +3428,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
         int best = -1;
         for (int i = 0; i < 12; i++) if (weight[i] > 0 && (best < 0 || weight[i] > weight[best])) best = i;
-        if (best < 0 || weight[best] < 8f) return 0; // black and white covers keep your own accent
+        if (best < 0 || weight[best] < 1.5f) {
+            // black and white covers: a dark grey for dark covers, a soft light grey for bright ones
+            return light / 576f > 0.5f ? 0xFF8A8A8A : 0xFF3A3A3A;
+        }
         int c = Color.rgb((int) (sum[best][0] / weight[best]), (int) (sum[best][1] / weight[best]),
                 (int) (sum[best][2] / weight[best]));
         Color.colorToHSV(c, hsv);
