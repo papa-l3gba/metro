@@ -2407,6 +2407,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (musicArt == null) return;
         boolean access = np.hasAccess();
         Bitmap art = access ? np.art() : null;
+        if (isPlaceholderArt(art)) art = null; // Spotify's grey "loading" cover: wait for the real one
         boolean wasIdle = musicIdle;
         musicIdle = !np.hasSession() || np.title() == null;
         setCover(art, musicIdle ? null : np.title() + "\t" + np.artist());
@@ -2423,7 +2424,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (musicIdle != wasIdle && !musicIdle) {
             for (Live l : lives) if (l.pin.key.equals(MUSIC)) showPage(l, 0, true);
         }
-        musicNote.setVisibility(art == null ? View.VISIBLE : View.GONE);
+        // while a song plays without its cover yet (song change), the square stays plain
+        musicNote.setVisibility(art == null && musicIdle ? View.VISIBLE : View.GONE);
         if (musicScrim != null) musicScrim.setVisibility(art == null ? View.GONE : View.VISIBLE);
         if (np.pkg() != null) sp.edit().putString("lastPlayer", np.pkg()).apply();
         if (musicTitle == null) {
@@ -3408,6 +3410,38 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             coverOut = false;
             coverIn(dir);
         });
+    }
+
+    Bitmap placeholderChecked;
+    boolean placeholderResult;
+
+    /** A flat grey cover with one light shape on it: what Spotify sends before the real art loads. */
+    boolean isPlaceholderArt(Bitmap b) {
+        if (b == null) return false;
+        if (b == placeholderChecked) return placeholderResult;
+        boolean res = false;
+        try {
+            Bitmap s = Bitmap.createScaledBitmap(b, 16, 16, true);
+            float[] hsv = new float[3];
+            int grey = 0, flat = 0;
+            int base = s.getPixel(0, 0);
+            Color.colorToHSV(base, hsv);
+            float baseV = hsv[2];
+            for (int y = 0; y < 16; y++) {
+                for (int x = 0; x < 16; x++) {
+                    int c = s.getPixel(x, y);
+                    Color.colorToHSV(c, hsv);
+                    if (hsv[1] < 0.1f) grey++;
+                    if (Math.abs(Color.red(c) - Color.red(base)) < 10 && Math.abs(Color.green(c) - Color.green(base)) < 10
+                            && Math.abs(Color.blue(c) - Color.blue(base)) < 10) flat++;
+                }
+            }
+            res = grey == 256 && flat >= 150 && baseV > 0.08f && baseV < 0.6f;
+        } catch (Exception ignored) {
+        }
+        placeholderChecked = b;
+        placeholderResult = res;
+        return res;
     }
 
     /** Picks the strongest colour of an album cover, toned so white text stays readable. */
