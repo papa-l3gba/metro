@@ -482,8 +482,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         handler.post(tick);
         handler.post(progressTick);
         handler.postDelayed(liveTick, 1000);
-        handler.removeCallbacks(idleCover);
-        handler.postDelayed(idleCover, 600);
         long now0 = SystemClock.uptimeMillis();
         for (Live l : lives) l.nextAt = Math.max(l.nextAt, now0 + slideGap() / 2);
         np.start();
@@ -2006,8 +2004,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 if (l.idx != 0) showPage(l, 0, true);
                 continue;
             }
-            if (music && musicIdle && (!covers || !hasAudioAccess())) {
-                if (covers) askAudioOnce();
+            if (music && musicIdle && !covers) {
                 if (l.idx != 0) showPage(l, 0, false);
                 continue;
             }
@@ -2205,39 +2202,52 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         askAudio();
     }
 
-    int idleSeq;
+    Bitmap lastArt;      // cover of the last song that played, kept across restarts
+    String lastKey;
+    boolean lastLoading;
 
-    /**
-     * Nothing playing: like Windows Phone, the music tile's cover square keeps flipping through
-     * album covers (songs played in any music app, and the albums on this device), at random times.
-     */
-    final Runnable idleCover = new Runnable() {
-        @Override
-        public void run() {
-            handler.removeCallbacks(this);
-            final CoverView c = musicArt;
-            if (c == null || !musicIdle || !resumed) return;
-            final int w = Math.max(1, c.getWidth()), h = Math.max(1, c.getHeight());
-            final boolean lib = hasAudioAccess();
-            bg.execute(() -> {
-                Bitmap b = randomHistoryCover();
-                if (b == null || (lib && rnd.nextBoolean())) {
-                    Bitmap l = lib ? randomLibraryCover(w, h) : null;
-                    if (l != null) b = l;
+    /** Keeps the playing song and its cover, so the card can show it after the music stops. */
+    void rememberLast(Bitmap art, String key) {
+        if (art == lastArt && key.equals(lastKey)) return;
+        boolean same = key.equals(lastKey);
+        lastArt = art;
+        lastKey = key;
+        sp.edit().putString("lastKey", key).putString("lastTitle", np.title())
+                .putString("lastArtist", np.artist() == null ? "" : np.artist()).apply();
+        if (same && lastSaved == art) return;
+        lastSaved = art;
+        final Bitmap a = art;
+        bg.execute(() -> {
+            try {
+                float sc = Math.min(1f, 600f / Math.max(a.getWidth(), a.getHeight()));
+                Bitmap small = sc < 1f ? Bitmap.createScaledBitmap(a, Math.round(a.getWidth() * sc),
+                        Math.round(a.getHeight() * sc), true) : a;
+                try (FileOutputStream out = new FileOutputStream(new File(getFilesDir(), "last_cover.png"))) {
+                    small.compress(Bitmap.CompressFormat.PNG, 90, out);
                 }
-                final Bitmap pick = b;
-                handler.post(() -> {
-                    if (musicArt != c || !musicIdle) return;
-                    if (pick != null) {
-                        coverDir = rnd.nextBoolean() ? 1 : -1;
-                        setCover(pick, "idle:" + (++idleSeq));
-                        if (musicNote != null) musicNote.setVisibility(View.GONE);
-                    }
-                    if (resumed) handler.postDelayed(idleCover, 4000 + rnd.nextInt(5000));
-                });
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    Bitmap lastSaved;
+
+    /** After a restart: reads back the last song's cover. */
+    void ensureLastLoaded() {
+        if (lastArt != null || lastLoading) return;
+        lastLoading = true;
+        bg.execute(() -> {
+            File f = new File(getFilesDir(), "last_cover.png");
+            final Bitmap b = f.exists() ? BitmapFactory.decodeFile(f.getPath()) : null;
+            handler.post(() -> {
+                if (b != null && lastArt == null) {
+                    lastArt = lastSaved = b;
+                    lastKey = sp.getString("lastKey", null);
+                    if (musicIdle) applyMusic();
+                }
             });
-        }
-    };
+        });
+    }
 
     /** A random cover from the songs played in any music app (background thread only). */
     Bitmap randomHistoryCover() {
@@ -2279,8 +2289,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         final ImageView target = musicArtFull;
         if (target == null) return;
         final int w = Math.max(1, target.getWidth()), h = Math.max(1, target.getHeight());
+        final boolean lib = hasAudioAccess();
+        if (!lib) askAudioOnce();
         bg.execute(() -> {
-            final Bitmap done = randomLibraryCover(w, h);
+            Bitmap b = lib && rnd.nextBoolean() ? randomLibraryCover(w, h) : null;
+            if (b == null) b = randomHistoryCover();
+            if (b == null && lib) b = randomLibraryCover(w, h);
+            final Bitmap done = b;
             handler.post(() -> {
                 if (done == null || target != musicArtFull || !musicIdle) return;
                 target.setImageBitmap(done);
@@ -2492,23 +2507,28 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (musicArt == null) return;
         boolean access = np.hasAccess();
         Bitmap art = access ? np.art() : null;
-        if (isPlaceholderArt(art)) art = null; // Spotify's grey "loading" cover: wait for the real one
+        if (isPlaceholderArt(art) || (art != null && isBlankArt(art))) art = null; // never a blank cover
         boolean wasIdle = musicIdle;
         musicIdle = !np.hasSession() || np.title() == null;
+        // The card always keeps the last song that played, with its cover, instead of an empty square
         if (!musicIdle) {
-            setCover(art, np.title() + "\t" + np.artist());
-        } else if (!wasIdle || musicArt.getDrawable() == null) {
-            // nothing playing: the cover square becomes a slideshow of album covers
-            handler.removeCallbacks(idleCover);
-            handler.post(idleCover);
+            String key = np.title() + "\t" + np.artist();
+            if (art != null) rememberLast(art, key);
+            else if (key.equals(lastKey) && lastArt != null) art = lastArt;
+            else if (coverBmp != null) art = coverBmp; // cover not here yet: keep the one showing
+            setCover(art, key);
+        } else {
+            ensureLastLoaded();
+            if (lastArt != null) art = lastArt;
+            setCover(art != null ? art : coverBmp, lastKey != null ? lastKey : coverSong);
         }
         updateSongAccent(musicIdle ? null : art);
         if (musicArtFull != null) {
             if (!musicIdle) {
                 musicArtFull.setImageBitmap(art);
             } else if (!wasIdle) {
-                // music stopped: back to the info side, library covers take over from here
-                musicArtFull.setImageBitmap(null);
+                // music stopped: back to the info side, the last song stays on the card
+                musicArtFull.setImageBitmap(lastArt);
                 for (Live l : lives) if (l.pin.key.equals(MUSIC)) showPage(l, 0, false);
             }
         }
@@ -2526,8 +2546,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
         String title, artist, source;
         if (!np.hasSession() || np.title() == null) {
-            title = "music";
-            artist = access ? "nothing playing" : "tap for track info setup";
+            String lt = sp.getString("lastTitle", null);
+            title = lt != null ? lt : "music";
+            artist = lt != null ? sp.getString("lastArtist", "")
+                    : access ? "nothing playing" : "tap for track info setup";
             source = appName(sp.getString("lastPlayer", null));
         } else {
             title = np.title();
@@ -3421,8 +3443,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         ImageView c = musicArt;
         if (c == null) return;
         // stays black while anything moves, and while a song plays whose cover hasn't arrived yet
-        boolean black = on || coverSliding || c.getScrollX() != 0
-                || (coverBmp == null && !musicIdle);
+        boolean black = on || coverSliding || c.getScrollX() != 0;
         if (black) c.setBackgroundColor(Color.BLACK);
         else if (musicWide) paintTile(c, colorFor(MUSIC));
         else c.setBackground(null); // small tiles: the tile's own colour shows behind
@@ -4535,7 +4556,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             sp.edit().putBoolean("covers", covers).apply();
             if (!covers) {
                 for (Live l : lives) if (l.pin.key.equals(MUSIC)) showPage(l, 0, false);
-                if (musicIdle && musicArtFull != null) musicArtFull.setImageBitmap(null);
+                if (musicIdle && musicArtFull != null) musicArtFull.setImageBitmap(lastArt);
             }
             refresh.run();
         });
