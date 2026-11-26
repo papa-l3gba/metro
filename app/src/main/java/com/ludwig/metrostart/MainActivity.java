@@ -1607,16 +1607,14 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     /** Picks a random past song of this app (or a library cover) for its tile's back page. */
     void loadIdleSong(final Live l, final Runnable then) {
         final String[] hist = sp.getString("hist_" + l.player, "").split("\n");
-        final boolean lib = covers && hasAudioAccess();
-        final int w = Math.max(1, l.tile.getWidth()), h = Math.max(1, l.tile.getHeight());
         bg.execute(() -> {
             String title = null, artist = null;
             Bitmap art = null;
             List<String> pick = new ArrayList<>();
             for (String line : hist) if (!line.isEmpty()) pick.add(line);
             if (pick.size() > 1 && l.lastShown != null) pick.remove(l.lastShown);
-            // mostly its own songs; now and then a cover from your library, when there is one
-            if (!pick.isEmpty() && (!lib || rnd.nextInt(4) != 0)) {
+            // only what was played in this very app, never covers from other apps or the library
+            if (!pick.isEmpty()) {
                 String line = pick.get(rnd.nextInt(pick.size()));
                 String[] f = line.split("\t", -1);
                 l.lastShown = line;
@@ -1624,8 +1622,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 artist = f.length > 2 ? f[2] : null;
                 File file = new File(getFilesDir(), "hist/" + l.player + "_" + f[0] + ".png");
                 if (file.exists()) art = BitmapFactory.decodeFile(file.getPath());
-            } else if (lib) {
-                art = randomLibraryCover(w, h);
             }
             if (art == null && title == null) return;
             final String t = title, ar = artist;
