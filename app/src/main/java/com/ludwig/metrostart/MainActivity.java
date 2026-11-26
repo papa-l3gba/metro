@@ -219,6 +219,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         ValueAnimator anim;
         float t;
         boolean playing;
+        View pulse; // the app icon: beats gently with the bars
 
         EqBars(Context c) {
             super(c);
@@ -235,12 +236,20 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 anim.setInterpolator(new LinearInterpolator());
                 anim.addUpdateListener(a -> {
                     t = (float) a.getAnimatedValue();
+                    if (pulse != null) {
+                        float k = 1f + 0.06f * (float) Math.pow(Math.abs(Math.sin(t * 2)), 3);
+                        pulse.setScaleX(k);
+                        pulse.setScaleY(k);
+                    }
                     invalidate();
                 });
                 anim.start();
             } else if (!p && anim != null) {
                 anim.cancel();
                 anim = null;
+                if (pulse != null) {
+                    pulse.animate().scaleX(1f).scaleY(1f).setDuration(200).start();
+                }
                 invalidate();
             }
         }
@@ -441,6 +450,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             overTop = overBottom = -1;
             applyInsets();
         }, 400);
+        handler.post(this::applyPlayerTiles);
         handler.post(tick);
         handler.post(progressTick);
         handler.postDelayed(liveTick, 1000);
@@ -461,6 +471,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         handler.removeCallbacks(tick);
         handler.removeCallbacks(progressTick);
         handler.removeCallbacks(liveTick);
+        // nothing animates while Start isn't on screen, to save battery
+        for (Live l : lives) if (l.eq != null) l.eq.setPlaying(false);
         snapLives();
         MediaListener.listener = null;
         np.stop();
@@ -1546,6 +1558,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 small ? Gravity.BOTTOM | Gravity.END : Gravity.TOP | Gravity.END);
         elp.setMargins(0, dp(small ? 0 : 8), dp(small ? 5 : 9), dp(small ? 5 : 0));
         front.addView(eq, elp);
+        if (front.getChildCount() > 0 && front.getChildAt(0) instanceof ImageView) eq.pulse = front.getChildAt(0);
         l.eq = eq;
         l.pArt = art;
         l.pTitle = ti;
@@ -1594,16 +1607,14 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     /** Picks a random past song of this app (or a library cover) for its tile's back page. */
     void loadIdleSong(final Live l, final Runnable then) {
         final String[] hist = sp.getString("hist_" + l.player, "").split("\n");
-        final boolean lib = covers && hasAudioAccess();
-        final int w = Math.max(1, l.tile.getWidth()), h = Math.max(1, l.tile.getHeight());
         bg.execute(() -> {
             String title = null, artist = null;
             Bitmap art = null;
             List<String> pick = new ArrayList<>();
             for (String line : hist) if (!line.isEmpty()) pick.add(line);
             if (pick.size() > 1 && l.lastShown != null) pick.remove(l.lastShown);
-            // mostly its own songs; now and then a cover from your library, when there is one
-            if (!pick.isEmpty() && (!lib || rnd.nextInt(4) != 0)) {
+            // only what was played in this very app, never covers from other apps or the library
+            if (!pick.isEmpty()) {
                 String line = pick.get(rnd.nextInt(pick.size()));
                 String[] f = line.split("\t", -1);
                 l.lastShown = line;
@@ -1611,8 +1622,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 artist = f.length > 2 ? f[2] : null;
                 File file = new File(getFilesDir(), "hist/" + l.player + "_" + f[0] + ".png");
                 if (file.exists()) art = BitmapFactory.decodeFile(file.getPath());
-            } else if (lib) {
-                art = randomLibraryCover(w, h);
             }
             if (art == null && title == null) return;
             final String t = title, ar = artist;
@@ -1657,7 +1666,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 rememberSong(l.player, np.title(), np.artist(), np.art());
                 // a song just started: show it right away instead of waiting for the next slide
                 l.eq.setVisibility(View.VISIBLE);
-                l.eq.setPlaying(np.isPlaying());
+                l.eq.setPlaying(np.isPlaying() && resumed && page == 0);
                 if (isPinned(MUSIC)) {
                     // the now playing tile already shows the cover: this tile just dances instead
                     if (l.idx != 0) showPage(l, 0, true);
@@ -4128,7 +4137,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                     allScroll.scrollTo(0, 0);
                 }
             }
+            boolean changed = p != page;
             page = p;
+            if (changed) applyPlayerTiles(); // bars only dance while Start is showing
             final float to = -p * (float) getWidth();
             if (anim != null) anim.cancel();
             if (!animate) {
