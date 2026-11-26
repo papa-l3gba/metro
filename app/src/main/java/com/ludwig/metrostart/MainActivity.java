@@ -482,6 +482,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         handler.post(tick);
         handler.post(progressTick);
         handler.postDelayed(liveTick, 1000);
+        handler.removeCallbacks(idleCover);
+        handler.postDelayed(idleCover, 600);
         long now0 = SystemClock.uptimeMillis();
         for (Live l : lives) l.nextAt = Math.max(l.nextAt, now0 + slideGap() / 2);
         np.start();
@@ -2203,6 +2205,75 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         askAudio();
     }
 
+    int idleSeq;
+
+    /**
+     * Nothing playing: like Windows Phone, the music tile's cover square keeps flipping through
+     * album covers (songs played in any music app, and the albums on this device), at random times.
+     */
+    final Runnable idleCover = new Runnable() {
+        @Override
+        public void run() {
+            handler.removeCallbacks(this);
+            final CoverView c = musicArt;
+            if (c == null || !musicIdle || !resumed) return;
+            final int w = Math.max(1, c.getWidth()), h = Math.max(1, c.getHeight());
+            final boolean lib = hasAudioAccess();
+            bg.execute(() -> {
+                Bitmap b = randomHistoryCover();
+                if (b == null || (lib && rnd.nextBoolean())) {
+                    Bitmap l = lib ? randomLibraryCover(w, h) : null;
+                    if (l != null) b = l;
+                }
+                final Bitmap pick = b;
+                handler.post(() -> {
+                    if (musicArt != c || !musicIdle) return;
+                    if (pick != null) {
+                        coverDir = rnd.nextBoolean() ? 1 : -1;
+                        setCover(pick, "idle:" + (++idleSeq));
+                        if (musicNote != null) musicNote.setVisibility(View.GONE);
+                    }
+                    if (resumed) handler.postDelayed(idleCover, 4000 + rnd.nextInt(5000));
+                });
+            });
+        }
+    };
+
+    /** A random cover from the songs played in any music app (background thread only). */
+    Bitmap randomHistoryCover() {
+        File[] files = new File(getFilesDir(), "hist").listFiles();
+        if (files == null || files.length == 0) return null;
+        for (int tries = 0; tries < 6; tries++) {
+            File f = files[rnd.nextInt(files.length)];
+            Bitmap b = BitmapFactory.decodeFile(f.getPath());
+            if (b == null) continue;
+            if (NowPlaying.isPlaceholder(b) || isBlankArt(b)) {
+                f.delete();
+                continue;
+            }
+            if (b != coverBmp) return b;
+        }
+        return null;
+    }
+
+    /** An all-black (or nearly) picture: never shown as a cover. */
+    static boolean isBlankArt(Bitmap b) {
+        if (b == null) return true;
+        try {
+            Bitmap s = Bitmap.createScaledBitmap(b, 8, 8, true);
+            int bright = 0;
+            for (int y = 0; y < 8; y++) {
+                for (int x = 0; x < 8; x++) {
+                    int c = s.getPixel(x, y);
+                    if (Math.max(Color.red(c), Math.max(Color.green(c), Color.blue(c))) > 28) bright++;
+                }
+            }
+            return bright < 3;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     /** Puts a random album cover from the music library on the music tile while nothing plays. */
     void loadCover(final Runnable then) {
         final ImageView target = musicArtFull;
@@ -2244,12 +2315,16 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     Bitmap albumArt(long id, int w, int h) {
         Uri u = ContentUris.withAppendedId(MediaStore.Audio.Albums.EXTERNAL_CONTENT_URI, id);
         try {
-            if (Build.VERSION.SDK_INT >= 29) return getContentResolver().loadThumbnail(u, new Size(w, h), null);
+            if (Build.VERSION.SDK_INT >= 29) {
+                Bitmap b = getContentResolver().loadThumbnail(u, new Size(w, h), null);
+                return isBlankArt(b) ? null : b;
+            }
             try (Cursor c = getContentResolver().query(u, new String[]{"album_art"}, null, null, null)) {
                 if (c != null && c.moveToFirst() && c.getString(0) != null) {
                     BitmapFactory.Options o = new BitmapFactory.Options();
                     o.inSampleSize = 2;
-                    return BitmapFactory.decodeFile(c.getString(0), o);
+                    Bitmap b = BitmapFactory.decodeFile(c.getString(0), o);
+                    return isBlankArt(b) ? null : b;
                 }
             }
         } catch (Exception ignored) {
@@ -2420,7 +2495,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (isPlaceholderArt(art)) art = null; // Spotify's grey "loading" cover: wait for the real one
         boolean wasIdle = musicIdle;
         musicIdle = !np.hasSession() || np.title() == null;
-        setCover(art, musicIdle ? null : np.title() + "\t" + np.artist());
+        if (!musicIdle) {
+            setCover(art, np.title() + "\t" + np.artist());
+        } else if (!wasIdle || musicArt.getDrawable() == null) {
+            // nothing playing: the cover square becomes a slideshow of album covers
+            handler.removeCallbacks(idleCover);
+            handler.post(idleCover);
+        }
         updateSongAccent(musicIdle ? null : art);
         if (musicArtFull != null) {
             if (!musicIdle) {
@@ -2435,7 +2516,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             for (Live l : lives) if (l.pin.key.equals(MUSIC)) showPage(l, 0, true);
         }
         // while a song plays without its cover yet (song change), the square stays plain
-        musicNote.setVisibility(art == null && musicIdle ? View.VISIBLE : View.GONE);
+        musicNote.setVisibility(musicIdle && musicArt.getDrawable() == null ? View.VISIBLE : View.GONE);
         if (musicScrim != null) musicScrim.setVisibility(art == null ? View.GONE : View.VISIBLE);
         if (np.pkg() != null) sp.edit().putString("lastPlayer", np.pkg()).apply();
         if (musicTitle == null) {
