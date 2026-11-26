@@ -1143,7 +1143,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     boolean valid(Pin p) {
         return p.key.equals(CLOCK) || p.key.equals(MUSIC)
-                || p.key.equals(PHOTOS) || p.key.equals(SYSTEM) || byKey.containsKey(p.key);
+                || p.key.equals(PHOTOS) || p.key.equals(SYSTEM) || byKey.containsKey(p.key)
+                || (isFolder(p.key) && !folderApps(p.key).isEmpty());
     }
 
     void rebuildStart() {
@@ -1254,6 +1255,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             buildPhotosTile(t, pin, tw, th);
         } else if (pin.key.equals(SYSTEM)) {
             buildSystemTile(t, pin, tw, th);
+        } else if (isFolder(pin.key)) {
+            buildFolderTile(t, pin, tw, th);
         } else {
             AppEntry e = byKey.get(pin.key);
             int g = pin.size == 's' ? (int) (tw * 0.52f)
@@ -2793,6 +2796,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
             return;
         }
+        if (isFolder(pin.key)) {
+            openFolder(pin);
+            return;
+        }
         View tile = tileViews.get(pin);
         if (pin.key.equals(CLOCK)) {
             for (Live l : lives) {
@@ -2888,7 +2895,249 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 for (Live l : lives) if (l.pin == pin) showPage(l, 0, false);
             });
         }
+        if (byKey.containsKey(pin.key)) {
+            labels.add("add to folder...");
+            acts.add(() -> addToFolderMenu(pin));
+        }
+        if (isFolder(pin.key)) {
+            labels.add("rename folder");
+            acts.add(() -> renameFolder(pin.key));
+            labels.add("unpack folder");
+            acts.add(() -> unpackFolder(pin));
+        }
         showMenu(titleOf(pin.key).toLowerCase(Locale.getDefault()), labels, acts, sel);
+    }
+
+    // ------------------------------------------------------------------ folders (Windows Phone 8.1)
+
+    static boolean isFolder(String key) {
+        return key.startsWith("folder:");
+    }
+
+    List<String> folderApps(String key) {
+        List<String> out = new ArrayList<>();
+        for (String k : sp.getString("fapps_" + key, "").split("\n")) {
+            if (!k.isEmpty() && byKey.containsKey(k)) out.add(k);
+        }
+        return out;
+    }
+
+    void setFolderApps(String key, List<String> keys) {
+        sp.edit().putString("fapps_" + key, TextUtils.join("\n", keys)).apply();
+    }
+
+    String folderName(String key) {
+        return sp.getString("fname_" + key, "folder");
+    }
+
+    /** Small app icons in a grid, like a Windows Phone folder tile, with its name. */
+    void buildFolderTile(FrameLayout t, Pin pin, int tw, int th) {
+        List<String> keys = folderApps(pin.key);
+        boolean small = pin.size == 's';
+        int colsN = pin.size == 'w' ? 4 : 2, rowsN = 2;
+        int pad = dp(small ? 5 : 10);
+        int bottom = small ? pad : dp(26);
+        int cell = Math.min((tw - 2 * pad) / colsN, (th - pad - bottom) / rowsN);
+        int g = (int) (cell * 0.72f);
+        for (int i = 0; i < Math.min(keys.size(), colsN * rowsN); i++) {
+            AppEntry e = byKey.get(keys.get(i));
+            FrameLayout c = new FrameLayout(this);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(cell, cell, Gravity.TOP | Gravity.START);
+            lp.leftMargin = pad + (i % colsN) * cell;
+            lp.topMargin = pad + (i / colsN) * cell;
+            t.addView(c, lp);
+            addGlyph(c, e, g, Gravity.CENTER);
+        }
+        if (!small) {
+            TextView lbl = label(folderName(pin.key), 12);
+            lbl.setPadding(dp(8), 0, dp(6), dp(6));
+            t.addView(lbl, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START));
+        }
+    }
+
+    /** Opens the folder: its apps slide in as a list over Start. Long-press one to take it out. */
+    void openFolder(final Pin pin) {
+        final Dialog dlg = newOverlay();
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(28), dp(16), dp(28), dp(16));
+        col.setClickable(true);
+        TextView head = new TextView(this);
+        head.setText(folderName(pin.key));
+        head.setTextColor(Color.WHITE);
+        head.setTextSize(40);
+        head.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        head.setPadding(0, 0, 0, dp(12));
+        col.addView(head);
+        for (final String k : folderApps(pin.key)) {
+            final AppEntry e = byKey.get(k);
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(6), 0, dp(6));
+            FrameLayout ic = new FrameLayout(this);
+            ic.setBackgroundColor(tileBg(autoColor(e)));
+            addGlyph(ic, e, dp(30), Gravity.CENTER);
+            row.addView(ic, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            TextView name = new TextView(this);
+            name.setText(e.label);
+            name.setTextColor(Color.WHITE);
+            name.setTextSize(20);
+            name.setSingleLine(true);
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            name.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+            name.setPadding(dp(14), 0, 0, 0);
+            row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            row.setOnClickListener(v -> {
+                dlg.dismiss();
+                launch(e, tileViews.get(pin));
+            });
+            row.setOnLongClickListener(v -> {
+                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                List<String> l = new ArrayList<>();
+                List<Runnable> a = new ArrayList<>();
+                l.add("take out of folder");
+                a.add(() -> {
+                    dlg.dismiss();
+                    takeOutOfFolder(pin, k);
+                });
+                showMenu(e.label.toLowerCase(Locale.getDefault()), l, a);
+                return true;
+            });
+            col.addView(row);
+        }
+        ScrollView sv = new ScrollView(this);
+        sv.addView(col);
+        showOverlay(dlg, sv);
+    }
+
+    void takeOutOfFolder(Pin folder, String appKey) {
+        List<String> keys = folderApps(folder.key);
+        keys.remove(appKey);
+        int at = Math.max(0, pins.indexOf(folder));
+        pins.add(Math.min(pins.size(), at + 1), new Pin(appKey, 'm'));
+        if (keys.size() <= 1) {
+            // a folder of one is just a tile again
+            pins.remove(folder);
+            if (keys.size() == 1) pins.add(Math.min(pins.size(), at), new Pin(keys.get(0), 'm'));
+            sp.edit().remove("fapps_" + folder.key).remove("fname_" + folder.key).apply();
+        } else {
+            setFolderApps(folder.key, keys);
+        }
+        savePins();
+        rebuildStart();
+    }
+
+    void unpackFolder(Pin folder) {
+        List<String> keys = folderApps(folder.key);
+        int at = Math.max(0, pins.indexOf(folder));
+        pins.remove(folder);
+        for (int i = 0; i < keys.size(); i++) {
+            if (!isPinned(keys.get(i))) pins.add(Math.min(pins.size(), at + i), new Pin(keys.get(i), 'm'));
+        }
+        sp.edit().remove("fapps_" + folder.key).remove("fname_" + folder.key).apply();
+        savePins();
+        exitEdit();
+        rebuildStart();
+    }
+
+    /** Puts an app tile into an existing folder, or makes a new folder with another app tile. */
+    void addToFolderMenu(final Pin pin) {
+        List<String> labels = new ArrayList<>();
+        List<Runnable> acts = new ArrayList<>();
+        for (final Pin f : new ArrayList<>(pins)) {
+            if (!isFolder(f.key)) continue;
+            labels.add(folderName(f.key));
+            acts.add(() -> {
+                List<String> keys = folderApps(f.key);
+                if (!keys.contains(pin.key)) keys.add(pin.key);
+                setFolderApps(f.key, keys);
+                pins.remove(pin);
+                savePins();
+                exitEdit();
+                rebuildStart();
+            });
+        }
+        labels.add("new folder with...");
+        acts.add(() -> {
+            List<String> l = new ArrayList<>();
+            List<Runnable> a = new ArrayList<>();
+            for (final Pin other : new ArrayList<>(pins)) {
+                if (other == pin || !byKey.containsKey(other.key)) continue;
+                l.add(titleOf(other.key));
+                a.add(() -> {
+                    String key = "folder:" + System.currentTimeMillis();
+                    List<String> keys = new ArrayList<>();
+                    keys.add(pin.key);
+                    keys.add(other.key);
+                    setFolderApps(key, keys);
+                    sp.edit().putString("fname_" + key, "folder").apply();
+                    pins.remove(other);
+                    pins.set(pins.indexOf(pin), new Pin(key, pin.size == 's' ? 'm' : pin.size));
+                    savePins();
+                    exitEdit();
+                    rebuildStart();
+                    renameFolder(key);
+                });
+            }
+            showMenu("put it with", l, a);
+        });
+        showMenu("add to folder", labels, acts);
+    }
+
+    void renameFolder(final String key) {
+        final Dialog dlg = newOverlay();
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(28), dp(16), dp(28), dp(16));
+        col.setClickable(true);
+        TextView head = new TextView(this);
+        head.setText("folder name");
+        head.setTextColor(Color.WHITE);
+        head.setTextSize(24);
+        head.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        head.setPadding(0, 0, 0, dp(10));
+        col.addView(head);
+        final EditText in = new EditText(this);
+        in.setText(folderName(key));
+        in.setSelectAllOnFocus(true);
+        in.setTextColor(Color.WHITE);
+        in.setTextSize(22);
+        in.setSingleLine(true);
+        in.setBackgroundColor(CHROME);
+        in.setPadding(dp(12), dp(10), dp(12), dp(10));
+        in.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        col.addView(in);
+        final Runnable save = () -> {
+            String n = in.getText().toString().trim();
+            sp.edit().putString("fname_" + key, n.isEmpty() ? "folder" : n).apply();
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(in.getWindowToken(), 0);
+            dlg.dismiss();
+            rebuildStart();
+        };
+        in.setOnEditorActionListener((v, id, ev) -> {
+            save.run();
+            return true;
+        });
+        TextView btn = new TextView(this);
+        btn.setText("save");
+        btn.setTextColor(Color.WHITE);
+        btn.setTextSize(20);
+        btn.setGravity(Gravity.CENTER);
+        btn.setBackgroundColor(accent);
+        btn.setPadding(0, dp(10), 0, dp(10));
+        btn.setOnClickListener(v -> save.run());
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = dp(14);
+        col.addView(btn, blp);
+        showOverlay(dlg, col);
+        in.requestFocus();
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
+                    | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
     }
 
     void hidePalette() {
@@ -2968,6 +3217,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (key.equals(WEATHER)) return "weather";
         if (key.equals(PHOTOS)) return "photos";
         if (key.equals(SYSTEM)) return "battery & volume";
+        if (isFolder(key)) return folderName(key);
         AppEntry e = byKey.get(key);
         return e == null ? "tile" : e.label;
     }
@@ -2978,7 +3228,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         Integer c = customColors.get(key);
         if (c != null) return c;
         if (key.equals(CLOCK) || key.equals(MUSIC) || key.equals(WEATHER) || key.equals(PHOTOS)
-                || key.equals(SYSTEM)) {
+                || key.equals(SYSTEM) || isFolder(key)) {
             return accent;
         }
         return autoColor(byKey.get(key));
