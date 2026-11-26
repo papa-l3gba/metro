@@ -238,7 +238,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 anim.addUpdateListener(a -> {
                     t = (float) a.getAnimatedValue();
                     if (pulse != null) {
-                        float k = 1f + 0.06f * (float) Math.pow(Math.abs(Math.sin(t * 2)), 3);
+                        // a calm heartbeat, about 70 beats a minute: a soft swell, then rest
+                        float ph = (android.os.SystemClock.uptimeMillis() % 860L) / 860f;
+                        float beat = ph < 0.35f ? (float) Math.sin(ph / 0.35f * Math.PI) : 0f;
+                        float k = 1f + 0.045f * beat * beat;
                         pulse.setScaleX(k);
                         pulse.setScaleY(k);
                     }
@@ -311,7 +314,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     boolean albumAccent;  // tiles take their colour from the cover that's playing
     int songAccent;       // that colour, 0 when nothing plays
     View musicPanel;      // info half of the wide music tile
-    boolean musicSwipe;   // finger is on the music tile: horizontal swipes skip songs
+    boolean musicSwipe;   // finger started on the album cover: horizontal swipes skip songs
+    int coverDir = 1;     // 1: next song (old cover leaves to the left), -1: previous
+    String coverSong;     // the song whose cover is showing
+    Bitmap coverBmp;
+    boolean coverSliding;
     float pullStartY = -2;
     boolean pulled;
     int liveTurn;
@@ -1161,6 +1168,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         musicArt = null;
         musicTile = musicFill = musicBar = null;
         musicPanel = null;
+        coverSliding = false;
+        coverSong = null;
         sysBattery = sysBatteryNote = sysVolume = null;
         sysBatteryFill = null;
         musicElapsed = musicTotal = null;
@@ -2101,7 +2110,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
         nxt.setTranslationY(h);
         ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
-        a.setDuration(slideSec <= 2 ? 400 : slideSec <= 5 ? 600 : 800);
+        a.setDuration(slideSec <= 3 ? 900 : 1200); // calm, Windows Phone pace
         a.setInterpolator(new DecelerateInterpolator(2.2f));
         a.addUpdateListener(va -> {
             float f = (float) va.getAnimatedValue();
@@ -2388,7 +2397,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         Bitmap art = access ? np.art() : null;
         boolean wasIdle = musicIdle;
         musicIdle = !np.hasSession() || np.title() == null;
-        musicArt.setImageBitmap(art);
+        setCover(art, musicIdle ? null : np.title() + "\t" + np.artist());
         updateSongAccent(musicIdle ? null : art);
         if (musicArtFull != null) {
             if (!musicIdle) {
@@ -2681,10 +2690,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
 
         // Music tile: swipe left or right to skip songs
-        if (pin.key.equals(MUSIC)) {
+        if (pin.key.equals(MUSIC) && (a != MotionEvent.ACTION_DOWN ? musicSwipe : onCover(ev))) {
             if (a == MotionEvent.ACTION_DOWN) musicSwipe = true;
             float sdx = ev.getRawX() - downRawX, sdy = ev.getRawY() - downRawY;
-            boolean sideways = Math.abs(sdx) > slop * 2 && Math.abs(sdx) > Math.abs(sdy) * 1.5f;
+            boolean sideways = Math.abs(sdx) > dp(24) && Math.abs(sdx) > Math.abs(sdy) * 2f;
             if (a == MotionEvent.ACTION_MOVE && sideways) {
                 handler.removeCallbacks(pendingTilt);
                 v.cancelLongPress();
@@ -2694,9 +2703,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
             if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
                 musicSwipe = false;
-                if (sideways && a == MotionEvent.ACTION_UP && Math.abs(sdx) > dp(48)) {
+                if (sideways && a == MotionEvent.ACTION_UP && Math.abs(sdx) > dp(64)) {
                     handler.removeCallbacks(pendingTilt);
                     v.setPressed(false);
+                    coverDir = sdx < 0 ? 1 : -1;
                     if (sdx < 0) np.next(); else np.prev();
                     v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                     v.animate().translationX(startTx).scaleX(1f).scaleY(1f).rotationX(0f).rotationY(0f)
@@ -3232,6 +3242,43 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             return accent;
         }
         return autoColor(byKey.get(key));
+    }
+
+    /** True when the touch starts on the album cover of the now playing tile. */
+    boolean onCover(MotionEvent ev) {
+        View c = musicArt;
+        if (c == null || !c.isShown() || c.getWidth() == 0) return false;
+        int[] loc = new int[2];
+        c.getLocationOnScreen(loc);
+        float x = ev.getRawX(), y = ev.getRawY();
+        return x >= loc[0] && x < loc[0] + c.getWidth() && y >= loc[1] && y < loc[1] + c.getHeight();
+    }
+
+    /** Shows the cover; when the song changes, the old cover slides out and the new one slides in. */
+    void setCover(final Bitmap art, String song) {
+        final ImageView c = musicArt;
+        boolean changed = song != null && coverSong != null && !song.equals(coverSong);
+        coverSong = song;
+        coverBmp = art;
+        if (coverSliding) return; // the slide in progress picks up the newest cover
+        if (!changed || !c.isShown() || c.getDrawable() == null || !resumed) {
+            c.setImageBitmap(art);
+            return;
+        }
+        coverSliding = true;
+        final float d = dp(36) * coverDir;
+        coverDir = 1;
+        c.animate().cancel();
+        c.animate().translationX(-d).alpha(0f).setDuration(160).setInterpolator(new AccelerateInterpolator())
+                .withEndAction(() -> {
+                    c.setImageBitmap(coverBmp);
+                    c.setTranslationX(d);
+                    c.animate().translationX(0f).alpha(1f).setDuration(260).setInterpolator(SNAPPY)
+                            .withEndAction(() -> {
+                                coverSliding = false;
+                                c.setImageBitmap(coverBmp);
+                            }).start();
+                }).start();
     }
 
     /** Picks the strongest colour of an album cover, toned so white text stays readable. */
