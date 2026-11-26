@@ -2413,6 +2413,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         boolean wasIdle = musicIdle;
         musicIdle = !np.hasSession() || np.title() == null;
         setCover(art, musicIdle ? null : np.title() + "\t" + np.artist());
+        if (!musicIdle && np.pkg() != null) prefetchNeighbours(np.pkg() + "\t" + np.title() + "\t" + np.artist());
         updateSongAccent(musicIdle ? null : art);
         if (musicArtFull != null) {
             if (!musicIdle) {
@@ -2732,13 +2733,18 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                         coverDrag = 1;
                         coverGrabX = sdx;
                         coverBlack(true);
+                        // the player's queue may have moved on since the song started: look again
+                        if (np.pkg() != null && np.title() != null)
+                            prefetchNeighbours(np.pkg() + "\t" + np.title() + "\t" + np.artist(), true);
                         v.cancelLongPress();
                         v.setPressed(false);
                     }
                 }
                 if (coverDrag == 1) {
                     if (!coverSliding && musicArt != null) {
-                        musicArt.setScrollX((int) -(sdx - coverGrabX));
+                        int sx = (int) -(sdx - coverGrabX);
+                        musicArt.setScrollX(sx);
+                        if (sx != 0) showNeighbour(sx > 0 ? 1 : -1);
                     }
                     return true;
                 }
@@ -3367,7 +3373,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             coverOut = false;
             if (TextUtils.equals(coverSong, swipeFrom)) {
                 handler.postDelayed(coverGiveUp, 1500);
-            } else if (c.side != null) {
+            } else if (c.side != null && !c.sideDim) {
                 finishPush(); // the new cover came in right behind the old one
             } else {
                 coverIn(dir);
@@ -3379,9 +3385,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     final Runnable coverGiveUp = () -> {
         if (!awaitingSong || musicArt == null) return;
         awaitingSong = false;
-        musicArt.setSide(null, 0);
-        musicArt.setImageBitmap(coverBmp);
-        slideCover(0, 300, new DecelerateInterpolator(1.6f), () -> coverSliding = false);
+        final CoverView c = musicArt;
+        c.setImageBitmap(coverBmp);
+        slideCover(0, 300, new DecelerateInterpolator(1.6f), () -> {
+            coverSliding = false;
+            c.setSide(null, 0);
+        });
     };
 
     /** The pushed-in cover is now the cover: swap it in place, nothing visible changes. */
@@ -3421,13 +3430,18 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         coverBmp = art;
         if (awaitingSong) {
             if (!TextUtils.equals(song, swipeFrom)) {
-                if (coverOut) c.setSide(art, coverDir); // rides in right behind the old cover
-                else coverIn(coverDir);
+                if (coverOut) {
+                    if (art != null) c.setSide(art, coverDir); // rides in right behind the old cover
+                } else if (c.side != null && !c.sideDim) {
+                    finishPush(); // the preview was already in place
+                } else {
+                    coverIn(coverDir);
+                }
             }
             return;
         }
         if (coverSliding) {
-            if (c.side != null) c.setSide(art, c.sideDir); // newest art for the cover coming in
+            if (c.side != null && art != null && !awaitingSong) c.setSide(art, c.sideDir); // newest art coming in
             return;
         }
         if (!changed || !c.isShown() || c.getDrawable() == null || !resumed || c.getWidth() == 0) {
@@ -3443,6 +3457,91 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 this::finishPush);
     }
 
+    Bitmap nextArt, prevArt;
+    String neighbourKey;
+
+    /** While dragging: the real next or previous cover when we know it, else a dim copy of this one. */
+    void showNeighbour(int dir) {
+        CoverView c = musicArt;
+        if (c == null) return;
+        Bitmap b = dir > 0 ? nextArt : prevArt;
+        boolean dim = b == null;
+        if (dim) b = coverBmp;
+        if (c.side == b && c.sideDir == dir && c.sideDim == dim) return;
+        c.setSide(b, dir, dim);
+    }
+
+    /** Looks up the covers either side of the playing song: from the player's queue, else this app's history. */
+    void prefetchNeighbours(final String key) {
+        prefetchNeighbours(key, false);
+    }
+
+    void prefetchNeighbours(final String key, boolean again) {
+        if (key == null || (!again && key.equals(neighbourKey))) return;
+        if (!key.equals(neighbourKey)) nextArt = prevArt = null;
+        neighbourKey = key;
+        final android.media.MediaDescription nd = np.queueItem(1), pd = np.queueItem(-1);
+        final String pkg = np.pkg();
+        final String id = np.title() == null ? null
+                : Integer.toHexString((np.title() + "\t" + np.artist()).hashCode());
+        final String[] hist = pkg == null ? new String[0] : sp.getString("hist_" + pkg, "").split("\n");
+        bg.execute(() -> {
+            Bitmap n = descArt(nd), p = descArt(pd);
+            if (p == null && pkg != null && id != null) {
+                // the song played before this one in the same app
+                for (int i = 0; i < hist.length - 1; i++) {
+                    if (!hist[i].startsWith(id + "\t")) continue;
+                    String prev = hist[i + 1].split("\t")[0];
+                    File f = new File(getFilesDir(), "hist/" + pkg + "_" + prev + ".png");
+                    if (f.exists()) p = BitmapFactory.decodeFile(f.getPath());
+                    break;
+                }
+            }
+            final Bitmap fn = n, fp = p;
+            handler.post(() -> {
+                if (!key.equals(neighbourKey)) return;
+                if (fn != null) nextArt = fn;
+                if (fp != null) prevArt = fp;
+                CoverView c = musicArt;
+                if (c != null && coverDrag == 1 && c.getScrollX() != 0) showNeighbour(c.getScrollX() > 0 ? 1 : -1);
+            });
+        });
+    }
+
+    /** A queue item's picture: its own bitmap, or loaded from its address (content, file or web). */
+    Bitmap descArt(android.media.MediaDescription d) {
+        if (d == null) return null;
+        try {
+            if (d.getIconBitmap() != null) return d.getIconBitmap();
+            Uri u = d.getIconUri();
+            if (u == null) return null;
+            String sch = u.getScheme();
+            InputStream in;
+            if ("http".equals(sch) || "https".equals(sch)) {
+                java.net.HttpURLConnection con = (java.net.HttpURLConnection) new java.net.URL(u.toString()).openConnection();
+                con.setConnectTimeout(4000);
+                con.setReadTimeout(4000);
+                in = con.getInputStream();
+            } else {
+                in = getContentResolver().openInputStream(u);
+            }
+            if (in == null) return null;
+            try {
+                BitmapFactory.Options o = new BitmapFactory.Options();
+                Bitmap b = BitmapFactory.decodeStream(in, null, o);
+                if (b != null && Math.max(b.getWidth(), b.getHeight()) > 600) {
+                    float sc = 600f / Math.max(b.getWidth(), b.getHeight());
+                    b = Bitmap.createScaledBitmap(b, Math.round(b.getWidth() * sc), Math.round(b.getHeight() * sc), true);
+                }
+                return b;
+            } finally {
+                in.close();
+            }
+        } catch (Exception | OutOfMemoryError e) {
+            return null;
+        }
+    }
+
     /** Album cover that can also draw its neighbour, so two covers can slide edge to edge. */
     static class CoverView extends ImageView {
         Bitmap side;
@@ -3455,9 +3554,17 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             super(c);
         }
 
+        boolean sideDim;
+
         void setSide(Bitmap b, int dir) {
+            setSide(b, dir, false);
+        }
+
+        void setSide(Bitmap b, int dir, boolean dim) {
             side = b;
             sideDir = b == null ? 0 : dir;
+            sideDim = dim;
+            paint.setAlpha(dim ? 70 : 255);
             invalidate();
         }
 

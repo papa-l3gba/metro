@@ -301,6 +301,25 @@ final class NowPlaying {
         return t == null ? null : t.toString();
     }
 
+    /** The player's queue item next to the playing one (+1 next, -1 previous), or null if it has no queue. */
+    android.media.MediaDescription queueItem(int offset) {
+        if (ctrl == null) return null;
+        try {
+            List<android.media.session.MediaSession.QueueItem> q = ctrl.getQueue();
+            PlaybackState s = ctrl.getPlaybackState();
+            if (q == null || q.isEmpty() || s == null) return null;
+            long id = s.getActiveQueueItemId();
+            if (id == android.media.session.MediaSession.QueueItem.UNKNOWN_ID) return null;
+            for (int i = 0; i < q.size(); i++) {
+                if (q.get(i).getQueueId() != id) continue;
+                int j = i + offset;
+                return j >= 0 && j < q.size() ? q.get(j).getDescription() : null;
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
     Bitmap art() {
         MediaMetadata m = ctrl == null ? null : ctrl.getMetadata();
         if (m == null) return null;
