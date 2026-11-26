@@ -202,6 +202,35 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         boolean photos;
         ValueAnimator anim;
         long nextAt;
+        String player;      // music app tile: slides to its song while that app plays
+        ImageView pArt;
+        TextView pTitle, pArtist;
+    }
+
+    static final Set<String> PLAYERS = new HashSet<>(java.util.Arrays.asList(
+            "com.spotify.music", "deezer.android.app", "com.maxmpz.audioplayer",
+            "com.google.android.apps.youtube.music", "com.google.android.music",
+            "com.fiio.music", "com.apple.android.music", "com.aspiro.tidal", "com.qobuz.music",
+            "com.amazon.mp3", "com.soundcloud.android", "com.extreamsd.usbaudioplayerpro",
+            "com.hiby.music", "com.neutroncode.mp", "in.krosbits.musicolet",
+            "com.google.android.apps.youtube.music.pwa", "com.bandcamp.android"));
+    Set<String> mediaApps;
+
+    /** Music apps: the known ones plus any app offering a media browser service. */
+    boolean isPlayerApp(String pkg) {
+        if (pkg == null) return false;
+        if (PLAYERS.contains(pkg)) return true;
+        if (mediaApps == null) {
+            mediaApps = new HashSet<>();
+            try {
+                for (ResolveInfo ri : pm.queryIntentServices(
+                        new Intent("android.media.browse.MediaBrowserService"), 0)) {
+                    if (ri.serviceInfo != null) mediaApps.add(ri.serviceInfo.packageName);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return mediaApps.contains(pkg);
     }
 
     final List<Live> lives = new ArrayList<>();
@@ -1092,14 +1121,17 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             AppEntry e = byKey.get(pin.key);
             int g = pin.size == 's' ? (int) (tw * 0.52f)
                     : pin.size == 'm' ? (int) (tw * 0.38f) : (int) (th * 0.40f);
-            addGlyph(t, e, g, Gravity.CENTER);
+            boolean player = e != null && isPlayerApp(e.pkg);
+            FrameLayout front = player ? page() : t;
+            addGlyph(front, e, g, Gravity.CENTER);
             if (pin.size != 's') {
                 TextView lbl = label(e.label, 12);
                 lbl.setPadding(dp(8), 0, dp(6), dp(6));
-                t.addView(lbl, new FrameLayout.LayoutParams(
+                front.addView(lbl, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                         Gravity.BOTTOM | Gravity.START));
             }
+            if (player) buildPlayerPages(t, pin, e, front, th);
             TextView bdg = new TextView(this);
             bdg.setTextColor(Color.WHITE);
             bdg.setTextSize(pin.size == 's' ? 12 : 15);
@@ -1382,6 +1414,89 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         return i > 0 ? c.substring(0, i) : c;
     }
 
+    // ------------------------------------------------------------------ music app tiles
+
+    /** A music app's own tile: icon, then its song (cover, title, artist) slides up while it plays. */
+    void buildPlayerPages(FrameLayout t, Pin pin, AppEntry e, FrameLayout front, int h) {
+        boolean small = pin.size == 's', wide = pin.size == 'w';
+        FrameLayout song = page();
+        ImageView art = new ImageView(this);
+        art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        TextView ti = null, ar = null;
+        if (wide) {
+            // cover on the left, song info on the right (Windows Phone music tile)
+            song.addView(art, new FrameLayout.LayoutParams(h, h, Gravity.START));
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setGravity(Gravity.BOTTOM);
+            col.setPadding(h + dp(10), dp(8), dp(10), dp(8));
+            ti = text(17, false);
+            ar = text(13, true);
+            ar.setAlpha(0.85f);
+            TextView src = label(e.label, 11);
+            src.setAlpha(0.7f);
+            col.addView(ti);
+            col.addView(ar);
+            col.addView(src);
+            song.addView(col, match());
+        } else {
+            song.addView(art, match());
+            if (!small) {
+                View scrim = new View(this);
+                scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{0x00000000, 0x00000000, 0xC8000000}));
+                song.addView(scrim, match());
+                LinearLayout col = new LinearLayout(this);
+                col.setOrientation(LinearLayout.VERTICAL);
+                col.setGravity(Gravity.BOTTOM);
+                col.setPadding(dp(8), dp(6), dp(8), dp(6));
+                ti = text(13, false);
+                ar = text(11, true);
+                ar.setAlpha(0.85f);
+                col.addView(ti);
+                col.addView(ar);
+                song.addView(col, match());
+            }
+        }
+        // pages go under the badge, so add them first
+        t.addView(front, 0, match());
+        t.addView(song, 1, match());
+        song.setVisibility(View.INVISIBLE);
+        Live l = new Live();
+        l.pin = pin;
+        l.tile = t;
+        l.pages = new View[]{front, song};
+        l.player = e.pkg;
+        l.pArt = art;
+        l.pTitle = ti;
+        l.pArtist = ar;
+        l.nextAt = firstSlide();
+        lives.add(l);
+        t.post(this::applyPlayerTiles);
+    }
+
+    /** True while this music app is the one playing a song we can show. */
+    boolean playerActive(Live l) {
+        return l.player != null && np != null && np.hasAccess() && np.hasSession()
+                && np.title() != null && l.player.equals(np.pkg());
+    }
+
+    /** Fills each music app tile with its song, or sends it back to its icon when it stops. */
+    void applyPlayerTiles() {
+        for (Live l : lives) {
+            if (l.player == null) continue;
+            if (playerActive(l)) {
+                Bitmap art = np.art();
+                l.pArt.setImageBitmap(art);
+                l.pArt.setBackgroundColor(art == null ? 0x33000000 : 0);
+                if (l.pTitle != null) l.pTitle.setText(np.title());
+                if (l.pArtist != null) l.pArtist.setText(np.artist() == null ? "" : np.artist());
+            } else if (l.idx != 0) {
+                showPage(l, 0, true);
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ photos tile
 
     void buildPhotosTile(FrameLayout t, Pin pin, int tw, int th) {
@@ -1493,6 +1608,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             final Live l = lives.get((liveTurn + k) % lives.size());
             if (!liveAllowed(l) || !l.tile.isShown()) continue;
             if (SystemClock.uptimeMillis() < l.nextAt) continue;
+            if (l.player != null && !playerActive(l)) {
+                if (l.idx != 0) showPage(l, 0, true);
+                continue;
+            }
             boolean music = l.pin.key.equals(MUSIC);
             if (music && !musicIdle) {
                 // a song is playing: keep the cover, song info and buttons steady
@@ -1883,6 +2002,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     void updateMusic() {
+        applyPlayerTiles();
         if (musicArt == null) return;
         applyMusic();
     }
