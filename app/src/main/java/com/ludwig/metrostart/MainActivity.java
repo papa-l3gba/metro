@@ -2004,7 +2004,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 if (l.idx != 0) showPage(l, 0, true);
                 continue;
             }
-            if (music && musicIdle && !covers) {
+            if (music && musicIdle) {
+                // nothing playing: the card stays on the last song, steady, no flipping covers
                 if (l.idx != 0) showPage(l, 0, false);
                 continue;
             }
@@ -4719,7 +4720,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             version = pm.getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) {
         }
-        settingsItem(col, "about", "Metro " + version + " for FiiO M21", 0, null);
+        settingsItem(col, "about", "Fenêtres " + version + " for FiiO M21", 0, null);
     }
 
     void settingsItem(LinearLayout col, String title, String value, int swatch, final Runnable action) {
