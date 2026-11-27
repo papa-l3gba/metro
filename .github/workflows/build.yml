@@ -28,20 +28,20 @@ jobs:
         run: gradle assembleRelease --no-daemon
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk Metro.apk
+        run: cp app/build/outputs/apk/release/app-release.apk "Fenêtres.apk"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Metro-apk
-          path: Metro.apk
+          name: Fenetres-apk
+          path: Fenêtres.apk
 
       - name: Publish release
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Metro build ${{ github.run_number }}
-          files: Metro.apk
+          name: Fenêtres build ${{ github.run_number }}
+          files: Fenêtres.apk
 
       - name: Remove older releases
         if: github.event_name != 'pull_request'
