@@ -2004,7 +2004,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 if (l.idx != 0) showPage(l, 0, true);
                 continue;
             }
-            if (music && musicIdle && !covers) {
+            if (music && musicIdle) {
+                // nothing playing: the card stays on the last song, steady, no flipping covers
                 if (l.idx != 0) showPage(l, 0, false);
                 continue;
             }
