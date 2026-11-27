@@ -4720,7 +4720,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             version = pm.getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) {
         }
-        settingsItem(col, "about", "Metro " + version + " for FiiO M21", 0, null);
+        settingsItem(col, "about", "Fenêtres " + version + " for FiiO M21", 0, null);
     }
 
     void settingsItem(LinearLayout col, String title, String value, int swatch, final Runnable action) {
