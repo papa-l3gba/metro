@@ -473,6 +473,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        if (pager != null) pager.snapToRest();
+        endLaunchTransition(); // back from an app: collapse the surface, restore the home screen
         // measure the bars again once Metro is fully back, so a stale value can never stick
         if (root != null) root.postDelayed(() -> {
             overTop = overBottom = -1;
@@ -4032,18 +4034,105 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         startFrom(i, from, "Can't open " + e.label);
     }
 
-    boolean startFrom(Intent i, View from, String error) {
+    // ------------------------------------------------------------------ app open / close transition
+    // All timings, scales and radii are in Motion.java.
+
+    Motion.LaunchLayer launchLayer;
+    final Runnable launchSafety = () -> {
+        if (launchLayer != null && resumed) endLaunchTransition();
+    };
+
+    /** Home screen sits at 1 (rest) or shrinks to Motion.HOME_SCALE while an app opens (p = 1). */
+    void setHomeProgress(float p) {
+        if (root == null) return;
+        float s = 1f - (1f - Motion.HOME_SCALE) * p;
+        float px = root.getWidth() / 2f, py = root.getHeight() / 2f;
+        View[] vs = {bgImage, pager};
+        for (View v : vs) {
+            if (v == null) continue;
+            v.setPivotX(px);
+            v.setPivotY(py);
+            v.setScaleX(s);
+            v.setScaleY(s);
+        }
+    }
+
+    /** Puts the layer in place on top of the home screen, sized to the tile as it looks right now. */
+    Motion.LaunchLayer beginLaunchTransition(View from) {
+        int[] tl = new int[2], rl = new int[2];
+        from.getLocationOnScreen(tl); // already includes the press shrink of the tile
+        root.getLocationOnScreen(rl);
+        float sx = from.getScaleX(), sy = from.getScaleY();
+        float w = from.getWidth() * sx, h = from.getHeight() * sy;
+        android.graphics.RectF r = new android.graphics.RectF(
+                tl[0] - rl[0], tl[1] - rl[1], tl[0] - rl[0] + w, tl[1] - rl[1] + h);
+
+        Bitmap snap = null;
+        int color = Motion.SURFACE_FALLBACK_COLOR;
         try {
-            if (from != null && from.getWidth() > 0) {
-                Bundle opts = ActivityOptions.makeClipRevealAnimation(
-                        from, 0, 0, from.getWidth(), from.getHeight()).toBundle();
-                if (i.getSourceBounds() == null) {
-                    int[] loc = new int[2];
-                    from.getLocationOnScreen(loc);
-                    i.setSourceBounds(new Rect(loc[0], loc[1],
-                            loc[0] + from.getWidth(), loc[1] + from.getHeight()));
+            int bw = from.getWidth(), bh = from.getHeight();
+            if ((long) bw * bh <= 2_500_000L) {
+                snap = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+                from.draw(new android.graphics.Canvas(snap));
+                int px = snap.getPixel(Math.max(2, Math.min(bw - 1, (int) (bw * 0.06f))), bh / 2);
+                if (Color.alpha(px) > 200) color = Color.rgb(Color.red(px), Color.green(px), Color.blue(px));
+            }
+        } catch (Throwable ignored) {
+            snap = null;
+        }
+
+        Motion.LaunchLayer l = new Motion.LaunchLayer(this, r, snap, color, this::setHomeProgress);
+        root.addView(l, match());
+        return l;
+    }
+
+    /** Called when Metro is back in front: the surface collapses quickly and everything is restored. */
+    void endLaunchTransition() {
+        final Motion.LaunchLayer l = launchLayer;
+        if (l == null) return;
+        handler.removeCallbacks(launchSafety);
+        l.close(() -> dropLaunchLayer(l));
+    }
+
+    void dropLaunchLayer(Motion.LaunchLayer l) {
+        l.finishNow();
+        root.removeView(l);
+        if (launchLayer == l) launchLayer = null;
+        setHomeProgress(0f);
+    }
+
+    boolean startFrom(Intent i, View from, String error) {
+        boolean custom = Motion.USE_LAUNCHER_TRANSITION && from != null && from.getWidth() > 0
+                && root != null && root.getWidth() > 0;
+        try {
+            if (from != null && from.getWidth() > 0 && i.getSourceBounds() == null) {
+                int[] loc = new int[2];
+                from.getLocationOnScreen(loc);
+                i.setSourceBounds(new Rect(loc[0], loc[1],
+                        loc[0] + from.getWidth(), loc[1] + from.getHeight()));
+            }
+            if (custom) {
+                if (launchLayer != null) {
+                    if (!launchLayer.isClosing()) return true; // second tap while opening: ignore
+                    dropLaunchLayer(launchLayer);              // still closing: cut it short
                 }
-                startActivity(i, opts);
+                // the system animation is replaced by a short fade-in, our own surface does the growing
+                Bundle opts = ActivityOptions.makeCustomAnimation(
+                        this, R.anim.metro_app_enter, R.anim.metro_launcher_hold).toBundle();
+                final Motion.LaunchLayer l = beginLaunchTransition(from);
+                launchLayer = l;
+                try {
+                    startActivity(i, opts);
+                } catch (Exception ex) {
+                    dropLaunchLayer(l);
+                    throw ex;
+                }
+                l.open();
+                handler.removeCallbacks(launchSafety);
+                handler.postDelayed(launchSafety, Motion.LAUNCH_SAFETY_MS);
+            } else if (from != null && from.getWidth() > 0) {
+                startActivity(i, ActivityOptions.makeClipRevealAnimation(
+                        from, 0, 0, from.getWidth(), from.getHeight()).toBundle());
             } else {
                 startActivity(i);
             }
@@ -5066,9 +5155,14 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     class Pager extends FrameLayout {
         float downX, downY, lastX;
         boolean paging;
+        int pointerId = -1;
         VelocityTracker vt;
         float offset;
+        float dragStartOffset; // where the pages were when the drag began
+        int dragStartPage;     // and which page was showing
         ValueAnimator anim;
+        final List<Rect> exclusion = new ArrayList<>(2);
+        int exclusionY = -1;
 
         Pager(Context c) {
             super(c);
@@ -5097,6 +5191,23 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             super.onSizeChanged(w, h, ow, oh);
             offset = -page * w;
             applyOffset();
+            exclusionY = -1;
+            keepEdgesForPaging(h / 2);
+        }
+
+        /** True while a finger drags the pages or they are gliding onto a page. */
+        boolean busy() {
+            return paging || (anim != null && anim.isRunning());
+        }
+
+        /** Pages sit exactly on the current page, whatever interrupted them. */
+        void snapToRest() {
+            if (busy()) return;
+            float to = -page * (float) getWidth();
+            if (offset != to) {
+                offset = to;
+                applyOffset();
+            }
         }
 
         void setPage(int p, boolean animate) {
@@ -5112,20 +5223,112 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             page = p;
             if (changed) applyPlayerTiles(); // bars only dance while Start is showing
             final float to = -p * (float) getWidth();
-            if (anim != null) anim.cancel();
-            if (!animate) {
+            if (anim != null) {
+                anim.removeAllListeners();
+                anim.cancel();
+                anim = null;
+            }
+            final float dist = Math.abs(to - offset);
+            if (!animate || dist < 1f) {
                 offset = to;
                 applyOffset();
                 return;
             }
-            anim = ValueAnimator.ofFloat(offset, to);
-            anim.setDuration(230);
-            anim.setInterpolator(SNAPPY);
-            anim.addUpdateListener(a -> {
+            float frac = Math.min(1f, dist / Math.max(1f, getWidth()));
+            final ValueAnimator va = ValueAnimator.ofFloat(offset, to);
+            va.setDuration((long) (Motion.PAGE_SETTLE_MIN_MS
+                    + (Motion.PAGE_SETTLE_MAX_MS - Motion.PAGE_SETTLE_MIN_MS) * frac));
+            va.setInterpolator(Motion.PAGE_SETTLE_INTERPOLATOR);
+            va.addUpdateListener(a -> {
                 offset = (float) a.getAnimatedValue();
                 applyOffset();
             });
-            anim.start();
+            va.addListener(new AnimatorListenerAdapter() {
+                boolean cancelled;
+
+                @Override
+                public void onAnimationCancel(Animator an) {
+                    cancelled = true;
+                }
+
+                @Override
+                public void onAnimationEnd(Animator an) {
+                    if (anim == va) anim = null;
+                    if (!cancelled) { // always land exactly on the page
+                        offset = to;
+                        applyOffset();
+                    }
+                }
+            });
+            anim = va;
+            va.start();
+        }
+
+        // ---- system back gesture: keep the screen edges for paging
+
+        /** Switches the system back gesture off in a strip at both edges, around this height. */
+        void keepEdgesForPaging(int centerY) {
+            if (!Motion.EDGE_EXCLUDE_ENABLED || Build.VERSION.SDK_INT < 29) return;
+            int w = getWidth(), h = getHeight();
+            if (w == 0 || h == 0) return;
+            if (exclusionY >= 0 && Math.abs(exclusionY - centerY) < dp(24)) return;
+            exclusionY = centerY;
+            int ew = Math.min(w / 4, dp(Motion.EDGE_EXCLUDE_WIDTH_DP));
+            int eh = Math.min(h, dp(Motion.EDGE_EXCLUDE_HEIGHT_DP));
+            int top = Math.max(0, Math.min(h - eh, centerY - eh / 2));
+            exclusion.clear();
+            exclusion.add(new Rect(0, top, ew, top + eh));
+            exclusion.add(new Rect(w - ew, top, w, top + eh));
+            setSystemGestureExclusionRects(exclusion);
+        }
+
+        @Override
+        public boolean dispatchTouchEvent(MotionEvent ev) {
+            // the strips move to where the finger is, ready for the next swipe from an edge
+            if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) keepEdgesForPaging((int) ev.getY());
+            return super.dispatchTouchEvent(ev);
+        }
+
+        // ---- dragging
+
+        private void beginPaging(MotionEvent ev, int idx) {
+            paging = true;
+            lastX = ev.getX(idx);
+            dragStartOffset = offset; // a glide that is still running is caught right where it is
+            dragStartPage = page;
+            if (anim != null) {
+                anim.removeAllListeners();
+                anim.cancel();
+                anim = null;
+            }
+            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+        }
+
+        /** Lets go of the drag: past the threshold (or flicked) goes on, otherwise back to where it began. */
+        private void endDrag(boolean up) {
+            if (paging) {
+                paging = false;
+                float travelled = offset - dragStartOffset; // negative: dragged towards the next page
+                float vx = 0;
+                if (up && vt != null) {
+                    vt.computeCurrentVelocity(1000);
+                    vx = vt.getXVelocity();
+                }
+                int dir = travelled < 0 ? 1 : -1;
+                boolean far = Math.abs(travelled) > getWidth() * Motion.PAGE_SWIPE_THRESHOLD;
+                boolean flick = Math.abs(vx) > dp(Motion.PAGE_FLING_VELOCITY_DP)
+                        && (vx < 0) == (travelled < 0) && Math.abs(travelled) > slop;
+                int target = dragStartPage;
+                if (far || flick) target = Math.max(0, Math.min(getChildCount() - 1, dragStartPage + dir));
+                setPage(target, true);
+            } else if (!busy()) {
+                snapToRest();
+            }
+            if (vt != null) {
+                vt.recycle();
+                vt = null;
+            }
+            pointerId = -1;
         }
 
         @Override
@@ -5137,21 +5340,24 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                     downX = ev.getX();
                     downY = ev.getY();
                     paging = false;
+                    pointerId = ev.getPointerId(0);
                     if (vt != null) vt.recycle();
                     vt = VelocityTracker.obtain();
                     vt.addMovement(ev);
-                    if (anim != null) anim.cancel();
-                    break;
+                    break; // a glide in progress keeps going until the finger really starts a drag
                 case MotionEvent.ACTION_MOVE: {
                     if (vt != null) vt.addMovement(ev);
-                    float dx = ev.getX() - downX;
-                    float dy = ev.getY() - downY;
-                    if (!paging && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.5f) {
-                        paging = true;
-                        lastX = ev.getX();
-                    }
+                    int idx = ev.findPointerIndex(pointerId);
+                    if (idx < 0) break;
+                    float dx = ev.getX(idx) - downX;
+                    float dy = ev.getY(idx) - downY;
+                    if (!paging && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.5f) beginPaging(ev, idx);
                     break;
                 }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (!paging) endDrag(false); // a tap or hold never leaves the pages off their spot
+                    break;
                 default:
                     break;
             }
@@ -5167,37 +5373,41 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 case MotionEvent.ACTION_DOWN:
                     downX = ev.getX();
                     downY = ev.getY();
+                    pointerId = ev.getPointerId(0);
                     return true;
                 case MotionEvent.ACTION_MOVE: {
+                    int idx = ev.findPointerIndex(pointerId);
+                    if (idx < 0) return true;
                     if (!paging) {
-                        float dx = ev.getX() - downX;
-                        float dy = ev.getY() - downY;
-                        if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.5f) {
-                            paging = true;
-                            lastX = ev.getX();
-                        }
+                        float dx = ev.getX(idx) - downX;
+                        float dy = ev.getY(idx) - downY;
+                        if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.5f) beginPaging(ev, idx);
                     }
                     if (paging) {
-                        float dx = ev.getX() - lastX;
-                        lastX = ev.getX();
-                        offset = Math.max(-getWidth(), Math.min(0, offset + dx));
+                        // the pages stay glued to the finger
+                        float x = ev.getX(idx);
+                        offset = Math.max(-getWidth(), Math.min(0, offset + (x - lastX)));
+                        lastX = x;
                         applyOffset();
                     }
                     return true;
                 }
-                case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_CANCEL:
-                    if (paging) {
-                        vt.computeCurrentVelocity(1000);
-                        float vx = vt.getXVelocity();
-                        int target;
-                        if (Math.abs(vx) > 800) target = vx < 0 ? 1 : 0;
-                        else target = offset < -getWidth() / 2f ? 1 : 0;
-                        paging = false;
-                        setPage(target, true);
+                case MotionEvent.ACTION_POINTER_UP: {
+                    // the finger that was dragging lifted while another stays: carry on with that one
+                    if (ev.getPointerId(ev.getActionIndex()) == pointerId) {
+                        int n = ev.getActionIndex() == 0 ? 1 : 0;
+                        pointerId = ev.getPointerId(n);
+                        lastX = ev.getX(n);
+                        downX = lastX;
+                        downY = ev.getY(n);
                     }
-                    vt.recycle();
-                    vt = null;
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                    endDrag(true);
+                    return true;
+                case MotionEvent.ACTION_CANCEL:
+                    endDrag(false);
                     return true;
                 default:
                     return true;
