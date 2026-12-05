@@ -2,6 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- swipe down on Start pulls down the notification shade -->
+    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <!-- settings > check for updates installs the newest build from GitHub -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- weather tile (Open-Meteo) -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- glance screen over the lock screen, only when you turn it on -->

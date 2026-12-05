@@ -513,6 +513,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     protected void onDestroy() {
         super.onDestroy();
         np.release();
+        if (updateReceiver != null) {
+            try {
+                unregisterReceiver(updateReceiver);
+            } catch (Exception ignored) {
+            }
+        }
         if (volReceiver != null) {
             try {
                 unregisterReceiver(volReceiver);
@@ -562,7 +568,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         startScroll = new ScrollView(this);
         startScroll.setVerticalScrollBarEnabled(false);
         startScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        // pull down at the top of Start to search your apps
+        // swipe down at the top of Start pulls down the notification shade, like any phone
         startScroll.setOnTouchListener((v, ev) -> {
             int act = ev.getActionMasked();
             if (pullStartY == -2 && (act == MotionEvent.ACTION_DOWN || act == MotionEvent.ACTION_MOVE)) {
@@ -575,10 +581,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                     break;
                 case MotionEvent.ACTION_MOVE:
                     if (pullStartY >= 0 && startScroll.getScrollY() == 0 && !pulled
-                            && ev.getRawY() - pullStartY > dp(110)) {
+                            && ev.getRawY() - pullStartY > dp(72)) {
                         pulled = true;
-                        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-                        openAppSearch();
+                        openNotificationShade();
                     } else if (startScroll.getScrollY() > 0) {
                         pullStartY = -1;
                     }
@@ -3778,6 +3783,17 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     /** Jumps to the app list with the search box ready to type in. */
+    /** Pulls down Android's notification shade (EXPAND_STATUS_BAR). */
+    @SuppressWarnings({"WrongConstant", "JavaReflectionMemberAccess"})
+    void openNotificationShade() {
+        try {
+            Object sb = getSystemService("statusbar");
+            sb.getClass().getMethod("expandNotificationsPanel").invoke(sb);
+        } catch (Exception ex) {
+            Toast.makeText(this, "can't open notifications here", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     void openAppSearch() {
         pager.setPage(1, true);
         search.requestFocus();
@@ -4809,7 +4825,66 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             version = pm.getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) {
         }
+        settingsItem(col, "check for updates", updateStatus != null ? updateStatus
+                : "you have build " + Updater.installedBuild(this) + ". tap to look on github", 0, this::checkForUpdates);
         settingsItem(col, "about", "Fenêtres " + version + " for FiiO M21", 0, null);
+    }
+
+    // ------------------------------------------------------------------ updates
+
+    String updateStatus;     // shown under "check for updates" while checking or downloading
+    boolean updateBusy;
+    BroadcastReceiver updateReceiver;
+
+    void setUpdateStatus(String s, boolean finished) {
+        updateStatus = s;
+        if (finished) {
+            updateBusy = false;
+            Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+        }
+        refreshSettings();
+    }
+
+    void checkForUpdates() {
+        if (updateBusy) return;
+        updateBusy = true;
+        setUpdateStatus("looking on github…", false);
+        final long mine = Updater.installedBuild(this);
+        Updater.check((build, url, error) -> {
+            updateBusy = false;
+            if (build < 0) {
+                setUpdateStatus("couldn't reach github (" + error + "). tap to try again", false);
+            } else if (build <= mine || url == null) {
+                setUpdateStatus("you're up to date, build " + mine, false);
+            } else {
+                setUpdateStatus("build " + build + " is out. you have " + mine, false);
+                List<String> labels = new ArrayList<>();
+                List<Runnable> acts = new ArrayList<>();
+                labels.add("download and install");
+                acts.add(() -> installUpdate(url));
+                labels.add("not now");
+                acts.add(() -> { });
+                showMenu("build " + build + " is available", labels, acts);
+            }
+        });
+    }
+
+    void installUpdate(String url) {
+        // Android needs "install unknown apps" allowed for Fenêtres once
+        if (Build.VERSION.SDK_INT >= 26 && !pm.canRequestPackageInstalls()) {
+            Toast.makeText(this, "allow Fenêtres to install apps, then tap update again", Toast.LENGTH_LONG).show();
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Exception ignored) {
+            }
+            return;
+        }
+        if (updateBusy) return;
+        updateBusy = true;
+        if (updateReceiver == null) updateReceiver = Updater.listen(this, this::setUpdateStatus);
+        setUpdateStatus("downloading…", false);
+        Updater.install(this, url, this::setUpdateStatus);
     }
 
     void settingsItem(LinearLayout col, String title, String value, int swatch, final Runnable action) {
