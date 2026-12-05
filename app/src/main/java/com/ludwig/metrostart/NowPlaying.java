@@ -315,46 +315,122 @@ final class NowPlaying {
     private static boolean phResult;
 
     /**
-     * True for a stand-in cover rather than real album art: one flat colour with only white or grey
-     * shapes on it, like Spotify's grey loading square or its green disc with a white ring.
+     * True for a stand-in cover rather than real album art: Spotify's grey loading square, its
+     * green disc with a white ring, or its grey ring and dot on a see-through background.
      */
     static synchronized boolean isPlaceholder(Bitmap b) {
         if (b == null) return false;
         if (b == phChecked) return phResult;
         boolean res = false;
         try {
-            Bitmap s = Bitmap.createScaledBitmap(b, 16, 16, true);
-            int base = s.getPixel(0, 0);
-            float[] hsv = new float[3];
-            Color.colorToHSV(base, hsv);
-            float baseV = hsv[2], baseH = hsv[0], baseS = hsv[1];
-            int flat = 0, light = 0, grey = 0, other = 0;
-            for (int y = 0; y < 16; y++) {
-                for (int x = 0; x < 16; x++) {
-                    int c = s.getPixel(x, y);
-                    Color.colorToHSV(c, hsv);
-                    if (hsv[1] < 0.12f) grey++;
-                    if (Math.abs(Color.red(c) - Color.red(base)) < 24 && Math.abs(Color.green(c) - Color.green(base)) < 24
-                            && Math.abs(Color.blue(c) - Color.blue(base)) < 24) {
-                        flat++;
-                    } else if (hsv[1] < 0.2f) {
-                        if (hsv[2] > 0.45f) light++; // white or light grey drawing on top
-                    } else {
-                        float dh = Math.abs(hsv[0] - baseH);
-                        if (baseS < 0.2f || Math.min(dh, 360f - dh) >= 20f) other++; // a colour of its own
-                    }
-                }
-            }
-            // grey square with a lighter icon
-            if (grey == 256 && flat >= 150 && baseV > 0.08f && baseV < 0.6f) res = true;
-            // flat background with only a white/grey ring or note: nothing like a photo or artwork
-            // (edges blending the two count as the background's colour)
-            if (baseV > 0.12f && flat >= 90 && light >= 8 && other <= 4) res = true;
+            Bitmap s = Bitmap.createScaledBitmap(b, PH, PH, true);
+            int[] px = new int[PH * PH];
+            s.getPixels(px, 0, PH, 0, 0, PH, PH);
+            res = isPlaceholder(px, PH);
         } catch (Exception ignored) {
         }
         phChecked = b;
         phResult = res;
         return res;
+    }
+
+    static final int PH = 24;
+
+    /** The check itself, on an n x n ARGB grid (kept free of Android types so it can be tested). */
+    static boolean isPlaceholder(int[] px, int n) {
+        int total = n * n;
+        // 1. See-through pictures: real album covers are always opaque. A picture that is partly
+        //    transparent and only holds grey or white shapes is an icon (the ring and dot), never art.
+        int clear = 0, greyish = 0, opaque = 0;
+        for (int c : px) {
+            if ((c >>> 24) < 128) {
+                clear++;
+                continue;
+            }
+            opaque++;
+            if (sat(c) < 0.25f) greyish++;
+        }
+        if (clear >= total * 0.3f) return true;
+        if (clear >= total * 0.08f && greyish >= opaque * 0.8f) return true;
+
+        // 2. Flat colour with a light drawing on it (the older rules)
+        int base = px[0] | 0xFF000000;
+        float baseV = val(base), baseH = hue(base), baseS = sat(base);
+        int flat = 0, light = 0, grey = 0, other = 0;
+        for (int c : px) {
+            float cs = sat(c), cv = val(c);
+            if (cs < 0.12f) grey++;
+            if (near(c, base, 24)) {
+                flat++;
+            } else if (cs < 0.25f) {
+                if (cv > 0.3f) light++; // white or grey drawing on top
+            } else {
+                float dh = Math.abs(hue(c) - baseH);
+                if (baseS < 0.2f || Math.min(dh, 360f - dh) >= 20f) other++; // a colour of its own
+            }
+        }
+        float k = total / 256f; // the rules were tuned on a 16 x 16 grid
+        if (grey == total && flat >= 150 * k && baseV > 0.08f && baseV < 0.6f) return true;
+        if (baseV > 0.12f && flat >= 90 * k && light >= 8 * k && other <= 4 * k) return true;
+
+        // 3. A centred symbol (ring, disc, note) on a flat colour: two or three colours in all,
+        //    and the same when mirrored both ways. Real covers, even plain ones with text, are not.
+        int[] count = new int[512];
+        for (int c : px) count[bucket(c)]++;
+        int a = 0, b2 = 0, c3 = 0;
+        for (int v : count) {
+            if (v > a) {
+                c3 = b2;
+                b2 = a;
+                a = v;
+            } else if (v > b2) {
+                c3 = b2;
+                b2 = v;
+            } else if (v > c3) {
+                c3 = v;
+            }
+        }
+        if (a + b2 + c3 < total * 0.8f || a > total * 0.97f) return false;
+        int sym = 0;
+        for (int y = 0; y < n; y++) {
+            for (int x = 0; x < n; x++) {
+                int c = px[y * n + x];
+                if (near(c, px[y * n + (n - 1 - x)], 48) && near(c, px[(n - 1 - y) * n + x], 48)) sym++;
+            }
+        }
+        return sym >= total * 0.92f;
+    }
+
+    private static int bucket(int c) {
+        return (((c >> 16) & 0xFF) >> 5) << 6 | (((c >> 8) & 0xFF) >> 5) << 3 | ((c & 0xFF) >> 5);
+    }
+
+    private static boolean near(int a, int b, int d) {
+        return Math.abs(((a >> 16) & 0xFF) - ((b >> 16) & 0xFF)) < d
+                && Math.abs(((a >> 8) & 0xFF) - ((b >> 8) & 0xFF)) < d
+                && Math.abs((a & 0xFF) - (b & 0xFF)) < d;
+    }
+
+    private static float val(int c) {
+        return Math.max((c >> 16) & 0xFF, Math.max((c >> 8) & 0xFF, c & 0xFF)) / 255f;
+    }
+
+    private static float sat(int c) {
+        int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+        int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
+        return mx == 0 ? 0 : (mx - mn) / (float) mx;
+    }
+
+    private static float hue(int c) {
+        int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+        int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
+        if (mx == mn) return 0;
+        float d = mx - mn, h;
+        if (mx == r) h = (g - b) / d;
+        else if (mx == g) h = 2 + (b - r) / d;
+        else h = 4 + (r - g) / d;
+        h *= 60;
+        return h < 0 ? h + 360 : h;
     }
 
     // ------------------------------------------------------------------ controls
