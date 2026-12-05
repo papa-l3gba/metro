@@ -4825,6 +4825,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             version = pm.getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) {
         }
+        boolean hasToken = !Updater.token(this).isEmpty();
+        settingsItem(col, "github token", hasToken ? "saved on this device. tap to change"
+                : "needed for updates (private repo). tap to paste it", 0, this::askGithubToken);
         settingsItem(col, "check for updates", updateStatus != null ? updateStatus
                 : "you have build " + Updater.installedBuild(this) + ". tap to look on github", 0, this::checkForUpdates);
         settingsItem(col, "about", "Fenêtres " + version + " for FiiO M21", 0, null);
@@ -4847,10 +4850,15 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     void checkForUpdates() {
         if (updateBusy) return;
+        final String token = Updater.token(this);
+        if (token.isEmpty()) {
+            askGithubToken();
+            return;
+        }
         updateBusy = true;
         setUpdateStatus("looking on github…", false);
         final long mine = Updater.installedBuild(this);
-        Updater.check((build, url, error) -> {
+        Updater.check(token, (build, url, error) -> {
             updateBusy = false;
             if (build < 0) {
                 setUpdateStatus("couldn't reach github (" + error + "). tap to try again", false);
@@ -4884,7 +4892,80 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         updateBusy = true;
         if (updateReceiver == null) updateReceiver = Updater.listen(this, this::setUpdateStatus);
         setUpdateStatus("downloading…", false);
-        Updater.install(this, url, this::setUpdateStatus);
+        Updater.install(this, url, Updater.token(this), this::setUpdateStatus);
+    }
+
+    /** Paste a GitHub token (read access to papa-l3gba/metro). Stored only on this device, never in backups. */
+    void askGithubToken() {
+        final Dialog dlg = newOverlay();
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(28), dp(16), dp(28), dp(16));
+        col.setClickable(true);
+        TextView tt = new TextView(this);
+        tt.setText("GITHUB TOKEN");
+        tt.setTextColor(DIM_TEXT);
+        tt.setTextSize(14);
+        col.addView(tt);
+        TextView head = new TextView(this);
+        head.setText("paste your token");
+        head.setTextColor(Color.WHITE);
+        head.setTextSize(24);
+        head.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        head.setPadding(0, dp(4), 0, dp(10));
+        col.addView(head);
+        final EditText in = new EditText(this);
+        in.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        in.setHint(Updater.token(this).isEmpty() ? "github_pat_…" : "saved. paste a new one to replace it");
+        in.setHintTextColor(DIM_TEXT);
+        in.setTextColor(Color.WHITE);
+        in.setTextSize(18);
+        in.setSingleLine(true);
+        in.setBackgroundColor(CHROME);
+        in.setPadding(dp(12), dp(10), dp(12), dp(10));
+        in.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        col.addView(in);
+        final Runnable save = () -> {
+            String t = in.getText().toString().trim();
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(in.getWindowToken(), 0);
+            dlg.dismiss();
+            if (t.isEmpty()) return;
+            Updater.setToken(this, t);
+            updateStatus = null;
+            refreshSettings();
+            Toast.makeText(this, "token saved", Toast.LENGTH_SHORT).show();
+        };
+        in.setOnEditorActionListener((v, id, ev) -> {
+            save.run();
+            return true;
+        });
+        TextView btn = new TextView(this);
+        btn.setText("save");
+        btn.setTextColor(Color.WHITE);
+        btn.setTextSize(20);
+        btn.setGravity(Gravity.CENTER);
+        btn.setBackgroundColor(accent);
+        btn.setPadding(0, dp(10), 0, dp(10));
+        btn.setOnClickListener(v -> save.run());
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = dp(10);
+        col.addView(btn, blp);
+        TextView hint = new TextView(this);
+        hint.setText("github.com > settings > developer settings > fine-grained tokens. "
+                + "repository: metro, permission: contents read-only. kept only on this device");
+        hint.setTextColor(DIM_TEXT);
+        hint.setTextSize(13);
+        hint.setPadding(0, dp(8), 0, 0);
+        col.addView(hint);
+        showOverlay(dlg, col);
+        in.requestFocus();
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
+                    | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
     }
 
     void settingsItem(LinearLayout col, String title, String value, int swatch, final Runnable action) {

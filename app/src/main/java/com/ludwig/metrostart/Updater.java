@@ -57,14 +57,24 @@ final class Updater {
         }
     }
 
-    static void check(final CheckResult cb) {
+    /** The repo is private: GitHub needs the token Ludwig pastes in settings (kept only on the device). */
+    static String token(Context c) {
+        return c.getSharedPreferences("secret", Context.MODE_PRIVATE).getString("ghToken", "");
+    }
+
+    static void setToken(Context c, String t) {
+        c.getSharedPreferences("secret", Context.MODE_PRIVATE).edit().putString("ghToken", t.trim()).apply();
+    }
+
+    static void check(final String token, final CheckResult cb) {
         BG.execute(() -> {
             int build = -1;
             String url = null, err = null;
             try {
-                HttpURLConnection c = open(LATEST);
-                c.setRequestProperty("Accept", "application/vnd.github+json");
+                HttpURLConnection c = open(LATEST, token, "application/vnd.github+json");
                 int code = c.getResponseCode();
+                if (code == 401) throw new Exception("github token is wrong or expired");
+                if (code == 404) throw new Exception("no release found. check the github token");
                 if (code != 200) throw new Exception("github answered " + code);
                 JSONObject rel = new JSONObject(read(c));
                 c.disconnect();
@@ -75,7 +85,7 @@ final class Updater {
                     for (int i = 0; i < assets.length(); i++) {
                         JSONObject a = assets.getJSONObject(i);
                         if (a.optString("name", "").toLowerCase().endsWith(".apk")) {
-                            url = a.optString("browser_download_url", null);
+                            url = a.optString("url", null); // API asset url: works for private repos
                             break;
                         }
                     }
@@ -91,7 +101,7 @@ final class Updater {
     }
 
     /** Downloads the APK straight into a PackageInstaller session; Android then asks to update. */
-    static void install(final Activity act, final String url, final Progress p) {
+    static void install(final Activity act, final String url, final String token, final Progress p) {
         BG.execute(() -> {
             PackageInstaller.Session session = null;
             try {
@@ -102,7 +112,7 @@ final class Updater {
                 int id = pi.createSession(params);
                 session = pi.openSession(id);
 
-                HttpURLConnection c = open(url);
+                HttpURLConnection c = download(url, token);
                 int total = c.getContentLength();
                 try (InputStream in = c.getInputStream();
                      OutputStream out = session.openWrite("fenetres.apk", 0, total > 0 ? total : -1)) {
@@ -173,13 +183,33 @@ final class Updater {
         MAIN.post(() -> p.step(s, finished));
     }
 
-    private static HttpURLConnection open(String url) throws Exception {
+    private static HttpURLConnection open(String url, String token, String accept) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(15000);
         c.setReadTimeout(30000);
-        c.setInstanceFollowRedirects(true); // release downloads redirect to GitHub's file host
+        c.setInstanceFollowRedirects(false);
         c.setRequestProperty("User-Agent", "Fenetres-updater");
+        if (accept != null) c.setRequestProperty("Accept", accept);
+        if (token != null && !token.isEmpty()) {
+            c.setRequestProperty("Authorization", "Bearer " + token);
+            c.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
+        }
         return c;
+    }
+
+    /** The asset API answers with a redirect to a signed file link; that host must not get the token. */
+    private static HttpURLConnection download(String url, String token) throws Exception {
+        HttpURLConnection c = open(url, token, "application/octet-stream");
+        for (int hops = 0; hops < 5; hops++) {
+            int code = c.getResponseCode();
+            if (code == 200) return c;
+            String next = c.getHeaderField("Location");
+            c.disconnect();
+            if (code / 100 != 3 || next == null) throw new Exception("download answered " + code);
+            c = open(new URL(new URL(url), next).toString(), null, "application/octet-stream");
+            url = next;
+        }
+        throw new Exception("too many redirects");
     }
 
     private static String read(HttpURLConnection c) throws Exception {
