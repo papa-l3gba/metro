@@ -3406,6 +3406,18 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         return autoColor(byKey.get(key));
     }
 
+    /** The accent picked in Settings. The app list always uses it, even while the cover sets the tiles' colour. */
+    int myAccent() {
+        return sp.getInt("accent", PALETTE[5]);
+    }
+
+    /** An app's colour in the app list: its own colour, its icon colour when mixed, else your accent. */
+    int listColor(AppEntry e) {
+        Integer c = customColors.get(e.key);
+        if (c != null) return c;
+        return mixed ? autoColor(e) : myAccent();
+    }
+
     /** True when the touch starts on the album cover of the now playing tile. */
     boolean onCover(MotionEvent ev) {
         View c = musicArt;
@@ -3939,13 +3951,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         row.setPadding(0, dp(12), 0, dp(4));
         TextView box = new TextView(this);
         box.setText(String.valueOf(ch).toLowerCase(Locale.ROOT));
-        box.setTextColor(accent);
+        box.setTextColor(myAccent());
         box.setTextSize(26);
         box.setGravity(Gravity.BOTTOM | Gravity.START);
         box.setPadding(dp(6), 0, 0, dp(2));
         box.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         GradientDrawable border = new GradientDrawable();
-        border.setStroke(dp(2), accent);
+        border.setStroke(dp(2), myAccent());
         box.setBackground(border);
         box.setOnClickListener(v -> showJumpGrid());
         row.addView(box, new LinearLayout.LayoutParams(dp(50), dp(50)));
@@ -3958,7 +3970,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         row.setPadding(0, dp(5), 0, dp(5));
 
         FrameLayout box = new FrameLayout(this);
-        box.setBackgroundColor(colorFor(e.key));
+        box.setBackgroundColor(listColor(e));
         addGlyph(box, e, dp(32), Gravity.CENTER);
         row.addView(box, new LinearLayout.LayoutParams(dp(50), dp(50)));
 
@@ -4012,7 +4024,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             t.setGravity(Gravity.BOTTOM | Gravity.START);
             t.setPadding(dp(8), 0, 0, dp(4));
             t.setTextColor(has ? Color.WHITE : 0xFF4A4A4A);
-            t.setBackgroundColor(has ? accent : 0xFF1A1A1A);
+            t.setBackgroundColor(has ? myAccent() : 0xFF1A1A1A);
             if (has) {
                 t.setOnClickListener(v -> {
                     dlg.dismiss();
