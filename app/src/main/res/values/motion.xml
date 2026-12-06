@@ -6,5 +6,5 @@
     <!-- how long the opened app takes to fade in over that surface -->
     <integer name="metro_app_fade_ms">120</integer>
     <!-- how long Metro itself holds still underneath (must be longer than delay + fade) -->
-    <integer name="metro_launcher_hold_ms">260</integer>
+    <integer name="metro_launcher_hold_ms">300</integer>
 </resources>

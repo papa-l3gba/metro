@@ -27,8 +27,12 @@ final class Motion {
     /** false = go back to the stock Android clip reveal (no custom transition at all). */
     static final boolean USE_LAUNCHER_TRANSITION = true;
 
-    /** How long the tile takes to grow into the full screen. 180 to 240 feels snappy. */
-    static final int OPEN_DURATION_MS = 220;
+    /** How long the tile takes to grow into the full screen. 180 to 240 feels snappy.
+     *  The app window's own growth is in res/anim/metro_open_*.xml (240 ms): keep them equal. */
+    static final int OPEN_DURATION_MS = 240;
+
+    /** The opening app window starts at this scale, centred on the tile (res/anim/metro_open_*.xml). */
+    static final float OPEN_START_SCALE = 0.3f;
 
     /** Fast start, soft landing, no bounce and no slow tail. */
     static final TimeInterpolator OPEN_INTERPOLATOR = new PathInterpolator(0.2f, 0f, 0f, 1f);
@@ -46,7 +50,7 @@ final class Motion {
     static final float HOME_DIM = 0.30f;
 
     /** The picture of the tile fades out over this much of the opening (0 to 1). */
-    static final float TILE_PICTURE_FADE_END = 0.45f;
+    static final float TILE_PICTURE_FADE_END = 0.3f;
 
     /** Used when the tile's colour can't be read. */
     static final int SURFACE_FALLBACK_COLOR = 0xFF1F1F1F;
