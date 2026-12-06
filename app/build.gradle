@@ -1,5 +1,6 @@
 plugins {
     id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
 }
 
 // CI sets GITHUB_RUN_NUMBER, so every GitHub build gets a higher version code
@@ -43,5 +44,11 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+
+    // Kotlin and Java live side by side: existing screens stay Java,
+    // new code is written in null-safe Kotlin.
+    kotlinOptions {
+        jvmTarget = '17'
     }
 }
