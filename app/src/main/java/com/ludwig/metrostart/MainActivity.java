@@ -4792,16 +4792,17 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 refresh.run();
             }
         });
-        settingsItem(col, "back up layout", "save your tiles and settings to a file", 0, () -> {
+        settingsItem(col, "back up layout", "save tiles, colours, background and settings to a file", 0, () -> {
+            String day = new SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(new Date());
             Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("application/json").putExtra(Intent.EXTRA_TITLE, "metro-backup.json");
+                    .setType("application/json").putExtra(Intent.EXTRA_TITLE, "fenetres-backup-" + day + ".json");
             try {
                 startActivityForResult(i, REQ_BACKUP);
             } catch (Exception ex) {
                 Toast.makeText(this, "no file picker found", Toast.LENGTH_SHORT).show();
             }
         });
-        settingsItem(col, "restore layout", "load a backup file", 0, () -> {
+        settingsItem(col, "restore layout", "load a backup file (your github token stays as is)", 0, () -> {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("*/*");
             try {
@@ -5110,14 +5111,14 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             });
         } else if (req == REQ_BACKUP) {
             try {
-                Backup.save(getContentResolver(), uri, sp);
+                Backup.save(getContentResolver(), uri, sp, getFilesDir());
                 Toast.makeText(this, "layout saved", Toast.LENGTH_SHORT).show();
             } catch (Exception e) {
                 Toast.makeText(this, "couldn't save the backup", Toast.LENGTH_SHORT).show();
             }
         } else if (req == REQ_RESTORE) {
             try {
-                Backup.load(getContentResolver(), uri, sp);
+                Backup.load(getContentResolver(), uri, sp, getFilesDir());
                 Toast.makeText(this, "layout restored", Toast.LENGTH_SHORT).show();
                 if (settingsDlg != null) settingsDlg.dismiss();
                 recreate();
