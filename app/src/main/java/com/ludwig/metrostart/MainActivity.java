@@ -31,6 +31,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.AlarmClock;
+import android.provider.CalendarContract;
 import android.provider.MediaStore;
 import android.util.Size;
 import android.content.ContentUris;
@@ -105,7 +106,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     static final String WEATHER = "weather";
     static final String PHOTOS = "photos";
     static final String SYSTEM = "system"; // battery and volume tile
-    static final int REQ_PICTURE = 11, REQ_BACKUP = 12, REQ_RESTORE = 13, REQ_PHOTOS = 14, REQ_AUDIO = 15;
+    static final int REQ_PICTURE = 11, REQ_BACKUP = 12, REQ_RESTORE = 13, REQ_PHOTOS = 14, REQ_AUDIO = 15, REQ_CALENDAR = 16;
     static final int[] SLIDE_SECONDS = {3, 5, 8, 10, 12, 15, 20, 30, 45, 60};
 
     static final String[] BG_NAMES = {"black", "phone wallpaper", "my picture"};
@@ -492,6 +493,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         MediaListener.listener = this::updateBadges;
         updateBadges();
         weather.refresh(false, this::updateWeather);
+        updateAgenda(true);
+        updateHome(true);
+        handler.postDelayed(this::askCalendarOnce, 800);
     }
 
     @Override
@@ -1175,6 +1179,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         frosted.clear();
         clockTime = clockDate = null;
         clockDay = clockBigDate = clockMonth = null;
+        calList = null;
+        haPages.clear();
         wxTemp = wxCity = wxDesc = wxHiLo = null;
         wxIcon = null;
         musicArtFull = null;
@@ -1208,6 +1214,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
         layoutTiles(false, null);
         updateClock();
+        updateAgenda(true);
+        fillHome();
         updateMusic();
         updateWeather();
         updateBadges();
@@ -1291,7 +1299,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             int g = pin.size == 's' ? (int) (tw * 0.52f)
                     : pin.size == 'm' ? (int) (tw * 0.38f) : (int) (th * 0.40f);
             boolean player = e != null && isPlayerApp(e.pkg);
-            FrameLayout front = player ? page() : t;
+            boolean home = !player && e != null && HomeAssistant.isApp(e.pkg) && HomeAssistant.configured(this);
+            FrameLayout front = player || home ? page() : t;
             addGlyph(front, e, g, Gravity.CENTER);
             if (pin.size != 's') {
                 TextView lbl = label(e.label, 12);
@@ -1301,6 +1310,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                         Gravity.BOTTOM | Gravity.START));
             }
             if (player) buildPlayerPages(t, pin, e, front, th);
+            if (home) buildHomePages(t, pin, front, th);
             TextView bdg = new TextView(this);
             bdg.setTextColor(Color.WHITE);
             bdg.setTextSize(pin.size == 's' ? 12 : 15);
@@ -1404,7 +1414,288 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         side.addView(clockMonth);
         bl.addView(side);
         back.addView(bl, match());
-        addLive(pin, t, front, back, weatherPage(wide, th));
+        if (Agenda.allowed(this)) addLive(pin, t, front, back, calendarPage(wide, th), weatherPage(wide, th));
+        else addLive(pin, t, front, back, weatherPage(wide, th));
+    }
+
+    // ------------------------------------------------------------------ Home Assistant live tile
+
+    /** One info page of the Home Assistant tile: a big count, what it counts, and the names. */
+    static final class HaPage {
+        boolean doors;
+        TextView count, what, names;
+    }
+
+    final List<HaPage> haPages = new ArrayList<>();
+    HomeAssistant.State haState;
+    long haAt;
+    boolean haBusy;
+
+    /** The Home Assistant tile slides between its icon, open doors and lights that are on. */
+    void buildHomePages(FrameLayout t, Pin pin, FrameLayout front, int th) {
+        View doors = haPage(pin, true, th), lights = haPage(pin, false, th);
+        t.addView(front, 0, match());
+        t.addView(doors, 1, match());
+        t.addView(lights, 2, match());
+        doors.setVisibility(View.INVISIBLE);
+        lights.setVisibility(View.INVISIBLE);
+        Live l = new Live();
+        l.pin = pin;
+        l.tile = t;
+        l.pages = new View[]{front, doors, lights};
+        l.nextAt = firstSlide();
+        lives.add(l);
+    }
+
+    FrameLayout haPage(Pin pin, boolean doors, int th) {
+        boolean small = pin.size == 's', wide = pin.size == 'w';
+        FrameLayout w = page();
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(small ? Gravity.CENTER : Gravity.BOTTOM | Gravity.START);
+        col.setPadding(dp(small ? 4 : 12), dp(6), dp(small ? 4 : 10), dp(small ? 4 : 8));
+        HaPage hp = new HaPage();
+        hp.doors = doors;
+        hp.count = text(small ? 30 : wide ? 52 : 46, true);
+        hp.what = text(small ? 10 : 14, false);
+        col.addView(hp.count);
+        col.addView(hp.what);
+        if (!small) {
+            hp.names = text(wide ? 13 : 12, true);
+            hp.names.setSingleLine(false);
+            hp.names.setMaxLines(wide ? 2 : 3);
+            hp.names.setAlpha(0.85f);
+            hp.names.setPadding(0, dp(3), 0, 0);
+            col.addView(hp.names);
+        }
+        w.addView(col, match());
+        haPages.add(hp);
+        return w;
+    }
+
+    void updateHome(boolean force) {
+        if (haPages.isEmpty() || haBusy) return;
+        long now = System.currentTimeMillis();
+        if (!force && now - haAt < 30_000) return;
+        haAt = now;
+        haBusy = true;
+        final Context app = getApplicationContext();
+        bg.execute(() -> {
+            final HomeAssistant.State st = HomeAssistant.fetch(app);
+            handler.post(() -> {
+                haBusy = false;
+                // keep showing the last good reading if the server can't be reached for a moment
+                if (st.error == null || haState == null || haState.error != null) haState = st;
+                fillHome();
+            });
+        });
+    }
+
+    void fillHome() {
+        HomeAssistant.State st = haState;
+        for (HaPage hp : haPages) {
+            if (st == null) {
+                hp.count.setText("…");
+                hp.what.setText(hp.doors ? "doors" : "lights");
+                if (hp.names != null) hp.names.setText("");
+                continue;
+            }
+            if (st.error != null) {
+                hp.count.setText("!");
+                hp.what.setText("home assistant");
+                if (hp.names != null) hp.names.setText(st.error);
+                continue;
+            }
+            List<String> l = hp.doors ? st.doors : st.lights;
+            hp.count.setText(String.valueOf(l.size()));
+            hp.what.setText(hp.doors ? (l.size() == 1 ? "door open" : "doors open")
+                    : (l.size() == 1 ? "light on" : "lights on"));
+            if (hp.names != null) {
+                hp.names.setText(l.isEmpty() ? (hp.doors ? "all closed" : "all off") : TextUtils.join(", ", l));
+            }
+        }
+    }
+
+    /** Home Assistant address and long-lived token, stored only on this device. */
+    void askHomeAssistant() {
+        final Dialog dlg = newOverlay();
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(28), dp(16), dp(28), dp(16));
+        col.setClickable(true);
+        TextView tt = new TextView(this);
+        tt.setText("HOME ASSISTANT");
+        tt.setTextColor(DIM_TEXT);
+        tt.setTextSize(14);
+        col.addView(tt);
+        TextView head = new TextView(this);
+        head.setText("connect your home");
+        head.setTextColor(Color.WHITE);
+        head.setTextSize(24);
+        head.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        head.setPadding(0, dp(4), 0, dp(10));
+        col.addView(head);
+        final EditText url = new EditText(this);
+        url.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        url.setText(HomeAssistant.url(this));
+        url.setHint("http://homeassistant.local:8123");
+        url.setHintTextColor(DIM_TEXT);
+        url.setTextColor(Color.WHITE);
+        url.setTextSize(17);
+        url.setSingleLine(true);
+        url.setBackgroundColor(CHROME);
+        url.setPadding(dp(12), dp(10), dp(12), dp(10));
+        col.addView(url);
+        final EditText tok = new EditText(this);
+        tok.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        tok.setHint(HomeAssistant.token(this).isEmpty() ? "long-lived access token" : "token saved. paste a new one to replace it");
+        tok.setHintTextColor(DIM_TEXT);
+        tok.setTextColor(Color.WHITE);
+        tok.setTextSize(17);
+        tok.setSingleLine(true);
+        tok.setBackgroundColor(CHROME);
+        tok.setPadding(dp(12), dp(10), dp(12), dp(10));
+        tok.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = dp(8);
+        col.addView(tok, tlp);
+        final Runnable save = () -> {
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(tok.getWindowToken(), 0);
+            dlg.dismiss();
+            HomeAssistant.save(this, url.getText().toString(), tok.getText().toString());
+            haState = null;
+            haAt = 0;
+            rebuildStart();
+            updateHome(true);
+            refreshSettings();
+            Toast.makeText(this, HomeAssistant.configured(this) ? "saved. pin the Home Assistant app to see it live"
+                    : "add both the address and the token", Toast.LENGTH_LONG).show();
+        };
+        tok.setOnEditorActionListener((v, id, ev) -> {
+            save.run();
+            return true;
+        });
+        TextView btn = new TextView(this);
+        btn.setText("save");
+        btn.setTextColor(Color.WHITE);
+        btn.setTextSize(20);
+        btn.setGravity(Gravity.CENTER);
+        btn.setBackgroundColor(accent);
+        btn.setPadding(0, dp(10), 0, dp(10));
+        btn.setOnClickListener(v -> save.run());
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = dp(10);
+        col.addView(btn, blp);
+        TextView hint = new TextView(this);
+        hint.setText("make the token in Home Assistant: your profile > security > long-lived access tokens. it stays on this device and never goes in backups.");
+        hint.setTextColor(DIM_TEXT);
+        hint.setTextSize(13);
+        hint.setPadding(0, dp(8), 0, 0);
+        col.addView(hint);
+        if (HomeAssistant.configured(this)) {
+            TextView off = new TextView(this);
+            off.setText("disconnect");
+            off.setTextColor(Color.WHITE);
+            off.setTextSize(16);
+            off.setPadding(0, dp(14), 0, 0);
+            off.setOnClickListener(v -> {
+                dlg.dismiss();
+                HomeAssistant.clear(this);
+                haState = null;
+                rebuildStart();
+                refreshSettings();
+            });
+            col.addView(off);
+        }
+        showOverlay(dlg, col);
+        url.requestFocus();
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
+                    | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
+    }
+
+    // ------------------------------------------------------------------ calendar on the clock tile
+
+    LinearLayout calList;   // today's events on the clock tile's calendar page
+    int calRows;
+    long calAt;
+
+    /** Windows Phone calendar tile look: today's events, title over time and place. */
+    FrameLayout calendarPage(boolean wide, int th) {
+        FrameLayout w = page();
+        w.setTag("calendar");
+        calList = new LinearLayout(this);
+        calList.setOrientation(LinearLayout.VERTICAL);
+        calList.setPadding(dp(12), dp(10), dp(12), dp(10));
+        int hdp = (int) (th / getResources().getDisplayMetrics().density);
+        calRows = Math.max(1, Math.min(wide ? 4 : 3, (hdp - 34) / (wide ? 44 : 40)));
+        w.addView(calList, match());
+        return w;
+    }
+
+    void updateAgenda(boolean force) {
+        if (calList == null) return;
+        long now = System.currentTimeMillis();
+        if (!force && now - calAt < 60_000) return;
+        calAt = now;
+        final Context app = getApplicationContext();
+        bg.execute(() -> {
+            final List<Agenda.Event> evs = Agenda.today(app);
+            handler.post(() -> fillAgenda(evs));
+        });
+    }
+
+    void fillAgenda(List<Agenda.Event> evs) {
+        if (calList == null) return;
+        calList.removeAllViews();
+        Locale lc = Locale.getDefault();
+        boolean wide = calRows >= 4 || calList.getWidth() > dp(250);
+        TextView head = text(wide ? 13 : 11, false);
+        head.setAlpha(0.8f);
+        String today = new SimpleDateFormat("EEEE d", lc).format(new Date()).toLowerCase(lc);
+        head.setText(evs.isEmpty() ? "today, " + today
+                : "today, " + today + "  ·  " + evs.size() + (evs.size() == 1 ? " event" : " events"));
+        head.setPadding(0, 0, 0, dp(4));
+        calList.addView(head);
+        if (evs.isEmpty()) {
+            TextView t = text(wide ? 22 : 17, true);
+            t.setText("nothing else today");
+            calList.addView(t);
+            return;
+        }
+        java.text.DateFormat tf = DateFormat.getTimeFormat(this);
+        int shown = 0;
+        for (Agenda.Event e : evs) {
+            if (shown >= calRows) break;
+            TextView t = text(wide ? 18 : 15, false);
+            t.setText(e.title);
+            TextView sub = text(wide ? 13 : 11, true);
+            sub.setAlpha(0.85f);
+            String when = e.allDay ? "all day" : tf.format(new Date(e.begin)) + " – " + tf.format(new Date(e.end));
+            if (!e.allDay && e.begin <= System.currentTimeMillis()) when = "now · until " + tf.format(new Date(e.end));
+            if (e.where != null && !e.where.trim().isEmpty()) when += "  ·  " + e.where.trim();
+            sub.setText(when);
+            sub.setPadding(0, dp(1), 0, dp(5));
+            calList.addView(t);
+            calList.addView(sub);
+            shown++;
+        }
+        if (evs.size() > shown) {
+            TextView more = text(11, true);
+            more.setAlpha(0.7f);
+            more.setText("+" + (evs.size() - shown) + " more");
+            calList.addView(more);
+        }
+    }
+
+    void askCalendarOnce() {
+        if (Agenda.allowed(this) || sp.getBoolean("askedCal", false) || !isPinned(CLOCK)) return;
+        sp.edit().putBoolean("askedCal", true).apply();
+        askPermission(Manifest.permission.READ_CALENDAR, REQ_CALENDAR, "calendar");
     }
 
     /** The Windows 10 Mobile clock tile's weather side: icon, temperature, sky, high/low, city. */
@@ -2774,6 +3065,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             clockMonth.setText(new SimpleDateFormat("MMMM yyyy", lc).format(now).toLowerCase(lc));
         }
         if (resumed && weather.stale()) weather.refresh(false, this::updateWeather);
+        if (resumed) {
+            updateAgenda(false);
+            updateHome(false);
+        }
     }
 
     // ------------------------------------------------------------------ tile touch + edit mode
@@ -2978,6 +3273,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 if (l.pin == pin && "weather".equals(l.pages[l.idx].getTag())) {
                     showCityPicker();
                     return;
+                }
+                if (l.pin == pin && "calendar".equals(l.pages[l.idx].getTag())) {
+                    // calendar page showing: open today in the calendar app
+                    Uri day = CalendarContract.CONTENT_URI.buildUpon().appendPath("time")
+                            .appendPath(String.valueOf(System.currentTimeMillis())).build();
+                    if (startFrom(new Intent(Intent.ACTION_VIEW, day)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), tile, null)) return;
                 }
             }
             startFrom(new Intent(AlarmClock.ACTION_SHOW_ALARMS)
@@ -4129,6 +4431,26 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         setHomeProgress(0f);
     }
 
+    /**
+     * Picks the pre-made open animation (res/anim/metro_open_X_Y) whose scale pivot puts the
+     * small starting window right on the tapped tile. A window scaled by s around pivot P has its
+     * centre at P + (C - P) * s, so P = (T - C * s) / (1 - s) for a tile centre T.
+     */
+    int openAnimFor(View from) {
+        int[] tl = new int[2], rl = new int[2];
+        from.getLocationOnScreen(tl);
+        root.getLocationOnScreen(rl);
+        float W = Math.max(1, root.getWidth()), H = Math.max(1, root.getHeight());
+        float tx = (tl[0] - rl[0] + from.getWidth() * from.getScaleX() / 2f) / W;
+        float ty = (tl[1] - rl[1] + from.getHeight() * from.getScaleY() / 2f) / H;
+        float s = Motion.OPEN_START_SCALE;
+        float px = Math.max(0f, Math.min(1f, (tx - 0.5f * s) / (1f - s)));
+        float py = Math.max(0f, Math.min(1f, (ty - 0.5f * s) / (1f - s)));
+        int xi = Math.round(px * 4), yi = Math.round(py * 8);
+        int id = getResources().getIdentifier("metro_open_" + xi + "_" + yi, "anim", getPackageName());
+        return id != 0 ? id : R.anim.metro_app_enter;
+    }
+
     boolean startFrom(Intent i, View from, String error) {
         boolean custom = Motion.USE_LAUNCHER_TRANSITION && from != null && from.getWidth() > 0
                 && root != null && root.getWidth() > 0;
@@ -4144,9 +4466,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                     if (!launchLayer.isClosing()) return true; // second tap while opening: ignore
                     dropLaunchLayer(launchLayer);              // still closing: cut it short
                 }
-                // the system animation is replaced by a short fade-in, our own surface does the growing
+                // One UI style: the app window itself grows out of the tile (quick
+                // fade), while our surface grows underneath in the tile's colour and home dims
                 Bundle opts = ActivityOptions.makeCustomAnimation(
-                        this, R.anim.metro_app_enter, R.anim.metro_launcher_hold).toBundle();
+                        this, openAnimFor(from), R.anim.metro_launcher_hold).toBundle();
                 final Motion.LaunchLayer l = beginLaunchTransition(from);
                 launchLayer = l;
                 try {
@@ -4838,6 +5161,14 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             version = pm.getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) {
         }
+        settingsItem(col, "home assistant", HomeAssistant.configured(this)
+                ? "connected to " + HomeAssistant.url(this) + ". tap to change"
+                : "show open doors and lights on its tile. tap to connect", 0, this::askHomeAssistant);
+        settingsItem(col, "calendar on the clock", Agenda.allowed(this)
+                ? "on. today's events slide in on the clock tile"
+                : "off. tap to allow calendar access", 0, () -> {
+            if (!Agenda.allowed(this)) askPermission(Manifest.permission.READ_CALENDAR, REQ_CALENDAR, "calendar");
+        });
         boolean hasToken = !Updater.token(this).isEmpty();
         settingsItem(col, "github token", hasToken ? "saved on this device. tap to change"
                 : "needed for updates (private repo). tap to paste it", 0, this::askGithubToken);
@@ -5050,6 +5381,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (req == REQ_PHOTOS && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
             photoIds = null;
             pinSpecial(PHOTOS, 'w');
+            refreshSettings();
+        }
+        if (req == REQ_CALENDAR) {
+            rebuildStart();
             refreshSettings();
         }
         if (req == REQ_AUDIO) {
