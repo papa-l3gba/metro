@@ -4466,7 +4466,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                     if (!launchLayer.isClosing()) return true; // second tap while opening: ignore
                     dropLaunchLayer(launchLayer);              // still closing: cut it short
                 }
-                // One UI style: the app window itself grows out of the tile (rounded corners, quick
+                // One UI style: the app window itself grows out of the tile (quick
                 // fade), while our surface grows underneath in the tile's colour and home dims
                 Bundle opts = ActivityOptions.makeCustomAnimation(
                         this, openAnimFor(from), R.anim.metro_launcher_hold).toBundle();
