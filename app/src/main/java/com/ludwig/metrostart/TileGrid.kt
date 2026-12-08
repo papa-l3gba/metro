@@ -40,6 +40,7 @@ object TileGrid {
         cols, when (size) {
             's' -> 1
             'm' -> 2
+            'f' -> cols // full row
             else -> 4 // wide and large
         }
     )
@@ -50,8 +51,11 @@ object TileGrid {
         else -> 2
     }
 
-    /** The gap between tiles: narrow and the same everywhere, 4 to 6 pixels on any phone. */
-    fun gapPx(density: Float): Int = (2f * density).roundToInt().coerceIn(4, 6)
+    /**
+     * The gap between tiles, Windows 10 Mobile style: about 1% of the screen width
+     * (10-11 px on a 1080 px phone). The side margins use the same gap, like on Windows Phone.
+     */
+    fun gapPx(density: Float): Int = (4f * density).roundToInt().coerceAtLeast(4)
 
     /**
      * How much to shrink the text of the clock, music and info tiles so they stay compact when

@@ -12,7 +12,8 @@ import androidx.palette.graphics.Palette
 
 /**
  * Windows Phone tile colours:
- *  - the phone's own apps (Phone, Messages, Camera, Settings, Gallery, Browser...) use your accent
+ *  - every app that came with the phone (Phone, Calculator, Calendar, Settings, preinstalled
+ *    Google and Samsung apps...) uses your accent, even if it has a brand colour
  *  - apps you installed use their brand colour: a built-in list of well known brands first,
  *    then a vibrant colour picked from the app's icon with Android's Palette
  * You can still recolour any tile by hand; that always wins.
@@ -108,8 +109,9 @@ object TileColors {
      * otherwise the app's brand colour (list, then icon). Results are cached per app version.
      */
     fun colorFor(ctx: Context, pkg: String, icon: Drawable?): Int? {
-        brand(pkg)?.let { return it }
+        // anything that came with the phone (Samsung, Google, carrier apps) keeps the theme colour
         if (isSystemApp(ctx, pkg)) return null
+        brand(pkg)?.let { return it }
         val stamp = try {
             ctx.packageManager.getPackageInfo(pkg, 0).lastUpdateTime
         } catch (e: Exception) {
