@@ -1319,7 +1319,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
      * as it is). Only when it spans the whole row, so everything under it just moves down.
      */
     int clockExtra(Pin pin) {
-        return pin.key.equals(CLOCK) && spanW(pin) >= cols ? Math.round(unit * 0.5f) : 0;
+        return pin.key.equals(CLOCK) && spanW(pin) >= cols ? Math.round(unit * 0.75f) : 0;
     }
 
     /** Places tiles on the grid in pin order. Tiles sit at translationX/Y so moves can animate. */
