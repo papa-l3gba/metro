@@ -3527,24 +3527,28 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 Forecast.show(this);
                 return;
             }
-            // open the clock app like any app tile (the alarms intent made it slide in sideways)
-            try {
-                ResolveInfo ri = pm.resolveActivity(new Intent(AlarmClock.ACTION_SHOW_ALARMS), 0);
-                String cp = ri != null && ri.activityInfo != null ? ri.activityInfo.packageName : null;
-                if (cp != null) {
-                    for (AppEntry ae : apps) {
-                        if (cp.equals(ae.pkg)) {
-                            launchGlyph = glyphFor(cp, tile);
-                            launch(ae, tile);
-                            launchGlyph = null;
-                            return;
-                        }
+            // open the clock app exactly like its app tile: never through the alarms intent,
+            // which goes through the clock's own screen that slides in sideways
+            AppEntry clockApp = null;
+            for (String cp : ClockApp.INSTANCE.candidates(this)) {
+                for (AppEntry ae : apps) {
+                    if (cp.equals(ae.pkg)) {
+                        clockApp = ae;
+                        break;
                     }
                 }
-            } catch (Exception ignored) {
+                if (clockApp != null) break;
             }
+            if (clockApp != null) {
+                launchGlyph = glyphFor(clockApp.pkg, tile);
+                launch(clockApp, tile);
+                launchGlyph = null;
+                return;
+            }
+            launchGlyph = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
             startFrom(new Intent(AlarmClock.ACTION_SHOW_ALARMS)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), tile, null);
+            launchGlyph = null;
         } else if (pin.key.equals(MUSIC)) {
             if (!np.hasAccess() && !np.hasSession()) showMusicSetup();
             else openPlayer(tile);
