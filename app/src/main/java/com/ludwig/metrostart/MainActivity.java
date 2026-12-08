@@ -1619,10 +1619,14 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     FrameLayout haPage(Pin pin, boolean doors, int th) {
+        HaFace.Views v = HaFace.INSTANCE.page(this, doors, pin.size == 's', isWide(pin));
         HaPage hp = new HaPage();
-        FrameLayout w = HaFace.INSTANCE.page(this, hp, doors, pin.size == 's', isWide(pin));
+        hp.doors = doors;
+        hp.count = v.getCount();
+        hp.what = v.getWhat();
+        hp.names = v.getNames();
         haPages.add(hp);
-        return w;
+        return v.getPage();
     }
 
     void updateHome(boolean force) {

@@ -24,7 +24,10 @@ object HaFace {
     private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
     private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
 
-    fun page(ctx: Context, hp: MainActivity.HaPage, doors: Boolean, small: Boolean, wide: Boolean): FrameLayout {
+    /** The page and the texts MainActivity fills in. */
+    class Views(val page: FrameLayout, val count: TextView, val what: TextView, val names: TextView?)
+
+    fun page(ctx: Context, doors: Boolean, small: Boolean, wide: Boolean): Views {
         val d = ctx.resources.displayMetrics.density
         fun dp(v: Float) = (v * d).toInt()
         fun tv(size: Float, face: String, alpha: Float = 1f) = TextView(ctx).apply {
@@ -37,18 +40,17 @@ object HaFace {
             typeface = Typeface.create(face, Typeface.NORMAL)
         }
         val w = FrameLayout(ctx)
-        hp.doors = doors
-        hp.count = tv(if (small) 30f else if (wide) 58f else 50f, "sans-serif-thin")
-        hp.what = tv(if (small) 11f else if (wide) 18f else 16f, "sans-serif")
+        val count = tv(if (small) 30f else if (wide) 58f else 50f, "sans-serif-thin")
+        val what = tv(if (small) 11f else if (wide) 18f else 16f, "sans-serif")
 
         if (small) {
             val col = LinearLayout(ctx)
             col.orientation = LinearLayout.VERTICAL
             col.gravity = Gravity.CENTER
-            col.addView(hp.count, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.CENTER_HORIZONTAL })
-            col.addView(hp.what, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.CENTER_HORIZONTAL })
+            col.addView(count, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.CENTER_HORIZONTAL })
+            col.addView(what, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.CENTER_HORIZONTAL })
             w.addView(col, FrameLayout.LayoutParams(MATCH, MATCH))
-            return w
+            return Views(w, count, what, null)
         }
 
         // top: the glyph and what this page is about, quiet
@@ -67,16 +69,15 @@ object HaFace {
         // bottom: big number, and beside it what it means and which ones
         val row = LinearLayout(ctx)
         row.gravity = Gravity.BOTTOM
-        row.addView(hp.count, LinearLayout.LayoutParams(WRAP, WRAP).also { it.bottomMargin = -dp(4f) })
+        row.addView(count, LinearLayout.LayoutParams(WRAP, WRAP).also { it.bottomMargin = -dp(4f) })
         val side = LinearLayout(ctx)
         side.orientation = LinearLayout.VERTICAL
-        side.addView(hp.what)
+        side.addView(what)
         val names = tv(if (wide) 15f else 13f, "sans-serif-light", 0.85f)
         names.setSingleLine(false)
         names.maxLines = 2
         names.setPadding(0, dp(2f), 0, 0)
         side.addView(names)
-        hp.names = names
         row.addView(side, LinearLayout.LayoutParams(0, WRAP, 1f).also {
             it.leftMargin = dp(10f)
             it.bottomMargin = dp(2f)
@@ -84,7 +85,7 @@ object HaFace {
         val blp = FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM)
         blp.setMargins(dp(12f), 0, dp(12f), dp(10f))
         w.addView(row, blp)
-        return w
+        return Views(w, count, what, names)
     }
 
     /** A plain white door (with its handle) or light bulb, drawn in thin lines. */
