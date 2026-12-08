@@ -50,9 +50,16 @@ object HaFace {
         // no glyph or label on top: it said the same thing twice (Ludwig)
         // bottom: the big number with what it means (and which ones). Nothing may touch the
         // edges (Ludwig: it was cut): normal font padding, no negative margins.
+        // modern two-weight look (Ludwig: make it better): bold condensed number and CAPS label,
+        // the door/light names lighter underneath
+        val bold = Typeface.create("sans-serif-condensed", Typeface.BOLD)
         count.includeFontPadding = true
-        count.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-        val names = tv(if (wide) 15f else 13f, "sans-serif-light", 0.85f)
+        count.typeface = bold
+        what.typeface = bold
+        what.isAllCaps = true
+        what.letterSpacing = 0.05f
+        what.textSize = if (wide) 17f else 15f
+        val names = tv(if (wide) 15f else 13f, "sans-serif", 0.7f)
         names.setSingleLine(false)
         names.maxLines = if (wide) 2 else 1
         names.setPadding(0, dp(1f), 0, 0)
