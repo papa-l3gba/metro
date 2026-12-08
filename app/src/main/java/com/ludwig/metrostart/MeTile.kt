@@ -695,7 +695,7 @@ object MeTile {
             } else {
                 val col = LinearLayout(act)
                 col.orientation = LinearLayout.VERTICAL
-                col.setPadding(dp(10), dp(9), dp(14), dp(24))
+                col.setPadding(dp(10), dp(9), dp(14), dp(if (wide) 30 else 26)) // room for the plain "reply" row
                 val head = LinearLayout(act)
                 head.gravity = Gravity.CENTER_VERTICAL
                 // no app icon on the card (Ludwig): just the app's name
@@ -708,21 +708,21 @@ object MeTile {
                 head.addView(app, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 col.addView(head)
                 title.setTextColor(Color.WHITE)
-                title.textSize = if (wide) 19f else 15f // smaller so the message gets room
+                title.textSize = if (wide) 15f else 12f // the sender stays smaller than the message (Ludwig)
                 title.setSingleLine(true)
                 title.ellipsize = TextUtils.TruncateAt.END
                 title.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
                 title.setPadding(0, dp(3), 0, 0)
                 col.addView(title)
                 text.setTextColor(Color.WHITE)
-                text.alpha = 0.88f
-                text.textSize = if (wide) 16f else 13f
+                text.alpha = 1f
+                text.textSize = if (wide) 19f else 14f
                 text.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
                 text.ellipsize = TextUtils.TruncateAt.END
                 text.setPadding(0, dp(2), 0, 0)
                 // as before (Ludwig liked it): lines that fit the tile, worked out from its height,
                 // so the message always shows and never gets cut through the letters
-                text.maxLines = (if (wide) (th / d - 84f) / 19f else (th / d - 74f) / 16f).toInt().coerceIn(1, 10)
+                text.maxLines = (if (wide) (th / d - 82f) / 25f else (th / d - 70f) / 19f).toInt().coerceIn(1, 10)
                 col.addView(text)
                 // safety net for big system font sizes: if the message would not get one whole line,
                 // the sender name shrinks a step until it does (never cut through the letters)
@@ -759,12 +759,13 @@ object MeTile {
 
                 replyBtn.text = "reply"
                 replyBtn.setTextColor(Color.WHITE)
-                replyBtn.textSize = 13f
-                replyBtn.setPadding(dp(12), dp(5), dp(12), dp(5))
-                replyBtn.background = android.graphics.drawable.GradientDrawable().apply { setStroke(dp(1).coerceAtLeast(2), Color.WHITE) }
+                // plain lowercase word bottom-left, NEVER a box around it (Ludwig)
+                replyBtn.textSize = if (wide) 15f else 12f
+                replyBtn.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+                replyBtn.setPadding(dp(10), dp(4), dp(14), dp(4))
                 replyBtn.setOnClickListener { openReply() }
-                val rlp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END)
-                rlp.setMargins(0, 0, dp(44), dp(4))
+                val rlp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START)
+                rlp.setMargins(0, 0, 0, dp(2))
                 addView(replyBtn, rlp)
 
                 replyBar.gravity = Gravity.CENTER_VERTICAL

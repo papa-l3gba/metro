@@ -462,7 +462,7 @@ object YtSubs {
             col.orientation = LinearLayout.VERTICAL
             col.setPadding(dp(10), dp(6), dp(10), dp(7))
             // a solid dark band under the words, so they read on any thumbnail
-            col.setBackgroundColor(0xC8000000.toInt())
+            col.setBackgroundColor(0x66000000) // lighter, the picture shows through (Ludwig)
             val big = size == 'w' || size == 'l' || size == 'f'
             title.setTextColor(Color.WHITE)
             title.textSize = if (big) 14f else 12f
