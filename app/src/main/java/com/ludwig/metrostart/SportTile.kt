@@ -316,6 +316,7 @@ object SportTile {
                 val lg = league(slug) ?: continue
                 val age = System.currentTimeMillis() - st.getLong("at_$k", 0L)
                 if (!force && age <= wait) continue
+                if (!act.resumed) continue // screen off or another app open: no network, it catches up on return
                 io.execute {
                     val body = runCatching {
                         get("https://site.api.espn.com/apis/site/v2/sports/${lg.sport}/$slug/teams/$id")
