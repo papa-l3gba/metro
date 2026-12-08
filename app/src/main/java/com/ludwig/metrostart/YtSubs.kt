@@ -453,20 +453,20 @@ object YtSubs {
             img.scaleType = ImageView.ScaleType.CENTER_CROP
             addView(img, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
             val fade = View(ctx)
-            fade.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x00000000, 0x22000000, 0xCC000000.toInt()))
+            fade.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x00000000, 0x00000000, 0x66000000, 0xE6000000.toInt()))
             addView(fade, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
             val col = LinearLayout(ctx)
             col.orientation = LinearLayout.VERTICAL
             col.setPadding(dp(10), 0, dp(10), dp(8))
             val big = size == 'w' || size == 'l' || size == 'f'
             title.setTextColor(Color.WHITE)
-            title.textSize = if (big) 17f else 13f
-            title.maxLines = 2
+            title.textSize = if (big) 14f else 12f
+            title.maxLines = 3
             title.ellipsize = TextUtils.TruncateAt.END
             title.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             col.addView(title)
             sub.setTextColor(0xCCFFFFFF.toInt())
-            sub.textSize = if (big) 13f else 11f
+            sub.textSize = if (big) 12f else 10f
             sub.setSingleLine(true)
             sub.ellipsize = TextUtils.TruncateAt.END
             col.addView(sub)

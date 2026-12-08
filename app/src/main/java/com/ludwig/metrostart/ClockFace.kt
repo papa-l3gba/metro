@@ -95,9 +95,7 @@ object ClockFace {
         private val temp = text(true)
         private val desc = text(true)
         private val icon = Icon(act, Icon.PARTLY, 0f)
-        private val sunLine = LinearLayout(act)
-        private val riseText = text(true)
-        private val setText = text(true)
+        private val sunLine = text(true)
         private val ticker = Handler(Looper.getMainLooper())
         private val tick = object : Runnable {
             override fun run() {
@@ -164,29 +162,14 @@ object ClockFace {
                 temp.setPadding(dp(6f), 0, 0, 0)
                 row.addView(temp)
                 col.addView(row, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
-                // sunrise and sunset: a small sun on the horizon going up, then one going down
-                val sz = th * (if (full) 0.11f else 0.1f) / k
-                sunLine.gravity = Gravity.CENTER_VERTICAL
-                sunLine.alpha = 0.8f
-                sunLine.setPadding(0, dp(5f), 0, 0)
-                val gw = (sz * 1.6f).toInt()
-                val gh = (sz * 1.5f).toInt()
-                for ((up, tv) in listOf(true to riseText, false to setText)) {
-                    sunLine.addView(SunGlyph(act, up), LinearLayout.LayoutParams(gw, gh).also {
-                        it.setMargins(if (up) 0 else dp(12f), 0, dp(5f), 0)
-                    })
-                    tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, sz)
-                    sunLine.addView(tv)
-                }
-                for ((v, top) in listOf(desc to 4f)) {
-                    px(v, if (full) 0.11f else 0.1f)
-                    v.alpha = 0.72f
+                for ((v, top) in listOf(desc to 4f, sunLine to 3f)) {
+                    px(v, if (v === sunLine) (if (full) 0.095f else 0.088f) else (if (full) 0.11f else 0.1f))
+                    v.alpha = if (v === sunLine) 0.62f else 0.72f
                     v.gravity = Gravity.END
-                    v.maxWidth = (tw * 0.42f).toInt()
+                    v.maxWidth = (tw * 0.46f).toInt()
                     v.setPadding(0, dp(top), 0, 0)
                     col.addView(v, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
                 }
-                col.addView(sunLine, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
                 val clp = FrameLayout.LayoutParams(WRAP, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)
                 clp.setMargins(side, edge, side, edge)
                 addView(col, clp)
@@ -251,66 +234,12 @@ object ClockFace {
                 sunTimes(act.sp.getFloat("wxLat", 0f).toDouble(), act.sp.getFloat("wxLon", 0f).toDouble(), LocalDate.now())
             } else null
             sunLine.visibility = if (sun == null) View.GONE else View.VISIBLE
-            if (sun != null) {
-                riseText.text = clock.format(Date(sun.first))
-                setText.text = clock.format(Date(sun.second))
-            }
+            // plain and quiet, in the same light type as the line above (Ludwig: no sun icons)
+            if (sun != null) sunLine.text = "sunrise ${clock.format(Date(sun.first))} · sunset ${clock.format(Date(sun.second))}"
         }
 
         companion object {
             const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
-        }
-    }
-
-    /**
-     * Sunrise or sunset in thin white lines, like the weather icons: a whole sun with rays over
-     * the horizon, and a small mark in the horizon pointing up (rise) or down (set).
-     */
-    @SuppressLint("ViewConstructor")
-    private class SunGlyph(ctx: android.content.Context, val up: Boolean) : View(ctx) {
-        private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            style = android.graphics.Paint.Style.STROKE
-            strokeCap = android.graphics.Paint.Cap.ROUND
-            strokeJoin = android.graphics.Paint.Join.ROUND
-        }
-        private val oval = android.graphics.RectF()
-        private val path = android.graphics.Path()
-
-        override fun onDraw(c: android.graphics.Canvas) {
-            val w = width.toFloat()
-            val h = height.toFloat()
-            p.strokeWidth = (h * 0.075f).coerceAtLeast(1.5f)
-            // a whole sun with eight rays (Ludwig: a full sun, not half)
-            val cx = w / 2f
-            val cy = h * 0.40f
-            val r = h * 0.15f
-            c.drawCircle(cx, cy, r, p)
-            val r1 = r * 1.55f
-            val r2 = r * 2.15f
-            for (k in 0 until 8) {
-                val a = Math.toRadians(k * 45.0)
-                val cs = kotlin.math.cos(a).toFloat()
-                val sn = kotlin.math.sin(a).toFloat()
-                c.drawLine(cx + cs * r1, cy + sn * r1, cx + cs * r2, cy + sn * r2, p)
-            }
-            // the horizon under it, with a small mark in the middle: up for sunrise, down for sunset
-            val base = h * 0.92f
-            val ch = h * 0.09f
-            val gap = ch * 2.2f
-            c.drawLine(w * 0.08f, base, cx - gap, base, p)
-            c.drawLine(cx + gap, base, w * 0.92f, base, p)
-            path.reset()
-            if (up) {
-                path.moveTo(cx - ch * 1.4f, base + ch * 0.5f)
-                path.lineTo(cx, base - ch * 0.7f)
-                path.lineTo(cx + ch * 1.4f, base + ch * 0.5f)
-            } else {
-                path.moveTo(cx - ch * 1.4f, base - ch * 0.7f)
-                path.lineTo(cx, base + ch * 0.5f)
-                path.lineTo(cx + ch * 1.4f, base - ch * 0.7f)
-            }
-            c.drawPath(path, p)
         }
     }
 }
