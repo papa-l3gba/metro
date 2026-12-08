@@ -3500,7 +3500,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 }
             }
             if (ClockFace.weatherTapped()) {
-                Forecast.show(this); // tap the weather: the forecast; tap the time: alarms
+                // tap the weather: the phone's weather app (Samsung Weather, Ludwig), else our forecast
+                Intent wx = WeatherApp.launchIntent(this);
+                if (wx != null && startFrom(wx, tile, null)) return;
+                Forecast.show(this);
                 return;
             }
             // open the clock app like any app tile (the alarms intent made it slide in sideways)
