@@ -1401,11 +1401,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             int g = pin.size == 's' ? (int) (tw * 0.52f)
                     : pin.size == 'm' ? (int) (tw * 0.38f)
                     : pin.size == 'l' ? (int) (tw * 0.30f) : (int) (th * 0.40f);
-            boolean player = e != null && isPlayerApp(e.pkg);
+            // YouTube (or Morphe...): the newest videos from your subscriptions, not past playback
+            boolean yt = e != null && pin.size != 's' && YtSubs.isYouTube(e.pkg, e.label);
+            boolean player = !yt && e != null && isPlayerApp(e.pkg);
             boolean home = !player && e != null && HomeAssistant.isApp(e.pkg) && HomeAssistant.configured(this);
             // medium, wide and large app tiles flip to their newest notification (Windows Phone live tile)
-            boolean notifLive = !player && !home && e != null && pin.size != 's';
-            FrameLayout front = player || home || notifLive ? page() : t;
+            boolean notifLive = !yt && !player && !home && e != null && pin.size != 's';
+            FrameLayout front = yt || player || home || notifLive ? page() : t;
             addGlyph(front, e, g, Gravity.CENTER, true);
             if (pin.size != 's') {
                 TextView lbl = label(e.label, 12);
@@ -1414,6 +1416,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                         Gravity.BOTTOM | Gravity.START));
             }
+            if (yt) YtSubs.build(this, t, e.pkg, front, pin.size);
             if (player) buildPlayerPages(t, pin, e, front, th);
             if (home) buildHomePages(t, pin, front, th);
             if (notifLive) buildNotifPages(t, pin, e, front, th);
@@ -1597,13 +1600,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         HaPage hp = new HaPage();
         hp.doors = doors;
         hp.count = text(small ? 30 : wide ? 52 : 46, true);
-        hp.what = text(small ? 10 : 14, false);
+        hp.what = text(small ? 12 : wide ? 20 : 18, false); // Ludwig: was too small
         col.addView(hp.count);
         col.addView(hp.what);
         if (!small) {
-            hp.names = text(wide ? 13 : 12, true);
+            hp.names = text(wide ? 17 : 15, true);
             hp.names.setSingleLine(false);
-            hp.names.setMaxLines(wide ? 2 : 3);
+            hp.names.setMaxLines(2);
             hp.names.setAlpha(0.85f);
             hp.names.setPadding(0, dp(3), 0, 0);
             col.addView(hp.names);
@@ -3485,6 +3488,20 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 Forecast.show(this); // tap the weather: the forecast; tap the time: alarms
                 return;
             }
+            // open the clock app like any app tile (the alarms intent made it slide in sideways)
+            try {
+                ResolveInfo ri = pm.resolveActivity(new Intent(AlarmClock.ACTION_SHOW_ALARMS), 0);
+                String cp = ri != null && ri.activityInfo != null ? ri.activityInfo.packageName : null;
+                if (cp != null) {
+                    for (AppEntry ae : apps) {
+                        if (cp.equals(ae.pkg)) {
+                            launch(ae, tile);
+                            return;
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
             startFrom(new Intent(AlarmClock.ACTION_SHOW_ALARMS)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), tile, null);
         } else if (pin.key.equals(MUSIC)) {
@@ -3524,6 +3541,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
             Toast.makeText(this, "no app to show pictures is installed", Toast.LENGTH_SHORT).show();
         } else {
+            if (YtSubs.tap(this, tile)) return; // a video on the YouTube tile: open it
             launch(byKey.get(pin.key), tile);
         }
     }
@@ -3624,6 +3642,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             acts.add(() -> renameFolder(pin.key));
             labels.add("unpack folder");
             acts.add(() -> unpackFolder(pin));
+        }
+        if (appE != null && YtSubs.isYouTube(appE.pkg, appE.label)) {
+            labels.add("your subscriptions...");
+            acts.add(() -> {
+                exitEdit();
+                YtSubs.manage(this);
+            });
         }
         if (appE != null) {
             // Ludwig: hold a tile to get to Android's app info page

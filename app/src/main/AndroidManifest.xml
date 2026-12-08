@@ -119,6 +119,21 @@
             </intent-filter>
         </service>
 
+        <!-- Share a YouTube channel or video (or Takeout's subscriptions.csv) to the YouTube tile. -->
+        <activity
+            android:name=".YtShareActivity"
+            android:exported="true"
+            android:label="YouTube tile"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/*" />
+            </intent-filter>
+        </activity>
+
         <!-- Double-tap empty space on Start to turn the screen off (Android 9+). Reads nothing. -->
         <service
             android:name=".LockService"
