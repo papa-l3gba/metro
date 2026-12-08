@@ -32,7 +32,7 @@ object NotifStore {
     private val byPkg = HashMap<String, List<Item>>()
 
     /** A phone call in progress: who, when it started (for the timer), and its in-call screen. */
-    class Call(val who: String?, val start: Long, val intent: PendingIntent?, val pkg: String)
+    class Call(val who: String?, val start: Long, val intent: PendingIntent?, val pkg: String, val hangUp: PendingIntent? = null)
 
     /** The call going on right now (not one still ringing), or null. Like tableau launcher. */
     @Volatile
@@ -131,6 +131,8 @@ object NotifStore {
     }
 
     /** The phone app's ongoing call notification, read the way tableau launcher does. */
+    private val hangWords = listOf("hang up", "end call", "end", "raccroch", "terminer", "fin d", "colgar", "auflegen")
+
     private fun readCall(all: Array<StatusBarNotification>): Call? {
         val sbn = all.firstOrNull { s ->
             val n = s.notification ?: return@firstOrNull false
@@ -165,7 +167,12 @@ object NotifStore {
         } else null
         val who = (person ?: x?.getCharSequence(Notification.EXTRA_TITLE) ?: x?.getCharSequence(Notification.EXTRA_TITLE_BIG))
             ?.toString()?.trim()?.takeIf { it.isNotEmpty() }
-        return Call(who, start, n.contentIntent, sbn.packageName)
+        // the call notification's own "end call" / "hang up" button, so the tile can end the call
+        val hang = n.actions?.firstOrNull { a ->
+            val tt = a.title?.toString()?.lowercase() ?: ""
+            hangWords.any { tt.contains(it) }
+        }?.actionIntent
+        return Call(who, start, n.contentIntent, sbn.packageName, hang)
     }
 
     private fun read(s: StatusBarNotification, n: Notification): Item? {
