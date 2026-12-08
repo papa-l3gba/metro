@@ -106,7 +106,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     static final String WEATHER = "weather";
     static final String PHOTOS = "photos";
     static final String SYSTEM = "system"; // battery and volume tile
-    static final int REQ_PICTURE = 11, REQ_BACKUP = 12, REQ_RESTORE = 13, REQ_PHOTOS = 14, REQ_AUDIO = 15, REQ_CALENDAR = 16;
+    static final String PEOPLE = PeopleTile.KEY; // Windows Phone People hub tile
+    static final int REQ_PICTURE = 11, REQ_BACKUP = 12, REQ_RESTORE = 13, REQ_PHOTOS = 14, REQ_AUDIO = 15, REQ_CALENDAR = 16, REQ_CONTACTS = 17;
     static final int[] SLIDE_SECONDS = {3, 5, 8, 10, 12, 15, 20, 30, 45, 60};
 
     static final String[] BG_NAMES = {"black", "phone wallpaper", "my picture"};
@@ -162,6 +163,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     int tileAlpha;   // tile opacity in percent when a background shows
     boolean motion;  // live tiles slide
     boolean badges;  // notification counts on tiles
+    boolean notifTiles; // app tiles flip to show their newest notification
     int cols;
     int page = 0;
     int unit, gap, margin, slop;
@@ -212,6 +214,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         String lastShown;
         String appLabel;
         EqBars eq;
+        String notif;       // app tile that flips to its newest notification (NotifStore)
     }
 
     /** Little white equalizer bars that dance on the tile of the app that's playing. */
@@ -350,8 +353,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     Bitmap frost;      // small blurred copy of the background that glass tiles show through
     final ArrayList<View> frosted = new ArrayList<>();
     final int[] rootLoc = new int[2], viewLoc = new int[2];
-    static final String[] WALL_KEYS = {"black", "glow", "ocean", "sunset", "aurora", "graphite", "picture"};
-    static final String[] WALL_NAMES = {"black", "accent glow", "ocean", "sunset", "aurora", "graphite", "my picture"};
+    static final String[] WALL_KEYS = {"black", "glow", "ocean", "sunset", "aurora", "graphite", "picture", "system"};
+    static final String[] WALL_NAMES = {"black", "accent glow", "ocean", "sunset", "aurora", "graphite", "my picture", "phone wallpaper"};
     boolean dockOn; // bottom dock with search
     FrameLayout dock;
     int slideSec;   // seconds between slides of the same tile
@@ -421,15 +424,16 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         density = getResources().getDisplayMetrics().density;
         slop = ViewConfiguration.get(this).getScaledTouchSlop();
+        MaterialYou.INSTANCE.sync(this, sp, PALETTE[5]);
         accent = sp.getInt("accent", PALETTE[5]);
         albumAccent = sp.getBoolean("albumAccent", true);
         if (sp.getBoolean("glance", false)) GlanceActivity.setEnabled(this, true);
         mixed = sp.getBoolean("mixed", false);
         whiteIcons = sp.getBoolean("whiteIcons", true);
-        // the old system-wallpaper background is gone for good; Metro draws its own background now
+        // the old system-wallpaper background is gone; "phone wallpaper" now lets Android draw it behind Metro
         bgMode = 0;
-        tileAlpha = 100;
         if (sp.contains("bgMode")) sp.edit().remove("bgMode").remove("tileAlpha").remove("wallpaper").apply();
+        tileAlpha = sp.getInt("tileSee", 100);
         wall = sp.getString("wall", "black");
         motion = sp.getBoolean("motion", true);
         covers = sp.getBoolean("covers", true);
@@ -437,6 +441,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         dockOn = sp.getBoolean("dock", true);
         slideSec = sp.getInt("slideSec", new int[]{20, 12, 7}[Math.max(0, Math.min(2, sp.getInt("liveSpeed", 1)))]);
         badges = sp.getBoolean("badges", true);
+        notifTiles = sp.getBoolean("notifTiles", true);
         weather = new Weather(sp);
         cols = TileGrid.INSTANCE.columns(sp);
         loadCustomColors();
@@ -474,6 +479,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        PeopleTile.setActive(true);
         if (pager != null) pager.snapToRest();
         endLaunchTransition(); // back from an app: collapse the surface, restore the home screen
         // measure the bars again once Metro is fully back, so a stale value can never stick
@@ -490,8 +496,16 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         np.start();
         updateMusic();
         settleTiles();
-        MediaListener.listener = this::updateBadges;
+        MediaListener.listener = this::onNotificationsChanged;
         updateBadges();
+        if (MaterialYou.INSTANCE.sync(this, sp, PALETTE[5]) && songAccent == 0) {
+            // the wallpaper changed while Material You is on: follow its new colour
+            accent = sp.getInt("accent", PALETTE[5]);
+            autoColors.clear();
+            applyBackground();
+            rebuildStart();
+            rebuildAll();
+        }
         weather.refresh(false, this::updateWeather);
         updateAgenda(true);
         updateHome(true);
@@ -502,6 +516,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     protected void onPause() {
         super.onPause();
         resumed = false;
+        PeopleTile.setActive(false);
         handler.removeCallbacks(tick);
         handler.removeCallbacks(progressTick);
         handler.removeCallbacks(liveTick);
@@ -941,14 +956,18 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
      */
     void applyBackground() {
         final int gen = ++bgGen;
-        getWindow().setBackgroundDrawable(new ColorDrawable(Color.BLACK));
+        // "phone wallpaper": Android itself draws the wallpaper once, full screen, behind Metro
+        boolean system = "system".equals(wall);
+        if (system) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER);
+        getWindow().setBackgroundDrawable(new ColorDrawable(system ? Color.TRANSPARENT : Color.BLACK));
         boolean picture = "picture".equals(wall);
         GradientDrawable grad = wallGradient(wall);
-        if (grad == null && glass && !picture) grad = wallGradient("glow"); // glass needs something to sit on
+        if (grad == null && glass && !picture && !system) grad = wallGradient("glow"); // glass needs something to sit on
         if (grad != null) root.setBackground(grad);
-        else root.setBackgroundColor(Color.BLACK);
+        else root.setBackgroundColor(system ? Color.TRANSPARENT : Color.BLACK);
         final GradientDrawable fgrad = grad == null ? null : (GradientDrawable) grad.getConstantState().newDrawable().mutate();
-        if (glass) {
+        if (glass && !system) {
             buildFrost(fgrad, picture ? wallBitmap : null);
             if (root.getWidth() == 0) root.post(() -> { if (gen == bgGen && glass) buildFrost(fgrad, "picture".equals(wall) ? wallBitmap : null); });
         } else {
@@ -1032,6 +1051,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         wall = key;
         sp.edit().putString("wall", key).apply();
         applyBackground();
+        repaintTiles(); // see-through tiles depend on the background
         refreshDock();
         refreshSettings();
     }
@@ -1084,6 +1104,16 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             sp.edit().putBoolean("musicSeeded", true).apply();
             savePins();
         }
+        // Windows Phone People tile, once, right after the clock
+        if (!sp.getBoolean("peopleSeeded", false)) {
+            if (!isPinned(PEOPLE)) {
+                int at = 0;
+                for (int i = 0; i < pins.size(); i++) if (pins.get(i).key.equals(CLOCK)) at = i + 1;
+                pins.add(Math.min(at, pins.size()), new Pin(PEOPLE, 'm'));
+            }
+            sp.edit().putBoolean("peopleSeeded", true).apply();
+            savePins();
+        }
         // Weather now lives inside the clock tile, so the old separate weather tile goes away.
         boolean hadWeather = false;
         for (int i = pins.size() - 1; i >= 0; i--) {
@@ -1107,8 +1137,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     void defaultPins() {
         pins.clear();
         pins.add(new Pin(CLOCK, 'w'));
-        pins.add(new Pin(MUSIC, 'w'));
+        pins.add(new Pin(PEOPLE, 'm'));
+        final Pin music = new Pin(MUSIC, 'w');
+        pins.add(music);
         Set<String> used = new HashSet<>();
+        sp.edit().putBoolean("peopleSeeded", true).apply();
         // the phone's own core apps: phone, messages, camera and browser as a 2x2 block of small
         // tiles next to the now playing tile, then gallery, email, maps and the rest
         List<String> core = PhoneDefaults.INSTANCE.corePackages(this);
@@ -1118,9 +1151,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 pins.add(new Pin(e.key, k < 4 ? 's' : k < 6 ? 'm' : 's'));
                 break;
             }
-            if (k == 1 && pins.size() >= 3) {
+            if (k == 1) {
                 // the music tile slots in after the first two small tiles so the four line up
-                Pin music = pins.remove(1);
+                pins.remove(music);
                 pins.add(music);
             }
         }
@@ -1176,7 +1209,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     boolean valid(Pin p) {
-        return p.key.equals(CLOCK) || p.key.equals(MUSIC)
+        return p.key.equals(CLOCK) || p.key.equals(MUSIC) || p.key.equals(PEOPLE)
                 || p.key.equals(PHOTOS) || p.key.equals(SYSTEM) || byKey.containsKey(p.key)
                 || (isFolder(p.key) && !folderApps(p.key).isEmpty());
     }
@@ -1306,6 +1339,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             buildPhotosTile(t, pin, tw, th);
         } else if (pin.key.equals(SYSTEM)) {
             buildSystemTile(t, pin, tw, th);
+        } else if (pin.key.equals(PEOPLE)) {
+            buildPeopleTile(t, pin, tw, th);
         } else if (isFolder(pin.key)) {
             buildFolderTile(t, pin, tw, th);
         } else {
@@ -1315,7 +1350,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                     : pin.size == 'l' ? (int) (tw * 0.30f) : (int) (th * 0.40f);
             boolean player = e != null && isPlayerApp(e.pkg);
             boolean home = !player && e != null && HomeAssistant.isApp(e.pkg) && HomeAssistant.configured(this);
-            FrameLayout front = player || home ? page() : t;
+            // medium, wide and large app tiles flip to their newest notification (Windows Phone live tile)
+            boolean notifLive = !player && !home && e != null && pin.size != 's';
+            FrameLayout front = player || home || notifLive ? page() : t;
             addGlyph(front, e, g, Gravity.CENTER, true);
             if (pin.size != 's') {
                 TextView lbl = label(e.label, 12);
@@ -1326,6 +1363,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
             if (player) buildPlayerPages(t, pin, e, front, th);
             if (home) buildHomePages(t, pin, front, th);
+            if (notifLive) buildNotifPages(t, pin, e, front, th);
             TextView bdg = new TextView(this);
             bdg.setTextColor(Color.WHITE);
             bdg.setTextSize(pin.size == 's' ? 11 : 14);
@@ -1392,6 +1430,55 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         l.pages = pages;
         l.nextAt = firstSlide();
         lives.add(l);
+    }
+
+    /** App tile back page: its newest notification slides up, Windows Phone style. */
+    void buildNotifPages(FrameLayout t, Pin pin, AppEntry e, FrameLayout front, int th) {
+        FrameLayout back = NotifTile.INSTANCE.page(this, e.label, density, th, pin.size != 'm');
+        t.addView(front, 0, match());
+        t.addView(back, 1, match());
+        back.setVisibility(View.INVISIBLE);
+        Live l = new Live();
+        l.pin = pin;
+        l.tile = t;
+        l.pages = new View[]{front, back};
+        l.notif = e.pkg;
+        l.appLabel = e.label;
+        l.nextAt = firstSlide();
+        lives.add(l);
+    }
+
+    /** Notifications came or went: counts update, and a tile with a new message flips soon. */
+    void onNotificationsChanged() {
+        updateBadges();
+        long now = SystemClock.uptimeMillis();
+        for (Live l : lives) {
+            if (l.notif == null) continue;
+            NotifStore.Item it = notifTiles ? NotifStore.latest(l.notif) : null;
+            if (it == null) {
+                if (l.idx != 0) showPage(l, 0, true);
+                continue;
+            }
+            boolean fresh = !(it.getKey() + it.getTime()).equals(NotifTile.INSTANCE.shown(l.pages[1]));
+            if (l.idx == 1) NotifTile.INSTANCE.fill(l.pages[1], it);
+            else if (fresh) l.nextAt = Math.min(l.nextAt, now + 600 + rnd.nextInt(1800));
+        }
+    }
+
+    /** Windows Phone People hub: round contact photos in a mini grid, flipping one by one. */
+    void buildPeopleTile(FrameLayout t, Pin pin, int tw, int th) {
+        final PeopleTile.GridView grid = new PeopleTile.GridView(this, PeopleTile.INSTANCE.rowsFor(pin.size), density);
+        t.addView(grid, match());
+        if (pin.size != 's') {
+            TextView lbl = label("People", 12);
+            lbl.setPadding(dp(8), 0, dp(30), dp(6));
+            t.addView(lbl, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START));
+        }
+        PeopleTile.INSTANCE.load(this, list -> {
+            grid.setPhotos(list);
+            return kotlin.Unit.INSTANCE;
+        });
     }
 
     /** Windows 10 Mobile style clock: big thin time over the day, date slides in. */
@@ -2313,6 +2400,18 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 else loadIdleSong(l, () -> showPage(l, 1, true));
                 return;
             }
+            if (l.notif != null) {
+                NotifStore.Item it = notifTiles ? NotifStore.latest(l.notif) : null;
+                if (it == null) {
+                    if (l.idx != 0) showPage(l, 0, true);
+                    continue;
+                }
+                liveTurn = (liveTurn + k + 1) % lives.size();
+                l.nextAt = SystemClock.uptimeMillis() + slideGap() + rnd.nextInt(Math.max(500, slideGap() / 2));
+                if (l.idx == 0) NotifTile.INSTANCE.fill(l.pages[1], it);
+                showPage(l, l.idx == 0 ? 1 : 0, true);
+                return;
+            }
             boolean music = l.pin.key.equals(MUSIC);
             if (music && !musicIdle) {
                 // a song is playing: keep the cover, song info and buttons steady
@@ -3202,10 +3301,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 final float nx = (ev.getX() / Math.max(1, v.getWidth()) - 0.5f) * 2f;
                 final float ny = (ev.getY() / Math.max(1, v.getHeight()) - 0.5f) * 2f;
                 handler.removeCallbacks(pendingTilt);
-                pendingTilt = () -> {
-                    v.animate().rotationY(0f).rotationX(0f)
-                            .scaleX(0.94f).scaleY(0.94f).setDuration(90).setInterpolator(SNAPPY).start();
-                };
+                final float tx = ev.getX(), ty = ev.getY();
+                pendingTilt = () -> Tilt.INSTANCE.press(v, tx, ty, density);
                 handler.postDelayed(pendingTilt, 40);
                 break;
             }
@@ -3305,6 +3402,17 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         } else if (pin.key.equals(MUSIC)) {
             if (!np.hasAccess() && !np.hasSession()) showMusicSetup();
             else openPlayer(tile);
+        } else if (pin.key.equals(PEOPLE)) {
+            if (!PeopleTile.INSTANCE.allowed(this)) {
+                askPermission(Manifest.permission.READ_CONTACTS, REQ_CONTACTS, "contacts");
+                return;
+            }
+            Intent ppl = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CONTACTS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (!startFrom(ppl, tile, null)) {
+                startFrom(new Intent(Intent.ACTION_VIEW, android.provider.ContactsContract.Contacts.CONTENT_URI)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), tile, "no contacts app found");
+            }
         } else if (pin.key.equals(SYSTEM)) {
             android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
             if (am != null) am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC,
@@ -3724,6 +3832,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (key.equals(WEATHER)) return "weather";
         if (key.equals(PHOTOS)) return "photos";
         if (key.equals(SYSTEM)) return "battery & volume";
+        if (key.equals(PEOPLE)) return "people";
         if (isFolder(key)) return folderName(key);
         AppEntry e = byKey.get(key);
         return e == null ? "tile" : e.label;
@@ -3735,7 +3844,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         Integer c = customColors.get(key);
         if (c != null) return c;
         if (key.equals(CLOCK) || key.equals(MUSIC) || key.equals(WEATHER) || key.equals(PHOTOS)
-                || key.equals(SYSTEM) || isFolder(key)) {
+                || key.equals(SYSTEM) || key.equals(PEOPLE) || isFolder(key)) {
             return accent;
         }
         return autoColor(byKey.get(key));
@@ -4000,7 +4109,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** Classic flat Metro colour, or frosted glass that blurs the background behind the tile. */
     void paintTile(View v, int c) {
-        if (!glass) {
+        if (!glass || "system".equals(wall)) {
             v.setBackgroundColor(tileBg(c));
             return;
         }
@@ -4174,8 +4283,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     int tileBg(int c) {
-        if (bgMode == 0 || tileAlpha >= 100) return c;
-        return (c & 0x00FFFFFF) | ((tileAlpha * 255 / 100) << 24);
+        return TileLook.INSTANCE.tileColor(c, wall, tileAlpha, glass);
     }
 
     /**
@@ -4870,8 +4978,29 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
             refresh.run();
         });
-        settingsItem(col, "accent colour", "tap to change", sp.getInt("accent", PALETTE[5]), () ->
+        final boolean you = MaterialYou.INSTANCE.enabled(sp);
+        settingsItem(col, "material you accent", you ? "on, the accent follows your wallpaper"
+                : "off. tap to take the accent from your wallpaper", 0, () -> {
+            boolean on = !MaterialYou.INSTANCE.enabled(sp);
+            sp.edit().putBoolean(MaterialYou.PREF, on).apply();
+            if (on && MaterialYou.INSTANCE.color(this) == null) {
+                Toast.makeText(this, "this phone doesn't share its wallpaper colour", Toast.LENGTH_SHORT).show();
+            }
+            if (on && MaterialYou.INSTANCE.sync(this, sp, PALETTE[5])) {
+                accent = sp.getInt("accent", PALETTE[5]);
+                songAccent = 0;
+                lastAccentArt = null;
+                autoColors.clear();
+                applyBackground();
+                rebuildStart();
+                rebuildAll();
+            }
+            refresh.run();
+        });
+        settingsItem(col, "accent colour", you ? "from your wallpaper. picking one turns material you off" : "tap to change",
+                sp.getInt("accent", PALETTE[5]), () ->
                 showColorPicker("accent colour", false, c -> {
+                    sp.edit().putBoolean(MaterialYou.PREF, false).apply();
                     accent = c;
                     songAccent = 0;
                     lastAccentArt = null;
@@ -4915,6 +5044,46 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             rebuildStart();
             animateTilesIn();
             refresh.run();
+        });
+
+        final boolean amoled = TileLook.INSTANCE.amoled(wall, glass, tileAlpha);
+        settingsItem(col, "amoled black", amoled ? "on, pure black with solid tiles (windows phone 8)"
+                : "off. tap for pure black with solid tiles", 0, () -> {
+            if (amoled) {
+                String back = sp.getString("wallBeforeAmoled", "system");
+                tileAlpha = sp.getInt("tileSeeBeforeAmoled", 70);
+                sp.edit().putInt("tileSee", tileAlpha).apply();
+                setWall(back);
+            } else {
+                sp.edit().putString("wallBeforeAmoled", wall).putInt("tileSeeBeforeAmoled", tileAlpha)
+                        .putInt("tileSee", 100).putBoolean("glass", false).apply();
+                tileAlpha = 100;
+                glass = false;
+                setWall("black");
+            }
+            rebuildStart();
+            refresh.run();
+        });
+        int ai = 0;
+        for (int k = 0; k < TileLook.INSTANCE.getALPHAS().length; k++) if (TileLook.INSTANCE.getALPHAS()[k] == tileAlpha) ai = k;
+        settingsItem(col, "tile transparency", TileLook.INSTANCE.getALPHA_NAMES()[ai]
+                + ("black".equals(wall) ? ". shows on a picture or wallpaper background" : ""), 0, () -> {
+            List<String> labels = new ArrayList<>();
+            List<Runnable> acts = new ArrayList<>();
+            int sel = -1;
+            int[] al = TileLook.INSTANCE.getALPHAS();
+            for (int k = 0; k < al.length; k++) {
+                final int pct = al[k];
+                if (pct == tileAlpha) sel = k;
+                labels.add(TileLook.INSTANCE.getALPHA_NAMES()[k]);
+                acts.add(() -> {
+                    tileAlpha = pct;
+                    sp.edit().putInt("tileSee", pct).apply();
+                    repaintTiles();
+                    refresh.run();
+                });
+            }
+            showMenu("tile transparency", labels, acts, sel);
         });
 
         settingsItem(col, "dock", dockOn ? "on, search and two apps at the bottom. long-press an app to change it" : "off", 0, () -> {
@@ -5157,6 +5326,30 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             } else {
                 pinSpecial(SYSTEM, 'm');
             }
+            refresh.run();
+        });
+        settingsItem(col, "people tile", isPinned(PEOPLE)
+                ? (PeopleTile.INSTANCE.allowed(this) ? "pinned to start. tap to remove it" : "needs contacts access. tap to allow")
+                : "your contacts' photos, shuffling. tap to pin", 0, () -> {
+            if (isPinned(PEOPLE) && PeopleTile.INSTANCE.allowed(this)) {
+                for (int i = pins.size() - 1; i >= 0; i--) if (pins.get(i).key.equals(PEOPLE)) pins.remove(i);
+                savePins();
+                rebuildStart();
+            } else {
+                pinSpecial(PEOPLE, 'm');
+                if (!PeopleTile.INSTANCE.allowed(this)) askPermission(Manifest.permission.READ_CONTACTS, REQ_CONTACTS, "contacts");
+            }
+            refresh.run();
+        });
+        settingsItem(col, "notifications on tiles", !np.hasAccess() ? "needs notification access. tap to set it up"
+                : notifTiles ? "on, app tiles flip to show new messages" : "off", 0, () -> {
+            if (!np.hasAccess()) {
+                openListenerSettings();
+                return;
+            }
+            notifTiles = !notifTiles;
+            sp.edit().putBoolean("notifTiles", notifTiles).apply();
+            if (!notifTiles) for (Live l : lives) if (l.notif != null) showPage(l, 0, false);
             refresh.run();
         });
         settingsItem(col, "notification counts", badges ? "on, shown on app tiles" : "off", 0, () -> {
@@ -5450,6 +5643,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (req == REQ_PHOTOS && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
             photoIds = null;
             pinSpecial(PHOTOS, 'w');
+            refreshSettings();
+        }
+        if (req == REQ_CONTACTS) {
+            rebuildStart();
             refreshSettings();
         }
         if (req == REQ_CALENDAR) {

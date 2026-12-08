@@ -17,6 +17,8 @@
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <!-- today's events on the clock tile -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- people tile: contact photos, asked only when you tap the tile -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />

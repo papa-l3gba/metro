@@ -12,7 +12,8 @@ import java.util.Map;
 /**
  * Lets Metro read the active media sessions (Poweramp, Spotify, FiiO Music...)
  * for the now playing tile, and count unread notifications per app for the
- * tile badges. Only counts are kept; notification content is never read.
+ * tile badges. Live tiles also show the newest message per app (NotifStore keeps only the
+ * sender and one line of text, never media, ongoing or secret notifications).
  */
 public class MediaListener extends NotificationListenerService {
 
@@ -34,6 +35,7 @@ public class MediaListener extends NotificationListenerService {
         synchronized (counts) {
             counts.clear();
         }
+        NotifStore.clear();
         notifyChanged();
     }
 
@@ -72,6 +74,7 @@ public class MediaListener extends NotificationListenerService {
             counts.clear();
             counts.putAll(fresh);
         }
+        NotifStore.update(all);
         notifyChanged();
     }
 
