@@ -1121,6 +1121,16 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             sp.edit().putBoolean("meDaySeeded", true).apply();
             savePins();
         }
+        // The Me tile went missing for Ludwig after the 8 Dec update: put it back once
+        if (!sp.getBoolean("meSeeded2", false)) {
+            if (!isPinned(ME)) {
+                int at = 0;
+                for (int i = 0; i < pins.size(); i++) if (pins.get(i).key.equals(CLOCK)) at = i + 1;
+                pins.add(Math.min(at, pins.size()), new Pin(ME, 'w'));
+            }
+            sp.edit().putBoolean("meSeeded2", true).apply();
+            savePins();
+        }
         // The separate time/weather/sun tile (build of 8 Dec) is gone: the clock tile has all of it
         // (Ludwig: two clock tiles, remove the new one)
         for (int i = pins.size() - 1; i >= 0; i--) {

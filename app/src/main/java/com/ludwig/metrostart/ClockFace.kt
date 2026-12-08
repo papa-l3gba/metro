@@ -73,6 +73,7 @@ object ClockFace {
     private class FaceView(val act: MainActivity, size: Char, tw: Int, val th: Int, k: Float) : FrameLayout(act) {
         private val d = act.density
         private val medium = size == 'm'
+        private val fullRow = size == 'f' || size == 'l'
         private val time = text(true)
         private val date = text(false)
         private val temp = text(true)
@@ -109,47 +110,59 @@ object ClockFace {
             dlp.setMargins(side, 0, side, edge)
             addView(date, dlp)
 
-            // the weather, always on the tile, with sunrise and sunset under it
-            val col = LinearLayout(act)
-            col.orientation = LinearLayout.VERTICAL
-            col.gravity = if (medium) Gravity.START else Gravity.END
-            val row = LinearLayout(act)
-            row.gravity = Gravity.CENTER_VERTICAL
-            val g = (th * if (medium) 0.15f else 0.17f).toInt()
-            row.addView(icon, LinearLayout.LayoutParams(g, g))
-            px(temp, if (medium) 0.15f else 0.17f)
-            temp.setPadding(dp(5f), 0, 0, 0)
-            row.addView(temp)
-            col.addView(row)
-            if (!medium) {
-                px(desc, 0.075f)
-                desc.alpha = 0.85f
+            if (medium) {
+                // medium: the weather sits under the time
+                val row = LinearLayout(act)
+                row.gravity = Gravity.CENTER_VERTICAL
+                val g = (th * 0.15f).toInt()
+                row.addView(icon, LinearLayout.LayoutParams(g, g))
+                px(temp, 0.15f)
+                temp.setPadding(dp(5f), 0, 0, 0)
+                row.addView(temp)
+                val rlp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.START)
+                rlp.setMargins(side, (th * 0.47f).toInt(), side, 0)
+                addView(row, rlp)
+            } else {
+                // Four clean corners, Windows Phone style: time top left, weather top right,
+                // sunrise and sunset bottom left, the date bottom right. Same margins everywhere,
+                // and the two bottom lines share one size and shade so they read as a pair.
+                val col = LinearLayout(act)
+                col.orientation = LinearLayout.VERTICAL
+                val row = LinearLayout(act)
+                row.gravity = Gravity.CENTER_VERTICAL
+                val g = (th * 0.19f).toInt()
+                row.addView(icon, LinearLayout.LayoutParams(g, g))
+                px(temp, if (full) 0.26f else 0.23f)
+                temp.setPadding(dp(6f), 0, 0, 0)
+                row.addView(temp)
+                col.addView(row, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
+                px(desc, 0.085f)
+                desc.alpha = 0.72f
                 desc.gravity = Gravity.END
-                desc.setPadding(0, dp(2f), 0, 0)
-                col.addView(desc)
+                desc.maxWidth = (tw * 0.42f).toInt()
+                desc.setPadding(0, dp(3f), 0, 0)
+                col.addView(desc, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
+                val clp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.END)
+                clp.setMargins(side, edge, side, 0)
+                addView(col, clp)
+
                 sunRow.gravity = Gravity.CENTER_VERTICAL
-                sunRow.setPadding(0, (th * 0.05f).toInt(), 0, 0)
-                val sg = (th * 0.12f).toInt()
+                sunRow.alpha = 0.72f
+                val sg = (th * 0.13f).toInt()
                 sunRow.addView(SunGlyph(act, true), LinearLayout.LayoutParams(sg, sg))
-                px(sunrise, 0.08f)
-                sunrise.setPadding(dp(4f), 0, dp(12f), 0)
+                px(sunrise, 0.105f)
+                sunrise.setPadding(dp(5f), 0, dp(16f), 0)
                 sunRow.addView(sunrise)
                 sunRow.addView(SunGlyph(act, false), LinearLayout.LayoutParams(sg, sg))
-                px(sunset, 0.08f)
-                sunset.setPadding(dp(4f), 0, 0, 0)
+                px(sunset, 0.105f)
+                sunset.setPadding(dp(5f), 0, 0, 0)
                 sunRow.addView(sunset)
-                col.addView(sunRow)
+                val slp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.START)
+                slp.setMargins(side, 0, side, edge)
+                addView(sunRow, slp)
+                // the date line must not run into the sun times on narrow wide tiles
+                date.maxWidth = (tw * if (full) 0.6f else 0.5f).toInt()
             }
-            val clp = if (medium) {
-                FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.START).also {
-                    it.setMargins(side, (th * 0.47f).toInt(), side, 0)
-                }
-            } else {
-                FrameLayout.LayoutParams((tw * 0.46f).toInt(), WRAP, Gravity.TOP or Gravity.END).also {
-                    it.setMargins(side, edge + dp(2f), side, 0)
-                }
-            }
-            addView(col, clp)
             update()
         }
 
@@ -183,6 +196,7 @@ object ClockFace {
             time.text = clock.format(now)
             // "Tuesday, December 8, 2026", in the phone's own language
             date.text = if (medium) SimpleDateFormat("EEE d MMM", lc).format(now)
+            else if (!fullRow) SimpleDateFormat("EEEE d MMMM", lc).format(now)
             else java.text.DateFormat.getDateInstance(java.text.DateFormat.FULL, lc).format(now)
 
             val w = act.weather
@@ -200,7 +214,7 @@ object ClockFace {
                 else -> {
                     icon.setType(Weather.icon(w.code(), w.isDay()))
                     temp.text = "${w.temp()}°"
-                    desc.text = "${Weather.describe(w.code())}  ${w.high()}° / ${w.low()}°"
+                    desc.text = "${Weather.describe(w.code())} · ${w.high()}° / ${w.low()}°"
                 }
             }
             if (medium) return
