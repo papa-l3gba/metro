@@ -1315,11 +1315,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     /**
-     * Extra height for the clock. Ludwig (8 Dec) wants it the same height as the notification
-     * tile again, with bigger text inside, so it is 0. Kept so the layout code stays in one place.
+     * Ludwig: only the clock is a bit taller than the other wide tiles (the notification tile stays
+     * as it is). Only when it spans the whole row, so everything under it just moves down.
      */
     int clockExtra(Pin pin) {
-        return 0;
+        return pin.key.equals(CLOCK) && spanW(pin) >= cols ? Math.round(unit * 0.5f) : 0;
     }
 
     /** Places tiles on the grid in pin order. Tiles sit at translationX/Y so moves can animate. */
@@ -1334,14 +1334,14 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             spans.add(new int[]{spanW(pin), spanH(pin)});
         }
         List<int[]> packed = TilePacker.INSTANCE.pack(spans, cols);
-        // rows from the bottom of a full-width clock down get pushed by its extra height
-        int extraFrom = Integer.MAX_VALUE, extra = 0;
+        // rows under a taller full-width tile (clock, Me) get pushed down by its extra height
+        List<int[]> pushes = new ArrayList<>(); // {first row under it, extra px}
+        int extra = 0;
         for (int k = 0; k < laid.size(); k++) {
             int e = clockExtra(laid.get(k));
             if (e > 0) {
-                extraFrom = packed.get(k)[0] + spanH(laid.get(k));
-                extra = e;
-                break;
+                pushes.add(new int[]{packed.get(k)[0] + spanH(laid.get(k)), e});
+                extra += e;
             }
         }
         for (int k = 0; k < laid.size(); k++) {
@@ -1350,7 +1350,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             int cw = spanW(pin), ch = spanH(pin);
             int[] pos = packed.get(k);
             int x = margin + pos[1] * (unit + gap);
-            int y = gap + pos[0] * (unit + gap) + (pos[0] >= extraFrom ? extra : 0);
+            int push = 0;
+            for (int[] pu : pushes) if (pos[0] >= pu[0]) push += pu[1];
+            int y = gap + pos[0] * (unit + gap) + push;
             pinRects.put(pin, new Rect(x, y, x + cw * unit + (cw - 1) * gap, y + ch * unit + (ch - 1) * gap + clockExtra(pin)));
             rows = Math.max(rows, pos[0] + ch);
             if (v == skip) continue;
