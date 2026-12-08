@@ -224,7 +224,10 @@ class CalendarPage(private val act: MainActivity) : FrameLayout(act) {
                 val sel = CalendarContract.Instances.VISIBLE + "=1 AND " +
                     CalendarContract.Instances.STATUS + "!=" + CalendarContract.Instances.STATUS_CANCELED
                 app.contentResolver.query(b.build(), cols, sel, null, CalendarContract.Instances.BEGIN + " ASC")?.use { c ->
+                    // the same event in two calendars (a holiday calendar subscribed twice) shows once
+                    val seen = HashSet<String>()
                     while (c.moveToNext()) {
+                        if (!seen.add("${c.getString(1)}|${c.getLong(2)}|${c.getInt(4)}")) continue
                         val allDay = c.getInt(4) == 1
                         var bg = c.getLong(2)
                         var en = c.getLong(3)
@@ -374,13 +377,16 @@ class CalendarPage(private val act: MainActivity) : FrameLayout(act) {
         private val r = RectF()
         private val gap = 3f * d
 
+        /** Row height to cell width: tall squares so the month fills most of the page (Ludwig: bigger). */
+        private val ROW = 1.3f
+
         private fun cell(): Float = (width - gap * 6) / 7f
-        private fun rowH(): Float = cell() * 0.86f
+        private fun rowH(): Float = cell() * ROW
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val w = MeasureSpec.getSize(widthMeasureSpec)
             val c = (w - gap * 6) / 7f
-            setMeasuredDimension(w, (c * 0.86f * 6 + gap * 5).toInt() + 1)
+            setMeasuredDimension(w, (c * ROW * 6 + gap * 5).toInt() + 1)
         }
 
         override fun onDraw(cv: Canvas) {
@@ -388,7 +394,7 @@ class CalendarPage(private val act: MainActivity) : FrameLayout(act) {
             val h = rowH()
             val start = gridStart()
             val today = LocalDate.now()
-            txt.textSize = c * 0.3f
+            txt.textSize = c * 0.34f
             for (i in 0 until 42) {
                 val day = start.plusDays(i.toLong())
                 val x = (i % 7) * (c + gap)
@@ -410,7 +416,7 @@ class CalendarPage(private val act: MainActivity) : FrameLayout(act) {
                     cv.drawRect(r.left + d, r.top + d, r.right - d, r.bottom - d, p)
                 }
                 txt.color = if (inMonth || isToday) Color.WHITE else 0xFF5A5A5A.toInt()
-                cv.drawText(day.dayOfMonth.toString(), x + c * 0.1f, y + c * 0.36f, txt)
+                cv.drawText(day.dayOfMonth.toString(), x + c * 0.1f, y + c * 0.42f, txt)
                 // a short bar per event (up to three) along the bottom of the square
                 val evs = byDay[day.toEpochDay()].orEmpty()
                 if (evs.isNotEmpty()) {
