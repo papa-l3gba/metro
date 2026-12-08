@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lock_service_desc">Lets Fenêtres turn the screen off when you double-tap empty space on Start. It reads nothing on your screen.</string>
+</resources>

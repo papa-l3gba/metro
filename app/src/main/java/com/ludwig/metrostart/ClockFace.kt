@@ -36,6 +36,27 @@ object ClockFace {
 
     private val shown = ArrayList<WeakReference<FaceView>>()
 
+    /** When a finger last came down on the weather part of a clock face. */
+    private var weatherDownAt = 0L
+
+    /** The tap that just happened on the clock tile was on the weather: open the forecast. */
+    @JvmStatic
+    fun weatherTapped(): Boolean {
+        val hit = android.os.SystemClock.uptimeMillis() - weatherDownAt < 1500L
+        weatherDownAt = 0L
+        return hit
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun watchWeather(v: View) {
+        // only notes the touch; the tile still gets it (tap, tilt, hold to edit)
+        v.setOnTouchListener { _, ev ->
+            if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) weatherDownAt = android.os.SystemClock.uptimeMillis()
+            else if (ev.actionMasked == android.view.MotionEvent.ACTION_CANCEL) weatherDownAt = 0L
+            false
+        }
+    }
+
     /** The face for a medium, wide or full row clock tile. [k] undoes the grid's text shrink. */
     @JvmStatic
     fun view(act: MainActivity, size: Char, tw: Int, th: Int, k: Float): View = FaceView(act, size, tw, th, k)
@@ -111,6 +132,7 @@ object ClockFace {
                 val rlp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.START)
                 rlp.setMargins(side, (th * 0.50f).toInt(), side, 0)
                 addView(row, rlp)
+                watchWeather(row)
             } else {
                 // Left: the time as large as the tile allows, the date right under it.
                 // Right: the weather on top, then the day, then sunrise and sunset as one quiet line.
@@ -151,6 +173,7 @@ object ClockFace {
                 val clp = FrameLayout.LayoutParams(WRAP, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)
                 clp.setMargins(side, edge, side, edge)
                 addView(col, clp)
+                watchWeather(col)
             }
             update()
         }
