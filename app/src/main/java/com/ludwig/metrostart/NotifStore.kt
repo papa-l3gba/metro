@@ -109,7 +109,9 @@ object NotifStore {
             byPkg.clear()
             for ((pkg, list) in fresh) byPkg[pkg] = list.sortedByDescending { it.time }.take(3)
         }
-        this.all = everyone.sortedByDescending { it.time }.take(12)
+        // grouped by app, newest app first, like tableau launcher: a swipe goes through one app's
+        // messages before the next app's
+        this.all = everyone.sortedByDescending { it.time }.groupBy { it.pkg }.values.flatten().take(12)
         main.post { synchronized(watchers) { ArrayList(watchers) }.forEach { it() } }
     }
 

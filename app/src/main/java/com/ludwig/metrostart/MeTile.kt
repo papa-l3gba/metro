@@ -655,8 +655,11 @@ object MeTile {
                 counter.setTextColor(Color.WHITE)
                 counter.alpha = 0.8f
                 counter.textSize = 12f
+                // tap "2/5" to see every notification at once in a list (tableau's little arrow)
+                counter.setPadding(dp(8), dp(6), dp(2), dp(2))
+                counter.setOnClickListener { showHub(act, this) }
                 val clp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END)
-                clp.setMargins(0, 0, dp(10), dp(6))
+                clp.setMargins(0, 0, dp(8), dp(2))
                 addView(counter, clp)
 
                 replyBtn.text = "reply"
