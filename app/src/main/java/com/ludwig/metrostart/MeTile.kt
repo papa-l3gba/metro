@@ -69,7 +69,8 @@ object MeTile {
         }
         val v = findTileView(tile)
         val shown = v?.current()
-        if (shown != null) open(act, shown, tile) else showHub(act, tile)
+        // like tableau launcher: a notification on the tile opens to read, reply, clear or open
+        if (shown != null) reader(act, shown, tile) else showHub(act, tile)
     }
 
     private fun findTileView(v: View): TileView? {
@@ -384,6 +385,138 @@ object MeTile {
         }
     }
 
+    // ------------------------------------------------------------------ reading one notification
+
+    /**
+     * The whole notification, tableau launcher style but Windows Phone flat: who and what, a
+     * Reply box when the app offers one (what you write goes straight to the app), then clear,
+     * clear all and open.
+     */
+    fun reader(act: MainActivity, n: NotifStore.Item, from: View?) {
+        val d = act.density
+        fun dp(v: Int) = (v * d).toInt()
+        val dlg = Dialog(act, android.R.style.Theme_Translucent_NoTitleBar)
+        val root = FrameLayout(act)
+        root.setBackgroundColor(0xE6000000.toInt())
+        root.setOnClickListener { dlg.dismiss() }
+        val card = LinearLayout(act)
+        card.orientation = LinearLayout.VERTICAL
+        card.setBackgroundColor(0xFF1F1F1F.toInt())
+        card.isClickable = true // taps on the card never close it
+        card.setPadding(dp(20), dp(16), dp(20), dp(14))
+
+        val head = LinearLayout(act)
+        head.gravity = Gravity.CENTER_VERTICAL
+        val ic = ImageView(act)
+        ic.setImageDrawable(appIcon(act, n.pkg))
+        head.addView(ic, LinearLayout.LayoutParams(dp(22), dp(22)))
+        val app = TextView(act)
+        val time = DateFormat.getTimeFormat(act).format(Date(n.time))
+        app.text = (appLabel(act, n.pkg) + "  " + time).uppercase()
+        app.setTextColor(MainActivity.DIM_TEXT)
+        app.textSize = 12f
+        app.setPadding(dp(8), 0, 0, 0)
+        head.addView(app)
+        card.addView(head)
+
+        val title = TextView(act)
+        title.text = n.title.ifBlank { appLabel(act, n.pkg) }
+        title.setTextColor(Color.WHITE)
+        title.textSize = 24f
+        title.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        title.setPadding(0, dp(10), 0, 0)
+        card.addView(title)
+        val body = TextView(act)
+        body.text = n.text
+        body.setTextColor(0xFFDDDDDD.toInt())
+        body.textSize = 18f
+        body.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        body.setPadding(0, dp(6), 0, dp(8))
+        val bodyScroll = ScrollView(act)
+        bodyScroll.addView(body)
+        card.addView(bodyScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val reply = n.reply
+        if (reply != null) {
+            val row = LinearLayout(act)
+            row.gravity = Gravity.CENTER_VERTICAL
+            row.setPadding(0, dp(8), 0, 0)
+            val input = android.widget.EditText(act)
+            input.hint = "reply"
+            input.setHintTextColor(MainActivity.DIM_TEXT)
+            input.setTextColor(Color.WHITE)
+            input.textSize = 17f
+            input.setBackgroundColor(0xFF2E2E2E.toInt())
+            input.setPadding(dp(12), dp(10), dp(12), dp(10))
+            input.maxLines = 4
+            row.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val send = button(act, "send", true)
+            send.setOnClickListener {
+                val answer = input.text?.toString()?.trim().orEmpty()
+                if (answer.isEmpty()) return@setOnClickListener
+                val ok = runCatching {
+                    val inputs: Array<android.app.RemoteInput> = reply.remoteInputs ?: emptyArray()
+                    val data = android.os.Bundle()
+                    inputs.forEach { data.putCharSequence(it.resultKey, answer) }
+                    val fill = android.content.Intent()
+                    android.app.RemoteInput.addResultsToIntent(inputs, fill, data)
+                    reply.actionIntent.send(act, 0, fill)
+                }.isSuccess
+                android.widget.Toast.makeText(act, if (ok) "sent" else "couldn't send the reply", android.widget.Toast.LENGTH_SHORT).show()
+                if (ok) dlg.dismiss()
+            }
+            val slp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            slp.leftMargin = dp(8)
+            row.addView(send, slp)
+            card.addView(row)
+        }
+
+        val buttons = LinearLayout(act)
+        buttons.gravity = Gravity.END
+        buttons.setPadding(0, dp(14), 0, 0)
+        fun add(b: TextView) {
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp.leftMargin = dp(8)
+            buttons.addView(b, lp)
+        }
+        if (NotifStore.feed().size > 1) add(button(act, "clear all", false).apply {
+            setOnClickListener { NotifStore.dismissAll(); dlg.dismiss() }
+        })
+        if (n.clearable) add(button(act, "clear", false).apply {
+            setOnClickListener { NotifStore.dismiss(n.key); dlg.dismiss() }
+        })
+        add(button(act, "open", true).apply {
+            setOnClickListener { dlg.dismiss(); open(act, n, from) }
+        })
+        card.addView(buttons)
+
+        val clp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL)
+        clp.setMargins(dp(16), dp(40), dp(16), dp(40))
+        root.addView(card, clp)
+        dlg.setContentView(root)
+        dlg.show()
+        dlg.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        // it grows in from the tile, Windows Phone ease
+        card.alpha = 0f
+        card.scaleX = 0.9f
+        card.scaleY = 0.9f
+        card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(METRO).start()
+    }
+
+    private fun button(act: MainActivity, s: String, filled: Boolean) = TextView(act).apply {
+        val d = act.density
+        text = s
+        setTextColor(Color.WHITE)
+        textSize = 16f
+        gravity = Gravity.CENTER
+        setPadding((16 * d).toInt(), (9 * d).toInt(), (16 * d).toInt(), (9 * d).toInt())
+        if (filled) setBackgroundColor(act.accent)
+        else background = android.graphics.drawable.GradientDrawable().apply {
+            setStroke((2 * d).toInt(), Color.WHITE)
+        }
+    }
+
     // ------------------------------------------------------------------ the Me hub
 
     /** Every notification in one Windows Phone list: tap to open, swipe sideways to clear. */
@@ -511,10 +644,7 @@ object MeTile {
         }
         row.addView(txt, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
-        row.setOnClickListener {
-            dlg.dismiss()
-            open(act, n, from)
-        }
+        row.setOnClickListener { reader(act, n, from) }
         // swipe sideways to clear it, like the notification shade
         var downX = 0f
         var downY = 0f

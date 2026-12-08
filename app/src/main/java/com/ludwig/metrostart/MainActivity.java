@@ -108,7 +108,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     static final String SYSTEM = "system"; // battery and volume tile
     static final String PEOPLE = PeopleTile.KEY; // Windows Phone People hub tile
     static final String ME = MeTile.KEY;         // Windows Phone Me tile: your newest notifications
-    static final String DAY = SunTile.KEY;       // time, weather, sunrise and sunset
     static final int REQ_PICTURE = 11, REQ_BACKUP = 12, REQ_RESTORE = 13, REQ_PHOTOS = 14, REQ_AUDIO = 15, REQ_CALENDAR = 16, REQ_CONTACTS = 17;
     static final int[] SLIDE_SECONDS = {3, 5, 8, 10, 12, 15, 20, 30, 45, 60};
 
@@ -1117,11 +1116,18 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (!sp.getBoolean("meDaySeeded", false)) {
             int at = 0;
             for (int i = 0; i < pins.size(); i++) if (pins.get(i).key.equals(CLOCK)) at = i + 1;
-            if (!isPinned(DAY)) pins.add(Math.min(at, pins.size()), new Pin(DAY, 'w'));
-            if (!isPinned(ME)) pins.add(Math.min(at + 1, pins.size()), new Pin(ME, 'm'));
-            if (!isPinned(PHOTOS)) pins.add(Math.min(at + 2, pins.size()), new Pin(PHOTOS, 'm'));
+            if (!isPinned(ME)) pins.add(Math.min(at, pins.size()), new Pin(ME, 'm'));
+            if (!isPinned(PHOTOS)) pins.add(Math.min(at + 1, pins.size()), new Pin(PHOTOS, 'm'));
             sp.edit().putBoolean("meDaySeeded", true).apply();
             savePins();
+        }
+        // The separate time/weather/sun tile (build of 8 Dec) is gone: the clock tile has all of it
+        // (Ludwig: two clock tiles, remove the new one)
+        for (int i = pins.size() - 1; i >= 0; i--) {
+            if (pins.get(i).key.equals("day")) {
+                pins.remove(i);
+                savePins();
+            }
         }
         // Weather now lives inside the clock tile, so the old separate weather tile goes away.
         boolean hadWeather = false;
@@ -1226,7 +1232,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     boolean valid(Pin p) {
         return p.key.equals(CLOCK) || p.key.equals(MUSIC) || p.key.equals(PEOPLE)
-                || p.key.equals(ME) || p.key.equals(DAY)
+                || p.key.equals(ME)
                 || (WidgetTiles.isWidget(p.key) && WidgetTiles.INSTANCE.exists(this, p.key))
                 || p.key.equals(PHOTOS) || p.key.equals(SYSTEM) || byKey.containsKey(p.key)
                 || (isFolder(p.key) && !folderApps(p.key).isEmpty());
@@ -1373,8 +1379,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             buildPeopleTile(t, pin, tw, th);
         } else if (pin.key.equals(ME)) {
             MeTile.build(this, t, pin.size, tw, th);
-        } else if (pin.key.equals(DAY)) {
-            SunTile.build(this, t, pin.size, tw, th);
+
         } else if (WidgetTiles.isWidget(pin.key)) {
             View wv = WidgetTiles.INSTANCE.view(this, pin.key, tw, th);
             if (wv != null) t.addView(wv, match());
@@ -1533,49 +1538,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             ll.addView(clockTime);
             front.addView(ll, match());
         } else {
-            // Windows Phone style (Ludwig's picture): big thin time top left, the full date in
-            // lighter text bottom right. Sizes follow the tile; the grid's text shrink is undone
-            // here because rebuildStart applies it to the clock afterwards.
+            // Windows Phone style (Ludwig's picture): big thin time top left, the full date
+            // bottom right, the weather with sunrise and sunset on the right. It stays put, so
+            // the time is always there (no flipping to a date page).
             float k = TileGrid.INSTANCE.textScale(unit, density);
-            clockTime = text(12, true);
-            clockTime.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, th * (wide ? 0.42f : 0.30f) / k);
-            FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
-            tlp.setMargins(dp(wide ? 14 : 10), (int) (th * (wide ? 0.12f : 0.08f)), dp(10), 0);
-            front.addView(clockTime, tlp);
-            clockDay = text(12, false);
-            clockDay.setTag(wide ? "full" : "fullshort");
-            clockDay.setAlpha(0.72f);
-            clockDay.setGravity(Gravity.END);
-            clockDay.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, th * (wide ? 0.115f : 0.09f) / k);
-            FrameLayout.LayoutParams dlp2 = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END);
-            dlp2.setMargins(dp(10), 0, dp(wide ? 14 : 10), (int) (th * (wide ? 0.12f : 0.08f)));
-            front.addView(clockDay, dlp2);
+            front.addView(ClockFace.view(this, pin.size, tw, th, k), match());
         }
-        if (small) {
-            t.addView(front, match());
-            return;
-        }
-
-        FrameLayout back = page();
-        LinearLayout bl = new LinearLayout(this);
-        bl.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-        bl.setGravity(wide ? Gravity.BOTTOM | Gravity.START : Gravity.BOTTOM | Gravity.START);
-        bl.setPadding(dp(12), dp(6), dp(10), dp(10));
-        clockBigDate = text(wide ? 64 : 46, true);
-        bl.addView(clockBigDate);
-        LinearLayout side = new LinearLayout(this);
-        side.setOrientation(LinearLayout.VERTICAL);
-        side.setPadding(wide ? dp(14) : dp(2), 0, 0, wide ? dp(10) : 0);
-        clockMonth = text(wide ? 18 : 13, false);
-        clockDate = text(wide ? 15 : 12, true);
-        side.addView(clockDate);
-        side.addView(clockMonth);
-        bl.addView(side);
-        back.addView(bl, match());
-        if (Agenda.allowed(this)) addLive(pin, t, front, back, calendarPage(wide, th), weatherPage(wide, th));
-        else addLive(pin, t, front, back, weatherPage(wide, th));
+        t.addView(front, match());
     }
 
     // ------------------------------------------------------------------ Home Assistant live tile
@@ -2054,7 +2023,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     void updateWeather() {
         fillClockWeather();
-        SunTile.refresh();
+        ClockFace.refresh();
         if (wxTemp == null) return;
         String unit = "°";
         if (!weather.hasPlace()) {
@@ -3240,10 +3209,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     void updateClock() {
-        if (clockTime == null) return;
+        ClockFace.refresh();
         boolean h24 = DateFormat.is24HourFormat(this);
         Date now = new Date();
-        clockTime.setText(new SimpleDateFormat(h24 ? "HH:mm" : "h:mm", Locale.getDefault()).format(now));
+        if (clockTime != null) clockTime.setText(new SimpleDateFormat(h24 ? "HH:mm" : "h:mm", Locale.getDefault()).format(now));
         Locale lc = Locale.getDefault();
         String day = new SimpleDateFormat("EEEE", lc).format(now).toLowerCase(lc);
         if (clockDay != null && String.valueOf(clockDay.getTag()).startsWith("full")) {
@@ -3480,6 +3449,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             return;
         }
         View tile = tileViews.get(pin);
+        if (pin.key.equals(CLOCK) && !weather.hasPlace()) {
+            showCityPicker(); // the clock shows the weather: pick the city first
+            return;
+        }
         if (pin.key.equals(CLOCK)) {
             for (Live l : lives) {
                 if (l.pin == pin && "weather".equals(l.pages[l.idx].getTag())) {
@@ -3501,8 +3474,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             else openPlayer(tile);
         } else if (pin.key.equals(ME)) {
             MeTile.tap(this, tile);
-        } else if (pin.key.equals(DAY)) {
-            SunTile.tap(this, tile);
+
         } else if (pin.key.equals(PEOPLE)) {
             if (!PeopleTile.INSTANCE.allowed(this)) {
                 askPermission(Manifest.permission.READ_CONTACTS, REQ_CONTACTS, "contacts");
@@ -3964,7 +3936,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (key.equals(SYSTEM)) return "battery & volume";
         if (key.equals(PEOPLE)) return "people";
         if (key.equals(ME)) return "me";
-        if (key.equals(DAY)) return "time, weather & sun";
         if (WidgetTiles.isWidget(key)) return WidgetTiles.INSTANCE.title(this, key);
         if (isFolder(key)) return folderName(key);
         AppEntry e = byKey.get(key);
@@ -3977,7 +3948,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         Integer c = customColors.get(key);
         if (c != null) return c;
         if (key.equals(CLOCK) || key.equals(MUSIC) || key.equals(WEATHER) || key.equals(PHOTOS)
-                || key.equals(SYSTEM) || key.equals(PEOPLE) || key.equals(ME) || key.equals(DAY)
+                || key.equals(SYSTEM) || key.equals(PEOPLE) || key.equals(ME)
                 || WidgetTiles.isWidget(key) || isFolder(key)) {
             return accent;
         }
@@ -5574,18 +5545,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             } else {
                 pinSpecial(ME, 'm');
                 if (!np.hasAccess()) openListenerSettings();
-            }
-            refresh.run();
-        });
-        settingsItem(col, "time, weather & sun tile", isPinned(DAY) ? "pinned to start. tap to remove it"
-                : "the time, the weather and sunrise / sunset. tap to pin", 0, () -> {
-            if (isPinned(DAY)) {
-                for (int i = pins.size() - 1; i >= 0; i--) if (pins.get(i).key.equals(DAY)) pins.remove(i);
-                savePins();
-                rebuildStart();
-            } else {
-                pinSpecial(DAY, 'w');
-                if (!weather.hasPlace()) showCityPicker();
             }
             refresh.run();
         });
