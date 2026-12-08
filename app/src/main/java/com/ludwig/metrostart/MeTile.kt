@@ -724,6 +724,19 @@ object MeTile {
                 // so the message always shows and never gets cut through the letters
                 text.maxLines = (if (wide) (th / d - 84f) / 19f else (th / d - 74f) / 16f).toInt().coerceIn(1, 10)
                 col.addView(text)
+                // safety net for big system font sizes: if the message would not get one whole line,
+                // the sender name shrinks a step until it does (never cut through the letters)
+                col.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                    if (text.visibility != View.VISIBLE || text.text.isNullOrEmpty()) return@addOnLayoutChangeListener
+                    val room = col.height - col.paddingBottom - text.top - text.paddingTop
+                    val lh = text.lineHeight.coerceAtLeast(1)
+                    val fit = room / lh
+                    if (fit < 1 && title.textSize > 11f * d) {
+                        title.post { title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, title.textSize * 0.85f) }
+                    } else if (fit >= 1 && text.maxLines > fit) {
+                        text.post { text.maxLines = fit }
+                    }
+                }
                 addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
                 // controls right on the tile, like tableau launcher: which one of how many,
