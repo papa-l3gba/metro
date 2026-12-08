@@ -1229,7 +1229,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         musicElapsed = musicTotal = null;
         int W = getResources().getDisplayMetrics().widthPixels;
         gap = TileGrid.INSTANCE.gapPx(density);
-        margin = gap; // Windows 10 Mobile: the edges get the same thin gap as between tiles
+        margin = dp(12); // LOCKED (Ludwig): 12dp black border at the sides, never edge to edge
         unit = (W - 2 * margin - (cols - 1) * gap) / cols;
 
         float textK = TileGrid.INSTANCE.textScale(unit, density);
