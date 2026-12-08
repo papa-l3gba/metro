@@ -474,48 +474,35 @@ object MeTile {
                 p.visibility = View.INVISIBLE
                 addView(p, match())
             }
-            // on a call: modern card, nothing touching (Ludwig: no wasted space).
-            // wide: "on call" top-left, big timer top-right, big name bottom-left, nothing else (Ludwig: no red button)
+            // on a call: one centred line "TARA 0:08", bold condensed caps (Ludwig's tableau style)
+            val bold = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            callTimer.setTextColor(Color.WHITE)
+            callTimer.alpha = if (small) 1f else 0.72f
+            callTimer.typeface = bold
+            callTimer.includeFontPadding = false
+            callTimer.setSingleLine(true)
+            callTimer.textSize = if (small) 18f else if (wide) 40f else 28f
             if (small) {
-                callTimer.setTextColor(Color.WHITE)
-                callTimer.textSize = 15f
                 callTimer.gravity = Gravity.CENTER
-                callTimer.includeFontPadding = false
-                callTimer.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-                callTimer.setSingleLine(true)
                 callPage.addView(callTimer, match())
             } else {
-                val padH = dp(if (wide) 18 else 12)
-                val padV = dp(if (wide) 14 else 10)
-                val tag = TextView(act)
-                tag.text = "●  on call"
-                tag.setTextColor(Color.WHITE)
-                tag.alpha = 0.8f
-                tag.textSize = if (wide) 13f else 11f
-                tag.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                tag.setSingleLine(true)
-                callPage.addView(tag, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START)
-                    .apply { setMargins(padH, padV, padH, 0) })
-
-                callTimer.setTextColor(Color.WHITE)
-                callTimer.textSize = if (wide) 44f else 30f
-                callTimer.includeFontPadding = false
-                callTimer.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-                callTimer.letterSpacing = -0.02f
-                callTimer.setSingleLine(true)
-                callPage.addView(callTimer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                    if (wide) Gravity.TOP or Gravity.END else Gravity.CENTER_VERTICAL or Gravity.START)
-                    .apply { setMargins(padH, if (wide) padV else 0, padH, 0) })
-
                 callWho.setTextColor(Color.WHITE)
-                callWho.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                callWho.typeface = bold
+                callWho.isAllCaps = true
+                callWho.includeFontPadding = false
                 callWho.setSingleLine(true)
                 callWho.ellipsize = TextUtils.TruncateAt.END
-                callWho.includeFontPadding = false
-                callWho.textSize = if (wide) 32f else 18f
-                callPage.addView(callWho, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START)
-                    .apply { setMargins(padH, 0, padH, padV + dp(4)) })
-
+                callWho.textSize = if (wide) 40f else 24f
+                val line = LinearLayout(act)
+                line.orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+                line.gravity = Gravity.CENTER
+                line.setPadding(dp(14), dp(8), dp(14), dp(8))
+                line.addView(callWho, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    .apply { if (wide) marginEnd = dp(14) })
+                line.addView(callTimer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    .apply { if (!wide) topMargin = dp(4) })
+                callWho.maxWidth = (tw * (if (wide) 0.55f else 0.85f)).toInt()
+                callPage.addView(line, match())
             }
             callPage.visibility = View.INVISIBLE
             addView(callPage, match())
