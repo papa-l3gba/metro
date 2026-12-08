@@ -40,7 +40,7 @@ object HaFace {
             typeface = Typeface.create(face, Typeface.NORMAL)
         }
         val w = FrameLayout(ctx)
-        val count = tv(if (small) 30f else if (wide) 58f else 50f, "sans-serif-thin")
+        val count = tv(if (small) 30f else if (wide) 52f else 40f, "sans-serif-light")
         val what = tv(if (small) 11f else if (wide) 18f else 16f, "sans-serif")
 
         if (small) {
@@ -66,25 +66,36 @@ object HaFace {
         tlp.setMargins(dp(12f), dp(10f), dp(12f), 0)
         w.addView(top, tlp)
 
-        // bottom: big number, and beside it what it means and which ones
-        val row = LinearLayout(ctx)
-        row.gravity = Gravity.BOTTOM
-        row.addView(count, LinearLayout.LayoutParams(WRAP, WRAP).also { it.bottomMargin = -dp(4f) })
-        val side = LinearLayout(ctx)
-        side.orientation = LinearLayout.VERTICAL
-        side.addView(what)
+        // bottom: the big number with what it means (and which ones). Nothing may touch the
+        // edges (Ludwig: it was cut): normal font padding, no negative margins.
+        count.includeFontPadding = true
+        count.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
         val names = tv(if (wide) 15f else 13f, "sans-serif-light", 0.85f)
         names.setSingleLine(false)
-        names.maxLines = 2
-        names.setPadding(0, dp(2f), 0, 0)
-        side.addView(names)
-        row.addView(side, LinearLayout.LayoutParams(0, WRAP, 1f).also {
-            it.leftMargin = dp(10f)
-            it.bottomMargin = dp(2f)
-        })
+        names.maxLines = if (wide) 2 else 1
+        names.setPadding(0, dp(1f), 0, 0)
+        val block: LinearLayout
+        if (wide) {
+            // wide: number on the left, words beside it, centred on each other
+            block = LinearLayout(ctx)
+            block.gravity = Gravity.CENTER_VERTICAL
+            block.addView(count)
+            val side = LinearLayout(ctx)
+            side.orientation = LinearLayout.VERTICAL
+            side.addView(what)
+            side.addView(names)
+            block.addView(side, LinearLayout.LayoutParams(0, WRAP, 1f).also { it.leftMargin = dp(12f) })
+        } else {
+            // medium: Windows Phone stack, number then words, all at the bottom left
+            block = LinearLayout(ctx)
+            block.orientation = LinearLayout.VERTICAL
+            block.addView(count)
+            block.addView(what)
+            block.addView(names)
+        }
         val blp = FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM)
         blp.setMargins(dp(12f), 0, dp(12f), dp(10f))
-        w.addView(row, blp)
+        w.addView(block, blp)
         return Views(w, count, what, names)
     }
 
