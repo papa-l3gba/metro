@@ -1600,13 +1600,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         HaPage hp = new HaPage();
         hp.doors = doors;
         hp.count = text(small ? 30 : wide ? 52 : 46, true);
-        hp.what = text(small ? 10 : 14, false);
+        hp.what = text(small ? 12 : wide ? 20 : 18, false); // Ludwig: was too small
         col.addView(hp.count);
         col.addView(hp.what);
         if (!small) {
-            hp.names = text(wide ? 13 : 12, true);
+            hp.names = text(wide ? 17 : 15, true);
             hp.names.setSingleLine(false);
-            hp.names.setMaxLines(wide ? 2 : 3);
+            hp.names.setMaxLines(2);
             hp.names.setAlpha(0.85f);
             hp.names.setPadding(0, dp(3), 0, 0);
             col.addView(hp.names);
