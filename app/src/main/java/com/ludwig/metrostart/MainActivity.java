@@ -3518,7 +3518,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             if (ClockFace.weatherTapped()) {
                 // tap the weather: the phone's weather app (Samsung Weather, Ludwig), else our forecast
                 Intent wx = WeatherApp.launchIntent(this);
-                if (wx != null && startFrom(wx, tile, null)) return;
+                if (wx != null) {
+                    launchGlyph = glyphFor(wx.getComponent() != null ? wx.getComponent().getPackageName() : wx.getPackage(), tile);
+                    boolean ok = startFrom(wx, tile, null);
+                    launchGlyph = null;
+                    if (ok) return;
+                }
                 Forecast.show(this);
                 return;
             }
@@ -3529,7 +3534,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 if (cp != null) {
                     for (AppEntry ae : apps) {
                         if (cp.equals(ae.pkg)) {
+                            launchGlyph = glyphFor(cp, tile);
                             launch(ae, tile);
+                            launchGlyph = null;
                             return;
                         }
                     }
@@ -4768,6 +4775,28 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     // All timings, scales and radii are in Motion.java.
 
     Motion.LaunchLayer launchLayer;
+    /** When set, the open card shows this icon instead of a picture of the tile (clock tile). */
+    Bitmap launchGlyph;
+
+    /** The tile glyph of the app [pkg], sized for [from], or null. */
+    Bitmap glyphFor(String pkg, View from) {
+        if (pkg == null || from == null) return null;
+        int g = (int) (Math.min(from.getWidth(), from.getHeight()) * 0.4f);
+        if (g <= 0) return null;
+        for (AppEntry ae : apps) {
+            if (!pkg.equals(ae.pkg)) continue;
+            Bitmap b = TileIcons.INSTANCE.render(pm, ae.icon, g, null, whiteIcons);
+            if (b != null) return b;
+        }
+        try {
+            // not in the app list (Samsung Weather can be hidden): its own icon
+            return TileIcons.INSTANCE.render(pm, pm.getApplicationIcon(pkg), g, null, whiteIcons);
+        } catch (Exception ignored) {
+        }
+        // nothing to show: a plain card, never a stretched picture of the clock
+        return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+    }
+
     final Runnable launchSafety = () -> {
         if (launchLayer != null && resumed) endLaunchTransition();
     };
@@ -4811,6 +4840,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
         } catch (Throwable ignored) {
             snap = null;
+        }
+        if (launchGlyph != null && from.getWidth() > 0 && from.getHeight() > 0) {
+            // a live face (the clock) would stretch: grow the app's icon instead, like an app tile
+            snap = LaunchGlyph.INSTANCE.card(launchGlyph, from.getWidth(), from.getHeight());
         }
 
         Motion.LaunchLayer l = new Motion.LaunchLayer(this, r, snap, color, this::setHomeProgress);
