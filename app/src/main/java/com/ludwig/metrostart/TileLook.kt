@@ -1,6 +1,7 @@
 package com.ludwig.metrostart
 
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 
 /**
  * How tiles sit on the background. The background (your picture, a gradient or the phone's
@@ -32,4 +33,20 @@ object TileLook {
 
     fun amoled(wall: String?, glass: Boolean, alphaPct: Int): Boolean =
         !hasBackground(wall) && !glass && alphaPct >= 100
+
+    /**
+     * The modern style (Ludwig: contour like the new Samsung update): a softly rounded dark card
+     * on AMOLED black, tinted with the tile's colour, with a thin contour in that colour.
+     */
+    fun modernBg(c: Int, radius: Float, stroke: Int): GradientDrawable = GradientDrawable().apply {
+        cornerRadius = radius
+        setColor(mix(c, Color.BLACK, 0.8f))
+        setStroke(stroke, mix(c, Color.WHITE, 0.25f))
+    }
+
+    private fun mix(a: Int, b: Int, t: Float): Int = Color.rgb(
+        (Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(),
+        (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(),
+        (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt(),
+    )
 }
