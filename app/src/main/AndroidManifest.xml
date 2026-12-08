@@ -118,5 +118,19 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <!-- Double-tap empty space on Start to turn the screen off (Android 9+). Reads nothing. -->
+        <service
+            android:name=".LockService"
+            android:exported="false"
+            android:label="Fenêtres double-tap to lock"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/lock_service" />
+        </service>
     </application>
 </manifest>

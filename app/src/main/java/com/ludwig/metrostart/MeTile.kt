@@ -695,20 +695,20 @@ object MeTile {
             } else {
                 val col = LinearLayout(act)
                 col.orientation = LinearLayout.VERTICAL
-                col.setPadding(dp(10), dp(9), dp(40), dp(24))
+                col.setPadding(dp(10), dp(9), dp(14), dp(24))
                 val head = LinearLayout(act)
                 head.gravity = Gravity.CENTER_VERTICAL
-                head.addView(icon, LinearLayout.LayoutParams(dp(18), dp(18)))
+                head.addView(icon, LinearLayout.LayoutParams(dp(if (wide) 22 else 18), dp(if (wide) 22 else 18)))
                 app.setTextColor(Color.WHITE)
                 app.alpha = 0.85f
-                app.textSize = 12f
+                app.textSize = if (wide) 15f else 12f
                 app.setSingleLine(true)
                 app.ellipsize = TextUtils.TruncateAt.END
                 app.setPadding(dp(6), 0, 0, 0)
                 head.addView(app, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 col.addView(head)
                 title.setTextColor(Color.WHITE)
-                title.textSize = if (wide) 18f else 15f
+                title.textSize = if (wide) 23f else 16f
                 title.setSingleLine(true)
                 title.ellipsize = TextUtils.TruncateAt.END
                 title.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
@@ -716,10 +716,10 @@ object MeTile {
                 col.addView(title)
                 text.setTextColor(Color.WHITE)
                 text.alpha = 0.88f
-                text.textSize = if (wide) 14f else 13f
+                text.textSize = if (wide) 18f else 14f
                 text.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
                 text.ellipsize = TextUtils.TruncateAt.END
-                text.maxLines = ((th / d - 76f) / 17f).toInt().coerceIn(1, 10)
+                text.maxLines = (if (wide) (th / d - 92f) / 23f else (th / d - 80f) / 18f).toInt().coerceIn(1, 10)
                 text.setPadding(0, dp(2), 0, 0)
                 col.addView(text)
                 addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -734,7 +734,7 @@ object MeTile {
                 }
                 counter.setTextColor(Color.WHITE)
                 counter.alpha = 0.8f
-                counter.textSize = 12f
+                counter.textSize = if (wide) 15f else 12f
                 // tap "2/5" to see every notification at once in a list (tableau's little arrow)
                 counter.setPadding(dp(8), dp(6), dp(2), dp(2))
                 counter.setOnClickListener { showHub(act, this) }

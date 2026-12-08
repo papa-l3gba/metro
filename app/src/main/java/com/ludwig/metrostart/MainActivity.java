@@ -215,7 +215,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         boolean liveSong;   // page 1 shows the song playing right now (not a past one)
         String lastShown;
         String appLabel;
-        EqBars eq;
+        PlayBars eq;
         String notif;       // app tile that flips to its newest notification (NotifStore)
     }
 
@@ -779,8 +779,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
     }
 
-    /** The background stays still; glass tiles just redraw the blurred bit of it that is now behind them. */
+    /** Glass tiles redraw the blurred bit of it that is now behind them. */
     void parallax() {
+        Parallax.apply(this); // the background drifts slowly behind the tiles
         if (!glass) return;
         for (int i = 0; i < frosted.size(); i++) frosted.get(i).invalidate();
     }
@@ -2119,14 +2120,14 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         l.pages = new View[]{front, song};
         l.player = e.pkg;
         l.appLabel = e.label;
-        EqBars eq = new EqBars(this);
+        PlayBars eq = new PlayBars(this);
         eq.setVisibility(View.GONE);
         int ew = dp(small ? 14 : 20), eh = dp(small ? 12 : 16);
         FrameLayout.LayoutParams elp = new FrameLayout.LayoutParams(ew, eh,
                 small ? Gravity.BOTTOM | Gravity.END : Gravity.TOP | Gravity.END);
         elp.setMargins(0, dp(small ? 0 : 8), dp(small ? 5 : 9), dp(small ? 5 : 0));
         front.addView(eq, elp);
-        if (front.getChildCount() > 0 && front.getChildAt(0) instanceof ImageView) eq.pulse = front.getChildAt(0);
+        if (front.getChildCount() > 0 && front.getChildAt(0) instanceof ImageView) eq.setPulse(front.getChildAt(0));
         l.eq = eq;
         l.pArt = art;
         l.pTitle = ti;
@@ -3480,6 +3481,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), tile, null)) return;
                 }
             }
+            if (ClockFace.weatherTapped()) {
+                Forecast.show(this); // tap the weather: the forecast; tap the time: alarms
+                return;
+            }
             startFrom(new Intent(AlarmClock.ACTION_SHOW_ALARMS)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), tile, null);
         } else if (pin.key.equals(MUSIC)) {
@@ -3537,7 +3542,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 addBadges((FrameLayout) v, p);
             } else {
                 v.setTranslationZ(0);
-                v.animate().rotationX(0).rotationY(0).scaleX(0.9f).scaleY(0.9f).alpha(0.6f)
+                // Windows Phone: the other tiles step back a little but keep their own colours (not grey)
+                v.animate().rotationX(0).rotationY(0).scaleX(0.94f).scaleY(0.94f).alpha(0.88f)
                         .setDuration(150).start();
             }
         }
@@ -3618,6 +3624,18 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             acts.add(() -> renameFolder(pin.key));
             labels.add("unpack folder");
             acts.add(() -> unpackFolder(pin));
+        }
+        if (appE != null) {
+            // Ludwig: hold a tile to get to Android's app info page
+            labels.add("app info");
+            acts.add(() -> {
+                exitEdit();
+                try {
+                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:" + appE.pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                } catch (Exception ignored) {
+                }
+            });
         }
         labels.add("unpin");
         acts.add(() -> {
@@ -4361,6 +4379,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     @SuppressWarnings({"WrongConstant", "JavaReflectionMemberAccess"})
     /** Returns true once the pull fired, so the touched tile is cancelled instead of opening. */
     boolean handlePull(MotionEvent ev) {
+        LockService.onStartTouch(this, ev); // double-tap empty space: screen off
         int act = ev.getActionMasked();
         if (act == MotionEvent.ACTION_DOWN) {
             pullStartY = startScroll.getScrollY() == 0 && !editMode && page == 0 ? ev.getRawY() : -1;
