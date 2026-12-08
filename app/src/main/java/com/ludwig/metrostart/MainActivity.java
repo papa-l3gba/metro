@@ -353,6 +353,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     boolean musicIdle = true;
     boolean covers;
     boolean glass;  // modern glass tile style
+    boolean modern; // rounded dark cards with a thin coloured contour (new Samsung look)
     String wall;    // background: black, glow, ocean, sunset, aurora, graphite or picture
     Bitmap wallBitmap; // the picture, decoded once at screen size
     Bitmap frost;      // small blurred copy of the background that glass tiles show through
@@ -446,6 +447,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         motion = sp.getBoolean("motion", true);
         covers = sp.getBoolean("covers", true);
         glass = sp.getBoolean("glass", false);
+        modern = !glass && sp.getBoolean("modern", false);
         dockOn = sp.getBoolean("dock", true);
         slideSec = sp.getInt("slideSec", new int[]{20, 12, 7}[Math.max(0, Math.min(2, sp.getInt("liveSpeed", 1)))]);
         badges = sp.getBoolean("badges", true);
@@ -1403,7 +1405,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         paintTile(t, colorFor(pin.key));
         // sliding pages must never draw outside their own tile
         t.setClipChildren(true);
-        t.setOutlineProvider(glass ? rounded() : ViewOutlineProvider.BOUNDS);
+        t.setOutlineProvider(glass || modern ? rounded() : ViewOutlineProvider.BOUNDS);
         t.setClipToOutline(true);
 
         if (pin.key.equals(CLOCK)) {
@@ -1908,7 +1910,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             // then the same black gutter as between app tiles, then the info panel.
             tile.setBackgroundColor(Color.TRANSPARENT);
             paintTile(musicArt, colorFor(pin.key));
-            if (glass) {
+            if (glass || modern) {
                 musicArt.setOutlineProvider(rounded());
                 musicArt.setClipToOutline(true);
             }
@@ -4302,6 +4304,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** Classic flat Metro colour, or frosted glass that blurs the background behind the tile. */
     void paintTile(View v, int c) {
+        if (modern) {
+            v.setBackground(TileLook.INSTANCE.modernBg(c, dp(20), Math.max(1, Math.round(dp(1) * 1.5f))));
+            return;
+        }
         if (!glass || "system".equals(wall)) {
             v.setBackgroundColor(tileBg(c));
             return;
@@ -4311,7 +4317,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     ViewOutlineProvider rounded() {
-        final float r = dp(14);
+        final float r = dp(modern ? 20 : 14);
         return new ViewOutlineProvider() {
             @Override
             public void getOutline(View v, android.graphics.Outline o) {
@@ -5334,11 +5340,16 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             showMenu("background", labels, acts, sel);
         });
 
-        settingsItem(col, "tile style", glass ? "glass, frosted see-through tiles" : "classic, flat windows phone tiles", 0, () -> {
-            glass = !glass;
-            sp.edit().putBoolean("glass", glass).apply();
-            // choosing glass puts the background on black (Ludwig)
-            if (glass && !"black".equals(wall)) { wall = "black"; sp.edit().putString("wall", "black").apply(); }
+        settingsItem(col, "tile style", glass ? "glass, frosted see-through tiles"
+                : modern ? "modern, rounded dark tiles with a coloured contour"
+                : "classic, flat windows phone tiles", 0, () -> {
+            // classic -> glass -> modern -> classic
+            if (glass) { glass = false; modern = true; }
+            else if (modern) { modern = false; }
+            else { glass = true; }
+            sp.edit().putBoolean("glass", glass).putBoolean("modern", modern).apply();
+            // glass and modern sit on AMOLED black (Ludwig)
+            if ((glass || modern) && !"black".equals(wall)) { wall = "black"; sp.edit().putString("wall", "black").apply(); }
             applyBackground();
             rebuildStart();
             animateTilesIn();
@@ -5355,9 +5366,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 setWall(back);
             } else {
                 sp.edit().putString("wallBeforeAmoled", wall).putInt("tileSeeBeforeAmoled", tileAlpha)
-                        .putInt("tileSee", 100).putBoolean("glass", false).apply();
+                        .putInt("tileSee", 100).putBoolean("glass", false).putBoolean("modern", false).apply();
                 tileAlpha = 100;
                 glass = false;
+                modern = false;
                 setWall("black");
             }
             rebuildStart();
