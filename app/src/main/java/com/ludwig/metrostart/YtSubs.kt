@@ -431,9 +431,12 @@ object YtSubs {
                 return
             }
             val h = height.toFloat()
+            // short, crisp push so two videos never sit half over each other for long
+            cur.animate().cancel()
+            nxt.animate().cancel()
             nxt.translationY = h
-            nxt.animate().translationY(0f).setDuration(900).setInterpolator(DecelerateInterpolator(2.2f)).start()
-            cur.animate().translationY(-h).setDuration(900).setInterpolator(DecelerateInterpolator(2.2f))
+            nxt.animate().translationY(0f).setDuration(420).setInterpolator(DecelerateInterpolator(2.2f)).start()
+            cur.animate().translationY(-h).setDuration(420).setInterpolator(DecelerateInterpolator(2.2f))
                 .withEndAction { if (shown !== cur) { cur.visibility = View.INVISIBLE; cur.translationY = 0f } }.start()
         }
     }
@@ -453,17 +456,20 @@ object YtSubs {
             img.scaleType = ImageView.ScaleType.CENTER_CROP
             addView(img, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
             val fade = View(ctx)
-            fade.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x00000000, 0x00000000, 0x66000000, 0xE6000000.toInt()))
+            fade.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x00000000, 0x00000000, 0x33000000, 0x99000000.toInt()))
             addView(fade, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
             val col = LinearLayout(ctx)
             col.orientation = LinearLayout.VERTICAL
-            col.setPadding(dp(10), 0, dp(10), dp(8))
+            col.setPadding(dp(10), dp(6), dp(10), dp(7))
+            // a solid dark band under the words, so they read on any thumbnail
+            col.setBackgroundColor(0xC8000000.toInt())
             val big = size == 'w' || size == 'l' || size == 'f'
             title.setTextColor(Color.WHITE)
             title.textSize = if (big) 14f else 12f
-            title.maxLines = 3
             title.ellipsize = TextUtils.TruncateAt.END
             title.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            title.setShadowLayer(4f, 0f, 1f, 0xAA000000.toInt())
+            title.maxLines = 2
             col.addView(title)
             sub.setTextColor(0xCCFFFFFF.toInt())
             sub.textSize = if (big) 12f else 10f

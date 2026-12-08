@@ -5863,7 +5863,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         text.addView(t);
         TextView v = new TextView(this);
         v.setText(value);
-        v.setTextColor(action == null ? DIM_TEXT : accent);
+        v.setTextColor(action == null ? DIM_TEXT : myAccent()); // always your chosen accent, not the album colour
         v.setTextSize(14);
         text.addView(v);
         item.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
