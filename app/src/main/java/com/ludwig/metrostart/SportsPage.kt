@@ -114,6 +114,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     private val list = LinearLayout(act)
     private val status = TextView(act)
     private val addTeam = TextView(act)
+    private val pinTeam = TextView(act)
 
     private val tick = object : Runnable {
         override fun run() {
@@ -169,6 +170,13 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         addTeam.setPadding(0, dp(12), 0, dp(4))
         addTeam.setOnClickListener { pickTeamLeague() }
         col.addView(addTeam)
+        pinTeam.text = "+ team tile on start"
+        pinTeam.setTextColor(Color.WHITE)
+        pinTeam.textSize = 20f
+        pinTeam.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        pinTeam.setPadding(0, dp(4), 0, dp(4))
+        pinTeam.setOnClickListener { SportTile.pinMenu(act) }
+        col.addView(pinTeam)
 
         list.orientation = LinearLayout.VERTICAL
         col.addView(list)
@@ -471,6 +479,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         tabAll.setTextColor(if (mine) 0xFF5A5A5A.toInt() else Color.WHITE)
         tabMine.setTextColor(if (mine) Color.WHITE else 0xFF5A5A5A.toInt())
         addTeam.visibility = if (mine) View.VISIBLE else View.GONE
+        pinTeam.visibility = if (mine && teams.isNotEmpty()) View.VISIBLE else View.GONE
         list.removeAllViews()
 
         val teams = followed().map { it.second }.toSet()
@@ -690,6 +699,14 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         for (s in listOf(m.home, m.away)) {
             labels.add(if (isFollowed(s.id)) "stop following ${s.name}" else "follow ${s.name}")
             acts.add(Runnable { toggleFollow(m.league, s) })
+        }
+        for (s in listOf(m.home, m.away)) {
+            labels.add("pin ${s.name} to start")
+            acts.add(Runnable {
+                if (!isFollowed(s.id)) toggleFollow(m.league, s)
+                act.pinSpecial(SportTile.key(m.league.slug, s.id), 'w')
+                act.pager.setPage(0, true)
+            })
         }
         labels.add("search on google")
         acts.add(Runnable { open(m, null) })

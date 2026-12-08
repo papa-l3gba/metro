@@ -1249,7 +1249,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     boolean valid(Pin p) {
         return p.key.equals(CLOCK) || p.key.equals(MUSIC) || p.key.equals(PEOPLE)
-                || p.key.equals(ME)
+                || p.key.equals(ME) || SportTile.INSTANCE.isTeam(p.key)
                 || (WidgetTiles.isWidget(p.key) && WidgetTiles.INSTANCE.exists(this, p.key))
                 || p.key.equals(PHOTOS) || p.key.equals(SYSTEM) || byKey.containsKey(p.key)
                 || (isFolder(p.key) && !folderApps(p.key).isEmpty());
@@ -1414,6 +1414,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             buildPeopleTile(t, pin, tw, th);
         } else if (pin.key.equals(ME)) {
             MeTile.build(this, t, pin.size, tw, th);
+        } else if (SportTile.INSTANCE.isTeam(pin.key)) {
+            SportTile.INSTANCE.build(this, t, pin.key, pin.size, tw, th);
 
         } else if (WidgetTiles.isWidget(pin.key)) {
             View wv = WidgetTiles.INSTANCE.view(this, pin.key, tw, th);
@@ -3533,6 +3535,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             else openPlayer(tile);
         } else if (pin.key.equals(ME)) {
             MeTile.tap(this, tile);
+        } else if (SportTile.INSTANCE.isTeam(pin.key)) {
+            pager.setPage(-2, true); // the sports page
 
         } else if (pin.key.equals(PEOPLE)) {
             if (!PeopleTile.INSTANCE.allowed(this)) {
@@ -4009,6 +4013,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (key.equals(SYSTEM)) return "battery & volume";
         if (key.equals(PEOPLE)) return "people";
         if (key.equals(ME)) return "me";
+        if (SportTile.INSTANCE.isTeam(key)) return SportTile.INSTANCE.title(this, key);
         if (WidgetTiles.isWidget(key)) return WidgetTiles.INSTANCE.title(this, key);
         if (isFolder(key)) return folderName(key);
         AppEntry e = byKey.get(key);
@@ -4021,7 +4026,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         Integer c = customColors.get(key);
         if (c != null) return c;
         if (key.equals(CLOCK) || key.equals(MUSIC) || key.equals(WEATHER) || key.equals(PHOTOS)
-                || key.equals(SYSTEM) || key.equals(PEOPLE) || key.equals(ME)
+                || key.equals(SYSTEM) || key.equals(PEOPLE) || key.equals(ME) || SportTile.INSTANCE.isTeam(key)
                 || WidgetTiles.isWidget(key) || isFolder(key)) {
             return accent;
         }
@@ -5620,6 +5625,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
             refresh.run();
         });
+        settingsItem(col, "team tile", "a team you follow: next match or live score. tap to pin", 0,
+                () -> SportTile.INSTANCE.pinMenu(this));
         settingsItem(col, "people tile", isPinned(PEOPLE)
                 ? (PeopleTile.INSTANCE.allowed(this) ? "pinned to start. tap to remove it" : "needs contacts access. tap to allow")
                 : "your contacts' photos, shuffling. tap to pin", 0, () -> {
