@@ -1203,6 +1203,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     // small tiles are exactly one medium tile, a wide tile is two mediums side by side and a large
     // tile is two wides stacked. Cells are square, so tall phones never stretch a tile.
     int spanW(Pin p) {
+        // the wide music card takes the whole row (cover + player), two cells tall
+        if (p.key.equals(MUSIC) && p.size == 'w') return cols;
         return TileGrid.INSTANCE.spanW(p.size, cols);
     }
 
