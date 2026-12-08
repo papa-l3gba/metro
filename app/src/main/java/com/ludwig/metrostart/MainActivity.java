@@ -4259,6 +4259,26 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         accent = to;
         autoColors.clear();
         repaintTiles();
+        repaintAppList();
+    }
+
+    /** Ludwig: the app list changes colour with the theme, like the tiles (album cover included). */
+    void repaintAppList() {
+        if (allList == null) return;
+        for (int i = 0; i < allList.getChildCount(); i++) {
+            View row = allList.getChildAt(i);
+            if (!(row instanceof ViewGroup) || ((ViewGroup) row).getChildCount() == 0) continue;
+            View box = ((ViewGroup) row).getChildAt(0);
+            Object tag = box.getTag();
+            if (tag instanceof AppEntry) {
+                box.setBackgroundColor(listColor((AppEntry) tag));
+            } else if ("letter".equals(tag) && box instanceof TextView) {
+                ((TextView) box).setTextColor(accent);
+                if (box.getBackground() instanceof GradientDrawable) {
+                    ((GradientDrawable) box.getBackground()).setStroke(dp(2), accent);
+                }
+            }
+        }
     }
 
     /** Recolours every tile in place (no rebuild), used when the accent follows the song. */
@@ -4611,14 +4631,15 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         row.setPadding(0, dp(12), 0, dp(4));
         TextView box = new TextView(this);
         box.setText(String.valueOf(ch).toLowerCase(Locale.ROOT));
-        box.setTextColor(myAccent());
+        box.setTextColor(accent); // follows the live accent (album cover too), like the tiles
         box.setTextSize(26);
         box.setGravity(Gravity.BOTTOM | Gravity.START);
         box.setPadding(dp(6), 0, 0, dp(2));
         box.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         GradientDrawable border = new GradientDrawable();
-        border.setStroke(dp(2), myAccent());
+        border.setStroke(dp(2), accent);
         box.setBackground(border);
+        box.setTag("letter");
         box.setOnClickListener(v -> showJumpGrid());
         row.addView(box, new LinearLayout.LayoutParams(dp(50), dp(50)));
         return row;
@@ -4631,6 +4652,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
         FrameLayout box = new FrameLayout(this);
         box.setBackgroundColor(listColor(e));
+        box.setTag(e); // so the list can be recoloured in place when the accent changes
         addGlyph(box, e, dp(32), Gravity.CENTER);
         row.addView(box, new LinearLayout.LayoutParams(dp(50), dp(50)));
 
@@ -4684,7 +4706,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             t.setGravity(Gravity.BOTTOM | Gravity.START);
             t.setPadding(dp(8), 0, 0, dp(4));
             t.setTextColor(has ? Color.WHITE : 0xFF4A4A4A);
-            t.setBackgroundColor(has ? myAccent() : 0xFF1A1A1A);
+            t.setBackgroundColor(has ? accent : 0xFF1A1A1A);
             if (has) {
                 t.setOnClickListener(v -> {
                     dlg.dismiss();
