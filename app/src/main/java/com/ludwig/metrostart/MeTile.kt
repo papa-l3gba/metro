@@ -304,7 +304,8 @@ object MeTile {
         val bg = act.accent
         val key = "$pkg@$bg"
         tones[key]?.let { return it }
-        val raw = TileColors.brand(pkg) ?: TileColors.fromIcon(appIcon(act, pkg)) ?: Color.WHITE
+        // no brand colour: a lighter accent (Ludwig)
+        val raw = TileColors.brand(pkg) ?: TileColors.fromIcon(appIcon(act, pkg)) ?: blend(bg or 0xFF000000.toInt(), Color.WHITE, 0.55f)
         var c = raw or 0xFF000000.toInt()
         var mix = 0f
         while (contrast(c, bg) < 2.4 && mix < 0.85f) {
@@ -961,7 +962,8 @@ object MeTile {
         val app = TextView(act)
         val time = DateFormat.getTimeFormat(act).format(Date(n.time))
         app.text = (appLabel(act, n.pkg) + "  " + time).uppercase()
-        app.setTextColor(MainActivity.DIM_TEXT)
+        app.setTextColor(appTone(act, n.pkg))
+        app.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
         app.textSize = 12f
         app.setPadding(dp(8), 0, 0, 0)
         head.addView(app)
