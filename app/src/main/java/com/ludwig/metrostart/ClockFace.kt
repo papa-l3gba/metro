@@ -151,13 +151,16 @@ object ClockFace {
                 val left = LinearLayout(act)
                 left.orientation = LinearLayout.VERTICAL
                 left.gravity = Gravity.CENTER_VERTICAL
-                bx(time, if (full) 0.58f else 0.52f)
+                bx(time, if (full) 0.54f else 0.5f)
+                // modern, like Samsung's own widgets: a solid regular-weight time, not hairline thin
+                time.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+                time.letterSpacing = -0.02f
                 time.setPadding(0, 0, 0, 0)
                 time.setSingleLine(true)
                 time.includeFontPadding = false
                 left.addView(time, LinearLayout.LayoutParams(WRAP, WRAP).also { it.setMargins(-dp(2f), 0, 0, 0) })
-                date.alpha = 0.75f
-                date.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                date.alpha = 0.85f
+                date.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 date.setSingleLine(true)
                 // the whole date always shows: it shrinks a little rather than being cut
                 // (autosized text ignores the tile's later text scaling, so no / k here)
@@ -174,6 +177,7 @@ object ClockFace {
                 val g = (base * 0.2f).toInt()
                 row.addView(icon, LinearLayout.LayoutParams(g, g))
                 bx(temp, if (full) 0.3f else 0.25f)
+                temp.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
                 temp.setPadding(dp(6f), 0, 0, 0)
                 row.addView(temp)
                 col.addView(row, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
@@ -224,10 +228,10 @@ object ClockFace {
             val lc = Locale.getDefault()
             val clock = SimpleDateFormat(if (DateFormat.is24HourFormat(act)) "HH:mm" else "h:mm", lc)
             time.text = clock.format(now)
-            // "Tuesday, December 8, 2026", in the phone's own language
+            // "Tuesday, December 8" (no year, like Samsung's widgets), in the phone's own language
             date.text = if (medium) SimpleDateFormat("EEE d MMM", lc).format(now)
             else if (!fullRow) SimpleDateFormat("EEEE d MMMM", lc).format(now)
-            else java.text.DateFormat.getDateInstance(java.text.DateFormat.FULL, lc).format(now)
+            else SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(lc, "EEEEMMMMd"), lc).format(now)
 
             val w = act.weather
             when {
