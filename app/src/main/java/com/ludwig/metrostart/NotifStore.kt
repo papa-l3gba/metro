@@ -260,7 +260,8 @@ object NotifStore {
                     a.title?.toString()?.lowercase()?.let { t -> "read" in t || "comme lu" in t || "leído" in t || "leido" in t } == true
             },
             isMine,
-            n.category == Notification.CATEGORY_MESSAGE || !msgs.isNullOrEmpty() ||
+            n.category == Notification.CATEGORY_MESSAGE || n.category == Notification.CATEGORY_EMAIL || !msgs.isNullOrEmpty() ||
+                n.actions?.any { a -> (Build.VERSION.SDK_INT >= 28 && a.semanticAction == Notification.Action.SEMANTIC_ACTION_MARK_AS_READ) } == true ||
                 n.actions?.any { a -> a.remoteInputs?.any { it.allowFreeFormInput } == true } == true,
         )
     }
