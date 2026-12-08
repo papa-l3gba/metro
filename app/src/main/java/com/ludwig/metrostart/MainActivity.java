@@ -1289,8 +1289,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     int[] place(boolean[][] occ, int cw, int ch) {
+        // Windows Phone packing: medium and bigger tiles snap to the 2x2 block grid, so four
+        // small tiles always fill one medium slot and rows close up without odd holes
+        boolean block = cw >= 2 || ch >= 2;
         for (int r = 0; r < occ.length - 4; r++) {
+            if (block && r % 2 != 0) continue;
             for (int c = 0; c <= cols - cw; c++) {
+                if (block && c % 2 != 0) continue;
                 boolean ok = true;
                 for (int rr = r; rr < r + ch && ok; rr++) {
                     for (int cc = c; cc < c + cw; cc++) {
