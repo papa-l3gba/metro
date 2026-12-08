@@ -297,6 +297,44 @@ object MeTile {
         if (n.autoCancel) NotifStore.dismiss(n.key)
     }
 
+    private val tones = HashMap<String, Int>()
+
+    /** The app's brand colour, lifted toward white until it reads clearly on the tile colour. */
+    private fun appTone(act: MainActivity, pkg: String): Int {
+        val bg = act.accent
+        val key = "$pkg@$bg"
+        tones[key]?.let { return it }
+        val raw = TileColors.brand(pkg) ?: TileColors.fromIcon(appIcon(act, pkg)) ?: Color.WHITE
+        var c = raw or 0xFF000000.toInt()
+        var mix = 0f
+        while (contrast(c, bg) < 2.4 && mix < 0.85f) {
+            mix += 0.15f
+            c = blend(raw or 0xFF000000.toInt(), Color.WHITE, mix)
+        }
+        tones[key] = c
+        return c
+    }
+
+    private fun blend(a: Int, b: Int, t: Float): Int = Color.rgb(
+        (Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(),
+        (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(),
+        (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt(),
+    )
+
+    private fun lum(c: Int): Double {
+        fun ch(v: Int): Double {
+            val x = v / 255.0
+            return if (x <= 0.03928) x / 12.92 else Math.pow((x + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * ch(Color.red(c)) + 0.7152 * ch(Color.green(c)) + 0.0722 * ch(Color.blue(c))
+    }
+
+    private fun contrast(a: Int, b: Int): Double {
+        val la = lum(a)
+        val lb = lum(b)
+        return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
+    }
+
     private fun appIcon(ctx: Context, pkg: String): Drawable? =
         runCatching { ctx.packageManager.getApplicationIcon(pkg) }.getOrNull()
 
@@ -721,9 +759,11 @@ object MeTile {
                 val head = LinearLayout(act)
                 head.gravity = Gravity.CENTER_VERTICAL
                 // no app icon on the card (Ludwig): just the app's name
+                // two tones (Ludwig): app name in its brand colour, bold condensed caps; the rest white
                 app.setTextColor(Color.WHITE)
-                app.alpha = 0.85f
-                app.textSize = if (wide) 12f else 10f
+                app.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+                app.letterSpacing = 0.04f
+                app.textSize = if (wide) 14f else 11f
                 app.setSingleLine(true)
                 app.ellipsize = TextUtils.TruncateAt.END
                 app.setPadding(0, 0, 0, 0)
@@ -864,7 +904,8 @@ object MeTile {
             key = n.key
             icon.setImageDrawable(appIcon(act, n.pkg))
             if (small) return
-            app.text = appLabel(act, n.pkg).lowercase()
+            app.text = appLabel(act, n.pkg).uppercase()
+            app.setTextColor(appTone(act, n.pkg))
             counter.text = if (total > 1) "${idx + 1}/$total" else ""
             replyBtn.visibility = if (n.reply != null) View.VISIBLE else View.GONE
             title.text = n.title.ifBlank { n.text }
