@@ -1291,7 +1291,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             if (!valid(pin)) continue;
             int haBefore = haPages.size();
             int tw = spanW(pin) * unit + (spanW(pin) - 1) * gap;
-            int th = spanH(pin) * unit + (spanH(pin) - 1) * gap;
+            int th = spanH(pin) * unit + (spanH(pin) - 1) * gap + clockExtra(pin);
             View t = makeTile(pin, tw, th);
             if (pin.key.equals(CLOCK) || pin.key.equals(MUSIC) || pin.key.equals(SYSTEM) || haPages.size() > haBefore) {
                 // compact info tiles on the smaller 6 and 8 column grids
@@ -1314,6 +1314,14 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         refreshDock();
     }
 
+    /**
+     * Ludwig: the clock is a little taller than the other wide tiles. Only when it spans the whole
+     * row, so everything under it just moves down by the same amount and no hole opens beside it.
+     */
+    int clockExtra(Pin pin) {
+        return pin.key.equals(CLOCK) && spanW(pin) >= cols ? Math.round(unit * 0.4f) : 0;
+    }
+
     /** Places tiles on the grid in pin order. Tiles sit at translationX/Y so moves can animate. */
     void layoutTiles(boolean animate, View skip) {
         int rows = 0;
@@ -1326,14 +1334,24 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             spans.add(new int[]{spanW(pin), spanH(pin)});
         }
         List<int[]> packed = TilePacker.INSTANCE.pack(spans, cols);
+        // rows from the bottom of a full-width clock down get pushed by its extra height
+        int extraFrom = Integer.MAX_VALUE, extra = 0;
+        for (int k = 0; k < laid.size(); k++) {
+            int e = clockExtra(laid.get(k));
+            if (e > 0) {
+                extraFrom = packed.get(k)[0] + spanH(laid.get(k));
+                extra = e;
+                break;
+            }
+        }
         for (int k = 0; k < laid.size(); k++) {
             Pin pin = laid.get(k);
             View v = tileViews.get(pin);
             int cw = spanW(pin), ch = spanH(pin);
             int[] pos = packed.get(k);
             int x = margin + pos[1] * (unit + gap);
-            int y = gap + pos[0] * (unit + gap);
-            pinRects.put(pin, new Rect(x, y, x + cw * unit + (cw - 1) * gap, y + ch * unit + (ch - 1) * gap));
+            int y = gap + pos[0] * (unit + gap) + (pos[0] >= extraFrom ? extra : 0);
+            pinRects.put(pin, new Rect(x, y, x + cw * unit + (cw - 1) * gap, y + ch * unit + (ch - 1) * gap + clockExtra(pin)));
             rows = Math.max(rows, pos[0] + ch);
             if (v == skip) continue;
             if (animate) {
@@ -1345,7 +1363,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
         }
         // scrolling ends with the last row's bottom right at the screen bottom (or the dock)
-        canvasBase = gap + rows * (unit + gap) + dockSpace(); // one thin gap above the first row and under the last
+        canvasBase = gap + rows * (unit + gap) + extra + dockSpace(); // one thin gap above the first row and under the last
         canvas.setMinimumHeight(canvasBase + (editMode ? dp(240) : 0));
     }
 
