@@ -1262,14 +1262,21 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** Places tiles on the grid in pin order. Tiles sit at translationX/Y so moves can animate. */
     void layoutTiles(boolean animate, View skip) {
-        boolean[][] occ = new boolean[600][cols];
         int rows = 0;
         pinRects.clear();
+        List<Pin> laid = new ArrayList<>();
+        List<int[]> spans = new ArrayList<>();
         for (Pin pin : pins) {
+            if (tileViews.get(pin) == null) continue;
+            laid.add(pin);
+            spans.add(new int[]{spanW(pin), spanH(pin)});
+        }
+        List<int[]> packed = TilePacker.INSTANCE.pack(spans, cols);
+        for (int k = 0; k < laid.size(); k++) {
+            Pin pin = laid.get(k);
             View v = tileViews.get(pin);
-            if (v == null) continue;
             int cw = spanW(pin), ch = spanH(pin);
-            int[] pos = place(occ, cw, ch);
+            int[] pos = packed.get(k);
             int x = margin + pos[1] * (unit + gap);
             int y = gap + pos[0] * (unit + gap);
             pinRects.put(pin, new Rect(x, y, x + cw * unit + (cw - 1) * gap, y + ch * unit + (ch - 1) * gap));
@@ -1487,7 +1494,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         ll.setGravity(Gravity.BOTTOM | Gravity.START);
         ll.setPadding(dp(small ? 6 : 12), dp(6), dp(10), dp(small ? 6 : wide ? 8 : 10));
         clockTime = text(small ? 17 : wide ? 64 : 38, true);
-        if (!small) clockTime.setTypeface(Typeface.create("sans-serif-thin", Typeface.NORMAL));
         ll.addView(clockTime);
         if (!small) {
             clockDay = text(wide ? 17 : 13, true);
@@ -1503,6 +1509,33 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             ll.addView(clockDay);
         }
         front.addView(ll, match());
+        clockWx = null;
+        clockWxIcon = null;
+        clockNext = null;
+        if (wide) {
+            // Windows Phone glance info on the right: weather, then your next event today
+            LinearLayout info = new LinearLayout(this);
+            info.setOrientation(LinearLayout.VERTICAL);
+            info.setGravity(Gravity.BOTTOM | Gravity.END);
+            info.setPadding(0, dp(6), dp(12), dp(16));
+            LinearLayout wxRow = new LinearLayout(this);
+            wxRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+            clockWxIcon = new Icon(this, Icon.PARTLY, 0f);
+            wxRow.addView(clockWxIcon, new LinearLayout.LayoutParams(dp(22), dp(22)));
+            clockWx = text(20, true);
+            clockWx.setPadding(dp(6), 0, 0, 0);
+            wxRow.addView(clockWx);
+            info.addView(wxRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            clockNext = text(15, true);
+            clockNext.setGravity(Gravity.END);
+            clockNext.setAlpha(0.85f);
+            clockNext.setPadding(0, dp(3), 0, 0);
+            clockNext.setMaxWidth((int) (tw * 0.45f));
+            info.addView(clockNext, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            if (!Agenda.allowed(this)) clockNext.setVisibility(View.GONE);
+            front.addView(info, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
+        }
         if (small) {
             t.addView(front, match());
             return;
@@ -1760,6 +1793,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     void fillAgenda(List<Agenda.Event> evs) {
+        fillClockNext(evs);
         if (calList == null) return;
         calList.removeAllViews();
         Locale lc = Locale.getDefault();
@@ -1961,7 +1995,48 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     // ------------------------------------------------------------------ weather tile
 
+    TextView clockWx, clockNext;
+    Icon clockWxIcon;
+
+    /** Weather line on the clock card's front. */
+    void fillClockWeather() {
+        if (clockWx == null) return;
+        if (!weather.hasPlace()) {
+            clockWx.setText("set your city");
+            clockWxIcon.setType(Icon.PARTLY);
+        } else if (!weather.hasReading()) {
+            clockWx.setText("--°");
+            clockWxIcon.setType(Icon.CLOUD);
+        } else {
+            clockWx.setText(weather.temp() + "°  " + Weather.describe(weather.code()).toLowerCase(Locale.getDefault()));
+            clockWxIcon.setType(Weather.icon(weather.code(), weather.isDay()));
+        }
+    }
+
+    /** Next event today on the clock card's front. */
+    void fillClockNext(List<Agenda.Event> evs) {
+        if (clockNext == null) return;
+        java.text.DateFormat tf = DateFormat.getTimeFormat(this);
+        long now = System.currentTimeMillis();
+        Agenda.Event next = null;
+        for (Agenda.Event e : evs) {
+            if (e.allDay) continue;
+            if (e.end > now) {
+                next = e;
+                break;
+            }
+        }
+        if (next == null && !evs.isEmpty()) next = evs.get(0);
+        if (next == null) {
+            clockNext.setText("nothing else today");
+        } else {
+            String when = next.allDay ? "today" : next.begin <= now ? "now" : tf.format(new Date(next.begin));
+            clockNext.setText(when + "  " + next.title);
+        }
+    }
+
     void updateWeather() {
+        fillClockWeather();
         if (wxTemp == null) return;
         String unit = "°";
         if (!weather.hasPlace()) {
