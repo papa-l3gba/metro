@@ -479,7 +479,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         tabAll.setTextColor(if (mine) 0xFF5A5A5A.toInt() else Color.WHITE)
         tabMine.setTextColor(if (mine) Color.WHITE else 0xFF5A5A5A.toInt())
         addTeam.visibility = if (mine) View.VISIBLE else View.GONE
-        pinTeam.visibility = if (mine && teams.isNotEmpty()) View.VISIBLE else View.GONE
+        pinTeam.visibility = if (mine && followed().isNotEmpty()) View.VISIBLE else View.GONE
         list.removeAllViews()
 
         val teams = followed().map { it.second }.toSet()
