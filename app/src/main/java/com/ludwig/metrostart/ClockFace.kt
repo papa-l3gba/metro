@@ -120,7 +120,7 @@ object ClockFace {
                 px(time, if (full) 0.56f else 0.52f)
                 time.setPadding(0, 0, 0, 0)
                 left.addView(time, LinearLayout.LayoutParams(WRAP, WRAP).also { it.setMargins(-dp(2f), 0, 0, 0) })
-                px(date, if (full) 0.105f else 0.095f)
+                px(date, if (full) 0.13f else 0.12f)
                 date.alpha = 0.75f
                 date.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
                 date.maxWidth = (tw * if (full) 0.58f else 0.6f).toInt()
@@ -134,17 +134,17 @@ object ClockFace {
                 col.gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 val row = LinearLayout(act)
                 row.gravity = Gravity.CENTER_VERTICAL
-                val g = (th * 0.17f).toInt()
+                val g = (th * 0.2f).toInt()
                 row.addView(icon, LinearLayout.LayoutParams(g, g))
-                px(temp, if (full) 0.24f else 0.21f)
+                px(temp, if (full) 0.28f else 0.25f)
                 temp.setPadding(dp(6f), 0, 0, 0)
                 row.addView(temp)
                 col.addView(row, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
                 for ((v, top) in listOf(desc to 4f, sunLine to 3f)) {
-                    px(v, if (full) 0.085f else 0.08f)
+                    px(v, if (full) 0.11f else 0.1f)
                     v.alpha = 0.72f
                     v.gravity = Gravity.END
-                    v.maxWidth = (tw * 0.38f).toInt()
+                    v.maxWidth = (tw * 0.42f).toInt()
                     v.setPadding(0, dp(top), 0, 0)
                     col.addView(v, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
                 }
