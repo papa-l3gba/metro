@@ -113,6 +113,8 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     private val tabMine = TextView(act)
     private val list = LinearLayout(act)
     private val status = TextView(act)
+    private val sync = TextView(act)
+    private var syncedAt = 0L
     private val addTeam = TextView(act)
     private val pinTeam = TextView(act)
 
@@ -139,7 +141,16 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         small.text = "SPORTS"
         small.setTextColor(MainActivity.DIM_TEXT)
         small.textSize = 14f
-        col.addView(small)
+        // SPORTS on the left, "↻ updated 3:05 p.m." on the right: tap it to sync now
+        val headRow = LinearLayout(act)
+        headRow.gravity = Gravity.CENTER_VERTICAL
+        headRow.addView(small, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        sync.setTextColor(MainActivity.DIM_TEXT)
+        sync.textSize = 14f
+        sync.setPadding(dp(12), dp(6), 0, dp(6))
+        sync.setOnClickListener { load() }
+        headRow.addView(sync)
+        col.addView(headRow)
 
         // Windows Phone pivot headers: the one showing is white, the other dim
         val tabs = LinearLayout(act)
@@ -376,6 +387,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
                                 .map { same -> same.maxByOrNull { rank(it.state) } ?: same.first() }
                                 .sortedBy { it.start }
                             loadedAt = SystemClock.elapsedRealtime()
+                            syncedAt = System.currentTimeMillis()
                         }
                         render()
                     }
@@ -482,6 +494,12 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
 
     private fun render() {
         val mine = mineOnly()
+        sync.text = when {
+            loading -> "↻ syncing…"
+            syncedAt > 0 -> "↻ updated " + DateFormat.getTimeFormat(act).format(Date(syncedAt))
+            else -> "↻ sync"
+        }
+        sync.setTextColor(if (loading) act.accent else MainActivity.DIM_TEXT)
         tabAll.setTextColor(if (mine) 0xFF5A5A5A.toInt() else Color.WHITE)
         tabMine.setTextColor(if (mine) Color.WHITE else 0xFF5A5A5A.toInt())
         addTeam.visibility = if (mine) View.VISIBLE else View.GONE
