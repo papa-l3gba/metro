@@ -31,6 +31,16 @@ object NotifStore {
 
     private val byPkg = HashMap<String, List<Item>>()
 
+    /** A phone call in progress: who, when it started (for the timer), and its in-call screen. */
+    class Call(val who: String?, val start: Long, val intent: PendingIntent?, val pkg: String)
+
+    /** The call going on right now (not one still ringing), or null. Like tableau launcher. */
+    @Volatile
+    var call: Call? = null
+        private set
+    private val firstSeen = HashMap<String, Long>()
+    private val clockText = Regex("""(?:(\d+):)?(\d{1,2}):(\d{2})""")
+
     /** Every app's newest notifications together, newest first: what the Me tile flips through. */
     @Volatile
     private var all: List<Item> = emptyList()
@@ -73,6 +83,7 @@ object NotifStore {
     fun update(all: Array<StatusBarNotification>?) {
         val fresh = HashMap<String, MutableList<Item>>()
         val everyone = ArrayList<Item>()
+        call = all?.let { readCall(it) }
         all?.forEach { s ->
             val n = s.notification ?: return@forEach
             if (s.isOngoing) return@forEach
@@ -99,6 +110,7 @@ object NotifStore {
     @JvmStatic
     fun clear() {
         synchronized(byPkg) { byPkg.clear() }
+        call = null
         all = emptyList()
         main.post { synchronized(watchers) { ArrayList(watchers) }.forEach { it() } }
     }
@@ -108,6 +120,43 @@ object NotifStore {
     fun latest(pkg: String?): Item? {
         if (pkg == null) return null
         return synchronized(byPkg) { byPkg[pkg]?.firstOrNull() }
+    }
+
+    /** The phone app's ongoing call notification, read the way tableau launcher does. */
+    private fun readCall(all: Array<StatusBarNotification>): Call? {
+        val sbn = all.firstOrNull { s ->
+            val n = s.notification ?: return@firstOrNull false
+            val type = n.extras?.getInt("android.callType", 0) ?: 0 // 1 ringing, 2 ongoing, 3 screening
+            n.category == Notification.CATEGORY_CALL && s.isOngoing && type != 1 && type != 3 &&
+                (n.extras?.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false) == true || type == 2 || n.fullScreenIntent == null)
+        }
+        if (sbn == null) {
+            firstSeen.clear()
+            return null
+        }
+        val n = sbn.notification ?: return null
+        val x = n.extras
+        val now = System.currentTimeMillis()
+        val seen = firstSeen.getOrPut(sbn.key) { now }
+        // the time the shade shows ("1:04:25") is the truth when the call notification has one
+        val shown = sequenceOf(Notification.EXTRA_TEXT, Notification.EXTRA_SUB_TEXT, Notification.EXTRA_INFO_TEXT, Notification.EXTRA_TITLE)
+            .mapNotNull { k -> x?.getCharSequence(k)?.toString() }
+            .mapNotNull { t -> clockText.find(t)?.groupValues }
+            .firstOrNull()?.let { g -> ((g[1].toLongOrNull() ?: 0L) * 3600 + g[2].toLong() * 60 + g[3].toLong()) * 1000L }
+        val stamp = n.`when`.takeIf { w -> w in (now - 12 * 3600_000L)..now }
+        val start = when {
+            shown != null -> minOf(sbn.postTime, now) - shown - 150L
+            x?.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false) == true && n.`when` > 0 -> n.`when`
+            stamp != null -> minOf(stamp, seen)
+            else -> seen
+        }
+        val person = if (Build.VERSION.SDK_INT >= 31) {
+            @Suppress("DEPRECATION")
+            (x?.getParcelable(Notification.EXTRA_CALL_PERSON) as? android.app.Person)?.name
+        } else null
+        val who = (person ?: x?.getCharSequence(Notification.EXTRA_TITLE) ?: x?.getCharSequence(Notification.EXTRA_TITLE_BIG))
+            ?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+        return Call(who, start, n.contentIntent, sbn.packageName)
     }
 
     private fun read(s: StatusBarNotification, n: Notification): Item? {

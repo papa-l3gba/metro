@@ -67,6 +67,11 @@ object MeTile {
             act.openListenerSettings()
             return
         }
+        val call = NotifStore.call
+        if (call != null) {
+            backToCall(act, call, tile)
+            return
+        }
         val v = findTileView(tile)
         val shown = v?.current()
         // like tableau launcher: a notification on the tile opens to read, reply, clear or open
@@ -77,6 +82,24 @@ object MeTile {
         if (v is TileView) return v
         if (v is ViewGroup) for (i in 0 until v.childCount) findTileView(v.getChildAt(i))?.let { return it }
         return null
+    }
+
+    /** Back to the call: its notification's own screen, else the phone's in-call screen. */
+    private fun backToCall(act: MainActivity, c: NotifStore.Call, from: View) {
+        val pi = c.intent
+        if (pi != null && act.startPendingFrom(pi, from)) return
+        val tm = act.getSystemService(android.telecom.TelecomManager::class.java)
+        if (runCatching { tm?.showInCallScreen(false) }.isSuccess) return
+        act.packageManager.getLaunchIntentForPackage(c.pkg)?.let {
+            act.startFrom(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK), from, null)
+        }
+    }
+
+    /** 0:42, then 4:32, then 1:05:10, like the phone's own call timer. */
+    private fun callTime(start: Long): String {
+        val secs = ((System.currentTimeMillis() - start) / 1000).coerceAtLeast(0)
+        return if (secs >= 3600) "%d:%02d:%02d".format(secs / 3600, secs / 60 % 60, secs % 60)
+        else "%d:%02d".format(secs / 60, secs % 60)
     }
 
     /** Opens a notification the way the shade does: its own screen, or else its app. */
@@ -140,6 +163,18 @@ object MeTile {
         private val wide = size == 'w' || size == 'f' || size == 'l'
         private val front = FrameLayout(act)
         private val pages = arrayOf(NotifPage(act, small, wide, th), NotifPage(act, small, wide, th))
+        private val callPage = FrameLayout(act)
+        private val callWho = TextView(act)
+        private val callTimer = TextView(act)
+        private val callTick = object : Runnable {
+            override fun run() {
+                val c = NotifStore.call ?: return
+                callTimer.text = callTime(c.start)
+                // tick right on the call's own second boundaries, like the phone's timer
+                val ms = (System.currentTimeMillis() - c.start).mod(1000L)
+                ticker.postDelayed(this, 1000L - ms + 5L)
+            }
+        }
         private val photo = ImageView(act)
         private val glyph = PersonGlyph(act)
         private val count = TextView(act)
@@ -175,6 +210,29 @@ object MeTile {
                 p.visibility = View.INVISIBLE
                 addView(p, match())
             }
+            // on a call: who you're talking to and how long, tableau launcher style
+            val cc = LinearLayout(act)
+            cc.orientation = LinearLayout.VERTICAL
+            cc.gravity = if (small) Gravity.CENTER else Gravity.BOTTOM or Gravity.START
+            cc.setPadding(dp(if (small) 4 else 10), dp(8), dp(10), dp(if (small) 4 else 24))
+            callWho.setTextColor(Color.WHITE)
+            callWho.textSize = if (wide) 20f else 15f
+            callWho.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            callWho.setSingleLine(true)
+            callWho.ellipsize = TextUtils.TruncateAt.END
+            if (!small) cc.addView(callWho)
+            callTimer.setTextColor(Color.WHITE)
+            callTimer.textSize = if (small) 15f else if (wide) 40f else 30f
+            callTimer.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            callTimer.setSingleLine(true)
+            cc.addView(callTimer)
+            callPage.addView(cc, match())
+            if (!small) {
+                val lbl = label("on call")
+                callPage.addView(lbl, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
+            }
+            callPage.visibility = View.INVISIBLE
+            addView(callPage, match())
             loadProfile(act) { b ->
                 if (b != null) {
                     photo.setImageBitmap(b)
@@ -199,7 +257,7 @@ object MeTile {
         /** The notification on the tile right now, or null on the front. */
         fun current(): NotifStore.Item? {
             val list = NotifStore.feed()
-            if (shownIdx < 0) return null
+            if (shownIdx < 0) return null // the front, or a call
             val p = shownView as? NotifPage ?: return null
             return list.firstOrNull { it.key == p.key }
         }
@@ -209,12 +267,14 @@ object MeTile {
             NotifStore.watch(watcher)
             newestKey = NotifStore.feed().firstOrNull()?.key
             schedule(firstDelay())
+            if (NotifStore.call != null) showCall(false)
         }
 
         override fun onDetachedFromWindow() {
             super.onDetachedFromWindow()
             NotifStore.unwatch(watcher)
             ticker.removeCallbacks(step)
+            ticker.removeCallbacks(callTick)
         }
 
         private fun gap(): Long = act.slideGap().toLong().coerceAtLeast(3000L)
@@ -233,8 +293,26 @@ object MeTile {
             count.text = if (n > 0) n.toString() else ""
         }
 
+        private fun showCall(animate: Boolean) {
+            val c = NotifStore.call ?: return
+            callWho.text = c.who ?: "on call"
+            callTimer.text = callTime(c.start)
+            ticker.removeCallbacks(callTick)
+            ticker.post(callTick)
+            show(-2, animate)
+        }
+
         private fun onChanged() {
             updateCount()
+            if (NotifStore.call != null) {
+                showCall(shownIdx != -2)
+                return
+            }
+            if (shownIdx == -2) {
+                // the call ended: back to the front
+                ticker.removeCallbacks(callTick)
+                show(-1, true)
+            }
             val list = NotifStore.feed()
             val newest = list.firstOrNull()?.key
             if (list.isEmpty()) {
@@ -249,6 +327,11 @@ object MeTile {
         }
 
         private fun advance() {
+            if (NotifStore.call != null) {
+                // on a call the tile stays on the caller and the timer
+                schedule(2000L)
+                return
+            }
             if (!mayMove()) {
                 schedule(1500L)
                 return
@@ -267,7 +350,7 @@ object MeTile {
 
         private fun show(idx: Int, animate: Boolean) {
             val list = NotifStore.feed()
-            val nxt: View = if (idx < 0) front else {
+            val nxt: View = if (idx == -2) callPage else if (idx < 0) front else {
                 val item = list.getOrNull(idx) ?: return
                 flip = 1 - flip
                 val p = pages[flip]
@@ -279,7 +362,7 @@ object MeTile {
             shownView = nxt
             if (nxt === cur) return
             val h = height.coerceAtLeast(1).toFloat()
-            for (c in arrayOf<View>(front, pages[0], pages[1])) {
+            for (c in arrayOf<View>(front, pages[0], pages[1], callPage)) {
                 c.animate().cancel()
                 if (c !== cur && c !== nxt) { c.visibility = View.INVISIBLE; c.translationY = 0f }
             }
