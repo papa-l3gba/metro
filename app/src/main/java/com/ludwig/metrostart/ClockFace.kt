@@ -1,11 +1,7 @@
 package com.ludwig.metrostart
 
 import android.annotation.SuppressLint
-import android.content.Context
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
@@ -33,7 +29,7 @@ import kotlin.math.sin
 /**
  * The clock tile's face, Windows Phone style (Ludwig's picture): the big thin time top left, the
  * full date in lighter text bottom right, and on the right the weather (always there) with
- * sunrise and sunset as a thin arc with the sun moving along it. It stays put: no flipping to
+ * sunrise and sunset as one quiet line under it. It stays put: no flipping to
  * other pages, so the time is always on the tile.
  */
 object ClockFace {
@@ -78,7 +74,7 @@ object ClockFace {
         private val temp = text(true)
         private val desc = text(true)
         private val icon = Icon(act, Icon.PARTLY, 0f)
-        private val arc = SunArc(act)
+        private val sunLine = text(true)
         private val ticker = Handler(Looper.getMainLooper())
         private val tick = object : Runnable {
             override fun run() {
@@ -91,24 +87,20 @@ object ClockFace {
             val full = size == 'f' || size == 'l'
             fun px(v: TextView, f: Float) = v.setTextSize(TypedValue.COMPLEX_UNIT_PX, th * f / k)
             val side = dp(if (medium) 10f else 14f)
-            val edge = (th * if (medium) 0.08f else 0.11f).toInt()
-
-            // the time, big and thin, top left
-            px(time, if (medium) 0.30f else if (full) 0.42f else 0.37f)
-            val tlp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.START)
-            tlp.setMargins(side, edge, side, 0)
-            addView(time, tlp)
-
-            // the date, lighter, bottom right
-            px(date, if (medium) 0.085f else 0.105f)
-            date.alpha = 0.72f
-            date.gravity = Gravity.END
-            val dlp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.END)
-            dlp.setMargins(side, 0, side, edge)
-            addView(date, dlp)
+            val edge = (th * if (medium) 0.08f else 0.07f).toInt()
 
             if (medium) {
-                // medium: the weather sits under the time
+                // the time, big and thin, top left; the weather under it; the date bottom right
+                px(time, 0.34f)
+                val tlp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.START)
+                tlp.setMargins(side, edge, side, 0)
+                addView(time, tlp)
+                px(date, 0.085f)
+                date.alpha = 0.72f
+                date.gravity = Gravity.END
+                val dlp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.END)
+                dlp.setMargins(side, 0, side, edge)
+                addView(date, dlp)
                 val row = LinearLayout(act)
                 row.gravity = Gravity.CENTER_VERTICAL
                 val g = (th * 0.15f).toInt()
@@ -117,39 +109,48 @@ object ClockFace {
                 temp.setPadding(dp(5f), 0, 0, 0)
                 row.addView(temp)
                 val rlp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.START)
-                rlp.setMargins(side, (th * 0.47f).toInt(), side, 0)
+                rlp.setMargins(side, (th * 0.50f).toInt(), side, 0)
                 addView(row, rlp)
             } else {
-                // Four clean corners, Windows Phone style: time top left, weather top right,
-                // sunrise and sunset bottom left, the date bottom right. Same margins everywhere,
-                // and the two bottom lines share one size and shade so they read as a pair.
+                // Left: the time as large as the tile allows, the date right under it.
+                // Right: the weather on top, then the day, then sunrise and sunset as one quiet line.
+                val left = LinearLayout(act)
+                left.orientation = LinearLayout.VERTICAL
+                left.gravity = Gravity.CENTER_VERTICAL
+                px(time, if (full) 0.56f else 0.52f)
+                time.setPadding(0, 0, 0, 0)
+                left.addView(time, LinearLayout.LayoutParams(WRAP, WRAP).also { it.setMargins(-dp(2f), 0, 0, 0) })
+                px(date, if (full) 0.105f else 0.095f)
+                date.alpha = 0.75f
+                date.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                date.maxWidth = (tw * if (full) 0.58f else 0.6f).toInt()
+                left.addView(date, LinearLayout.LayoutParams(WRAP, WRAP).also { it.topMargin = (th * 0.03f).toInt() })
+                val llp = FrameLayout.LayoutParams(WRAP, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START)
+                llp.setMargins(side, edge, side, edge)
+                addView(left, llp)
+
                 val col = LinearLayout(act)
                 col.orientation = LinearLayout.VERTICAL
+                col.gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 val row = LinearLayout(act)
                 row.gravity = Gravity.CENTER_VERTICAL
-                val g = (th * 0.19f).toInt()
+                val g = (th * 0.17f).toInt()
                 row.addView(icon, LinearLayout.LayoutParams(g, g))
-                px(temp, if (full) 0.26f else 0.23f)
+                px(temp, if (full) 0.24f else 0.21f)
                 temp.setPadding(dp(6f), 0, 0, 0)
                 row.addView(temp)
                 col.addView(row, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
-                px(desc, 0.085f)
-                desc.alpha = 0.72f
-                desc.gravity = Gravity.END
-                desc.maxWidth = (tw * 0.42f).toInt()
-                desc.setPadding(0, dp(3f), 0, 0)
-                col.addView(desc, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
-                val clp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.END)
-                clp.setMargins(side, edge, side, 0)
+                for ((v, top) in listOf(desc to 4f, sunLine to 3f)) {
+                    px(v, if (full) 0.085f else 0.08f)
+                    v.alpha = 0.72f
+                    v.gravity = Gravity.END
+                    v.maxWidth = (tw * 0.38f).toInt()
+                    v.setPadding(0, dp(top), 0, 0)
+                    col.addView(v, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
+                }
+                val clp = FrameLayout.LayoutParams(WRAP, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)
+                clp.setMargins(side, edge, side, edge)
                 addView(col, clp)
-
-                // the day as a thin arc: sunrise on the left, sunset on the right, the sun on it
-                arc.alpha = 0.85f
-                val slp = FrameLayout.LayoutParams((th * if (full) 1.25f else 0.95f).toInt(), (th * 0.34f).toInt(), Gravity.BOTTOM or Gravity.START)
-                slp.setMargins(side, 0, side, (edge * 0.8f).toInt())
-                addView(arc, slp)
-                // the date line must not run into the sun times on narrow wide tiles
-                date.maxWidth = (tw * if (full) 0.6f else 0.5f).toInt()
             }
             update()
         }
@@ -209,86 +210,12 @@ object ClockFace {
             val sun = if (w.hasPlace()) {
                 sunTimes(act.sp.getFloat("wxLat", 0f).toDouble(), act.sp.getFloat("wxLon", 0f).toDouble(), LocalDate.now())
             } else null
-            arc.visibility = if (sun == null) View.GONE else View.VISIBLE
-            if (sun != null) {
-                val now2 = System.currentTimeMillis()
-                val f = (now2 - sun.first).toFloat() / (sun.second - sun.first).coerceAtLeast(1L)
-                arc.update(clock.format(Date(sun.first)), clock.format(Date(sun.second)), f)
-            }
+            sunLine.visibility = if (sun == null) View.GONE else View.VISIBLE
+            if (sun != null) sunLine.text = "\u2191 ${clock.format(Date(sun.first))}   \u2193 ${clock.format(Date(sun.second))}"
         }
 
         companion object {
             const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
-        }
-    }
-
-    /**
-     * Sunrise and sunset, drawn light: a thin dotted half circle for the sun's path over a hairline
-     * horizon, a small solid sun where it is now (only while it is up), and the two times in thin
-     * type under the ends of the arc.
-     */
-    private class SunArc(ctx: Context) : View(ctx) {
-        private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-        }
-        private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-        private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-        }
-        private val oval = RectF()
-        private var rise = ""
-        private var fall = ""
-        private var at = -1f
-
-        fun update(up: String, down: String, f: Float) {
-            rise = up
-            fall = down
-            at = if (f in 0f..1f) f else -1f
-            invalidate()
-        }
-
-        override fun onDraw(c: Canvas) {
-            val w = width.toFloat()
-            val h = height.toFloat()
-            val d = resources.displayMetrics.density
-            txt.textSize = h * 0.30f
-            val textH = txt.textSize
-            val base = h - textH * 1.25f          // the horizon
-            val tw1 = txt.measureText(rise)
-            val tw2 = txt.measureText(fall)
-            val left = tw1 / 2f
-            val right = w - tw2 / 2f
-            val r = ((right - left) / 2f).coerceAtMost(base * 0.95f)
-            val cx = (left + right) / 2f
-            // horizon hairline
-            line.strokeWidth = d * 1f
-            line.alpha = 90
-            line.pathEffect = null
-            c.drawLine(0f, base, w, base, line)
-            // the sun's path, dotted
-            line.strokeWidth = d * 1.4f
-            line.alpha = 170
-            line.pathEffect = android.graphics.DashPathEffect(floatArrayOf(d * 1.5f, d * 3.5f), 0f)
-            oval.set(cx - r, base - r * 0.9f, cx + r, base + r * 0.9f)
-            c.drawArc(oval, 180f, 180f, false, line)
-            line.pathEffect = null
-            // the sun, where it is now
-            if (at >= 0f) {
-                val a = Math.toRadians((180.0 + 180.0 * at))
-                val sx = cx + (r * cos(a)).toFloat()
-                val sy = base + (r * 0.9f * sin(a)).toFloat()
-                dot.alpha = 255
-                c.drawCircle(sx, sy, d * 4f, dot)
-                dot.alpha = 70
-                c.drawCircle(sx, sy, d * 7f, dot)
-            }
-            // the times under the two ends
-            txt.alpha = 230
-            c.drawText(rise, 0f, h - textH * 0.1f, txt)
-            c.drawText(fall, w - tw2, h - textH * 0.1f, txt)
         }
     }
 }

@@ -22,6 +22,7 @@ import android.text.TextUtils
 import android.text.format.DateFormat
 import android.view.Gravity
 import android.view.MotionEvent
+import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
@@ -395,12 +396,29 @@ object MeTile {
             // second half a little softer. It is the face when there are no notifications.
             quote.setTextColor(Color.WHITE)
             quote.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            quote.textSize = if (small) 12f else if (wide) 28f else 19f
             quote.maxLines = if (small) 4 else 3
             quote.ellipsize = TextUtils.TruncateAt.END
-            quote.setLineSpacing(0f, 1.0f)
-            quote.setPadding(dp(if (small) 6 else 14), dp(8), dp(14), dp(8))
-            quote.gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            quote.setLineSpacing(0f, 0.95f)
+            quote.letterSpacing = -0.01f
+            quote.setPadding(dp(if (small) 6 else 18), dp(if (small) 6 else 12), dp(if (small) 6 else 18), dp(if (small) 6 else 12))
+            // centred and as big as the tile allows (Ludwig: centre it, bigger, nicer)
+            quote.gravity = Gravity.CENTER
+            quote.textAlignment = View.TEXT_ALIGNMENT_GRAVITY
+            quote.setAutoSizeTextTypeUniformWithConfiguration(
+                if (small) 10 else 16, if (small) 16 else if (wide) 46 else 30, 1, TypedValue.COMPLEX_UNIT_SP
+            )
+            // a large faint opening quote mark behind the line
+            if (!small) {
+                val mark = TextView(act)
+                mark.text = "\u201C"
+                mark.setTextColor(0x2EFFFFFF)
+                mark.typeface = Typeface.create("serif", Typeface.NORMAL)
+                mark.includeFontPadding = false
+                mark.textSize = if (wide) 120f else 80f
+                val mlp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START)
+                mlp.setMargins(dp(10), dp(2), 0, 0)
+                front.addView(mark, mlp)
+            }
             front.addView(quote, match())
             addView(front, match())
             for (p in pages) {
