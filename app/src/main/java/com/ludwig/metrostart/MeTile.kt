@@ -918,7 +918,14 @@ object MeTile {
             counter.text = if (total > 1) "${idx + 1}/$total" else ""
             replyBtn.visibility = if (n.reply != null) View.VISIBLE else View.GONE
             readBtn.visibility = if (n.markRead != null || n.clearable) View.VISIBLE else View.GONE
-            title.text = n.title.ifBlank { n.text }
+            if (n.mine && n.title.isNotBlank()) {
+                // your own last message, like Samsung's shade: the chat name, a small "You", then what you wrote
+                val sp = android.text.SpannableStringBuilder(n.title).append("  ·  You")
+                sp.setSpan(android.text.style.ForegroundColorSpan(0xB3FFFFFF.toInt()), n.title.length, sp.length, 0)
+                title.text = sp
+            } else {
+                title.text = n.title.ifBlank { n.text }
+            }
             text.text = if (n.title.isBlank()) "" else n.text
         }
     }
