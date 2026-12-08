@@ -33,6 +33,8 @@ object NotifStore {
         val mine: Boolean = false,
         /** A chat or text message (SMS, WhatsApp...): only those get "mark as read". */
         val message: Boolean = false,
+        /** A picture the notification carries (Home Assistant camera, screenshot, photo), shown on the card. */
+        val picture: android.graphics.drawable.Icon? = null,
     )
 
     private val byPkg = HashMap<String, List<Item>>()
@@ -89,7 +91,7 @@ object NotifStore {
     }
 
     private fun withMine(i: Item, answer: String, at: Long) = Item(
-        i.key, i.title, answer, maxOf(i.time, at), i.pkg, i.intent, i.autoCancel, i.clearable, i.reply, i.markRead, true, i.message,
+        i.key, i.title, answer, maxOf(i.time, at), i.pkg, i.intent, i.autoCancel, i.clearable, i.reply, i.markRead, true, i.message, i.picture,
     )
 
     /** Clears one notification from the shade, like swiping it away. */
@@ -209,8 +211,15 @@ object NotifStore {
         val msgs = ex.getParcelableArray(Notification.EXTRA_MESSAGES)
         var lastAt = 0L
         var isMine = false
+        var photo: android.graphics.drawable.Icon? = null
         if (!msgs.isNullOrEmpty()) {
             val last = msgs.last() as? android.os.Bundle
+            // a photo sent in a chat (MessagingStyle image message)
+            val uri = last?.let { b ->
+                @Suppress("DEPRECATION")
+                (b.get("uri") as? android.net.Uri)?.takeIf { b.getString("type")?.startsWith("image/") == true }
+            }
+            if (uri != null) photo = runCatching { android.graphics.drawable.Icon.createWithContentUri(uri) }.getOrNull()
             val body = last?.getCharSequence("text")?.toString()
             lastAt = last?.getLong("time", 0L) ?: 0L
             @Suppress("DEPRECATION")
@@ -249,6 +258,12 @@ object NotifStore {
             if (incoming > mine.second) synchronized(sent) { sent.remove(s.key) }
             else if (!isMine) { text = mine.first; isMine = true }
         }
+        // big picture notifications: Home Assistant camera snapshots, screenshots, photos
+        @Suppress("DEPRECATION")
+        val picture = runCatching {
+            (if (Build.VERSION.SDK_INT >= 31) ex.get(Notification.EXTRA_PICTURE_ICON) as? android.graphics.drawable.Icon else null)
+                ?: (ex.get(Notification.EXTRA_PICTURE) as? android.graphics.Bitmap)?.let { android.graphics.drawable.Icon.createWithBitmap(it) }
+        }.getOrNull() ?: photo
         return Item(
             s.key, title.trim(), text.trim().replace('\n', ' '),
             n.`when`.takeIf { it > 0 } ?: s.postTime,
@@ -263,6 +278,7 @@ object NotifStore {
             n.category == Notification.CATEGORY_MESSAGE || n.category == Notification.CATEGORY_EMAIL || !msgs.isNullOrEmpty() ||
                 n.actions?.any { a -> (Build.VERSION.SDK_INT >= 28 && a.semanticAction == Notification.Action.SEMANTIC_ACTION_MARK_AS_READ) } == true ||
                 n.actions?.any { a -> a.remoteInputs?.any { it.allowFreeFormInput } == true } == true,
+            picture,
         )
     }
 }

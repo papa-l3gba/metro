@@ -736,13 +736,29 @@ object MeTile {
         private val app = TextView(act)
         private val title = TextView(act)
         private val text = TextView(act)
+        // the notification's picture full-bleed behind the text, with a soft dark fade at the bottom
+        private val pic = ImageView(act)
+        private val fade = View(act)
+        private var col: LinearLayout? = null
+        private var lines = 1
+        private var picKey: String? = null
 
         init {
+            pic.scaleType = ImageView.ScaleType.CENTER_CROP
+            pic.visibility = View.GONE
+            addView(pic, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            fade.background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0x14000000, 0x00000000, 0x66000000, 0xCC000000.toInt()),
+            )
+            fade.visibility = View.GONE
+            addView(fade, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             if (small) {
                 val s = (th * 0.5f).toInt()
                 addView(icon, FrameLayout.LayoutParams(s, s, Gravity.CENTER))
             } else {
                 val col = LinearLayout(act)
+                this.col = col
                 col.orientation = LinearLayout.VERTICAL
                 col.setPadding(dp(10), dp(9), dp(14), dp(if (wide) 30 else 26)) // room for the plain "reply" row
                 val head = LinearLayout(act)
@@ -774,6 +790,7 @@ object MeTile {
                 // as before (Ludwig liked it): lines that fit the tile, worked out from its height,
                 // so the message always shows and never gets cut through the letters
                 text.maxLines = (if (wide) (th / d - 74f) / 29f else (th / d - 64f) / 21f).toInt().coerceIn(1, 10)
+                lines = text.maxLines
                 col.addView(text)
                 // safety net for big system font sizes: if the message would not get one whole line,
                 // the sender name shrinks a step until it does (never cut through the letters)
@@ -912,6 +929,7 @@ object MeTile {
             item = n
             key = n.key
             icon.setImageDrawable(appIcon(act, n.pkg))
+            showPicture(n)
             if (small) return
             app.text = appLabel(act, n.pkg).uppercase()
             app.setTextColor(appTone(act, n.pkg))
@@ -929,7 +947,58 @@ object MeTile {
             }
             text.text = if (n.title.isBlank()) "" else n.text
         }
+
+        /** The notification's picture fills the card, text sits at the bottom over a soft fade. */
+        private fun showPicture(n: NotifStore.Item) {
+            val icn = n.picture
+            if (icn == null) {
+                picKey = null
+                pic.setImageDrawable(null)
+                setPictureMode(false)
+                return
+            }
+            if (picKey == n.key && pic.drawable != null) {
+                setPictureMode(true)
+                return
+            }
+            picKey = n.key
+            val cached = synchronized(pics) { pics[n.key] }
+            if (cached != null) {
+                pic.setImageDrawable(cached)
+                setPictureMode(true)
+                return
+            }
+            pic.setImageDrawable(null)
+            setPictureMode(false)
+            val k = n.key
+            Thread {
+                val dr = runCatching { icn.loadDrawable(act) }.getOrNull()
+                if (dr != null) synchronized(pics) {
+                    if (pics.size > 8) pics.keys.firstOrNull()?.let { pics.remove(it) }
+                    pics[k] = dr
+                }
+                post {
+                    if (picKey == k && dr != null) {
+                        pic.setImageDrawable(dr)
+                        setPictureMode(true)
+                    }
+                }
+            }.start()
+        }
+
+        private fun setPictureMode(on: Boolean) {
+            pic.visibility = if (on) View.VISIBLE else View.GONE
+            fade.visibility = if (on) View.VISIBLE else View.GONE
+            icon.visibility = if (on) View.GONE else View.VISIBLE
+            val c = col ?: return
+            c.gravity = if (on) Gravity.BOTTOM else Gravity.TOP
+            text.maxLines = if (on) minOf(lines, 2) else lines
+            val sh = if (on) 6f * d else 0f
+            listOf(app, title, text).forEach { it.setShadowLayer(sh, 0f, sh / 3f, 0x99000000.toInt()) }
+        }
     }
+
+    private val pics = LinkedHashMap<String, Drawable>()
 
     /** A plain white person outline, for when there is no profile picture. */
     private class PersonGlyph(ctx: Context) : View(ctx) {
