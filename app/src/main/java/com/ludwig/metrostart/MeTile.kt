@@ -917,7 +917,8 @@ object MeTile {
             app.setTextColor(appTone(act, n.pkg))
             counter.text = if (total > 1) "${idx + 1}/$total" else ""
             replyBtn.visibility = if (n.reply != null) View.VISIBLE else View.GONE
-            readBtn.visibility = if (n.markRead != null || n.clearable) View.VISIBLE else View.GONE
+            // "mark as read" is for text messages only (Ludwig), not screenshots and the like
+            readBtn.visibility = if (n.message && (n.markRead != null || n.clearable)) View.VISIBLE else View.GONE
             if (n.mine && n.title.isNotBlank()) {
                 // your own last message, like Samsung's shade: the chat name, a small "You", then what you wrote
                 val sp = android.text.SpannableStringBuilder(n.title).append("  ·  You")

@@ -31,6 +31,8 @@ object NotifStore {
         val markRead: Notification.Action? = null,
         /** True when the last message is one you sent (shown with a small "You", like Samsung). */
         val mine: Boolean = false,
+        /** A chat or text message (SMS, WhatsApp...): only those get "mark as read". */
+        val message: Boolean = false,
     )
 
     private val byPkg = HashMap<String, List<Item>>()
@@ -87,7 +89,7 @@ object NotifStore {
     }
 
     private fun withMine(i: Item, answer: String, at: Long) = Item(
-        i.key, i.title, answer, maxOf(i.time, at), i.pkg, i.intent, i.autoCancel, i.clearable, i.reply, i.markRead, true,
+        i.key, i.title, answer, maxOf(i.time, at), i.pkg, i.intent, i.autoCancel, i.clearable, i.reply, i.markRead, true, i.message,
     )
 
     /** Clears one notification from the shade, like swiping it away. */
@@ -258,6 +260,8 @@ object NotifStore {
                     a.title?.toString()?.lowercase()?.let { t -> "read" in t || "comme lu" in t || "leído" in t || "leido" in t } == true
             },
             isMine,
+            n.category == Notification.CATEGORY_MESSAGE || !msgs.isNullOrEmpty() ||
+                n.actions?.any { a -> a.remoteInputs?.any { it.allowFreeFormInput } == true } == true,
         )
     }
 }
