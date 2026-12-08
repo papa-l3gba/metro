@@ -95,7 +95,9 @@ object ClockFace {
         private val temp = text(true)
         private val desc = text(true)
         private val icon = Icon(act, Icon.PARTLY, 0f)
-        private val sunLine = text(true)
+        private val sunLine = LinearLayout(act)
+        private val riseText = text(true)
+        private val setText = text(true)
         private val ticker = Handler(Looper.getMainLooper())
         private val tick = object : Runnable {
             override fun run() {
@@ -162,7 +164,21 @@ object ClockFace {
                 temp.setPadding(dp(6f), 0, 0, 0)
                 row.addView(temp)
                 col.addView(row, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
-                for ((v, top) in listOf(desc to 4f, sunLine to 3f)) {
+                // sunrise and sunset: a small sun on the horizon going up, then one going down
+                val sz = th * (if (full) 0.11f else 0.1f) / k
+                sunLine.gravity = Gravity.CENTER_VERTICAL
+                sunLine.alpha = 0.8f
+                sunLine.setPadding(0, dp(5f), 0, 0)
+                val gw = (sz * 1.7f).toInt()
+                val gh = (sz * 1.25f).toInt()
+                for ((up, tv) in listOf(true to riseText, false to setText)) {
+                    sunLine.addView(SunGlyph(act, up), LinearLayout.LayoutParams(gw, gh).also {
+                        it.setMargins(if (up) 0 else dp(12f), 0, dp(5f), 0)
+                    })
+                    tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, sz)
+                    sunLine.addView(tv)
+                }
+                for ((v, top) in listOf(desc to 4f)) {
                     px(v, if (full) 0.11f else 0.1f)
                     v.alpha = 0.72f
                     v.gravity = Gravity.END
@@ -170,6 +186,7 @@ object ClockFace {
                     v.setPadding(0, dp(top), 0, 0)
                     col.addView(v, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
                 }
+                col.addView(sunLine, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
                 val clp = FrameLayout.LayoutParams(WRAP, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)
                 clp.setMargins(side, edge, side, edge)
                 addView(col, clp)
@@ -234,11 +251,68 @@ object ClockFace {
                 sunTimes(act.sp.getFloat("wxLat", 0f).toDouble(), act.sp.getFloat("wxLon", 0f).toDouble(), LocalDate.now())
             } else null
             sunLine.visibility = if (sun == null) View.GONE else View.VISIBLE
-            if (sun != null) sunLine.text = "\u2191 ${clock.format(Date(sun.first))}   \u2193 ${clock.format(Date(sun.second))}"
+            if (sun != null) {
+                riseText.text = clock.format(Date(sun.first))
+                setText.text = clock.format(Date(sun.second))
+            }
         }
 
         companion object {
             const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+        }
+    }
+
+    /**
+     * Sunrise or sunset in thin white lines, like the weather icons: a half sun sitting on the
+     * horizon with three short rays, and a small chevron above it pointing up (rise) or down (set).
+     */
+    @SuppressLint("ViewConstructor")
+    private class SunGlyph(ctx: android.content.Context, val up: Boolean) : View(ctx) {
+        private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = android.graphics.Paint.Style.STROKE
+            strokeCap = android.graphics.Paint.Cap.ROUND
+            strokeJoin = android.graphics.Paint.Join.ROUND
+        }
+        private val oval = android.graphics.RectF()
+        private val path = android.graphics.Path()
+
+        override fun onDraw(c: android.graphics.Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            p.strokeWidth = (h * 0.085f).coerceAtLeast(1.5f)
+            val base = h * 0.86f
+            val cx = w / 2f
+            val r = h * 0.30f
+            // horizon
+            c.drawLine(w * 0.06f, base, w * 0.94f, base, p)
+            // half sun
+            oval.set(cx - r, base - r, cx + r, base + r)
+            c.drawArc(oval, 180f, 180f, false, p)
+            // rays: left, right and two diagonals
+            val r1 = r * 1.45f
+            val r2 = r * 1.9f
+            for (deg in floatArrayOf(180f, 225f, 315f, 360f)) {
+                val a = Math.toRadians(deg.toDouble())
+                val cs = kotlin.math.cos(a).toFloat()
+                val sn = kotlin.math.sin(a).toFloat()
+                c.drawLine(cx + cs * r1, base + sn * r1 - if (deg == 180f || deg == 360f) p.strokeWidth else 0f,
+                    cx + cs * r2, base + sn * r2 - if (deg == 180f || deg == 360f) p.strokeWidth else 0f, p)
+            }
+            // chevron over the sun: up for sunrise, down for sunset
+            val ch = h * 0.13f
+            val cy = h * 0.14f + ch / 2f
+            path.reset()
+            if (up) {
+                path.moveTo(cx - ch * 1.3f, cy + ch / 2f)
+                path.lineTo(cx, cy - ch / 2f)
+                path.lineTo(cx + ch * 1.3f, cy + ch / 2f)
+            } else {
+                path.moveTo(cx - ch * 1.3f, cy - ch / 2f)
+                path.lineTo(cx, cy + ch / 2f)
+                path.lineTo(cx + ch * 1.3f, cy - ch / 2f)
+            }
+            c.drawPath(path, p)
         }
     }
 }
