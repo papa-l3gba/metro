@@ -143,18 +143,19 @@ object ClockFace {
                 val rowAll = LinearLayout(act)
                 rowAll.orientation = LinearLayout.HORIZONTAL
                 rowAll.gravity = Gravity.CENTER_VERTICAL
-                rowAll.setPadding(side, edge, side, edge)
+                // room to breathe (Ludwig: nothing may touch): wider edges than the small tiles
+                val pad = dp(18f)
+                val padV = (th * 0.1f).toInt()
+                rowAll.setPadding(pad, padV, pad, padV)
 
                 val left = LinearLayout(act)
                 left.orientation = LinearLayout.VERTICAL
                 left.gravity = Gravity.CENTER_VERTICAL
-                bx(time, if (full) 0.62f else 0.56f) // a little bigger (Ludwig)
+                bx(time, if (full) 0.58f else 0.52f)
                 time.setPadding(0, 0, 0, 0)
                 time.setSingleLine(true)
                 time.includeFontPadding = false
-                // digits have no descender: pull the date up under them so the bigger time still fits
-                val trim = -(base * (if (full) 0.62f else 0.56f) * 0.14f).toInt()
-                left.addView(time, LinearLayout.LayoutParams(WRAP, WRAP).also { it.setMargins(-dp(2f), 0, 0, trim) })
+                left.addView(time, LinearLayout.LayoutParams(WRAP, WRAP).also { it.setMargins(-dp(2f), 0, 0, 0) })
                 date.alpha = 0.75f
                 date.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
                 date.setSingleLine(true)
@@ -162,7 +163,7 @@ object ClockFace {
                 // (autosized text ignores the tile's later text scaling, so no / k here)
                 val dMax = (base * (if (full) 0.14f else 0.12f)).toInt().coerceAtLeast(2)
                 date.setAutoSizeTextTypeUniformWithConfiguration((dMax * 0.55f).toInt().coerceAtLeast(1), dMax, 1, TypedValue.COMPLEX_UNIT_PX)
-                left.addView(date, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (dMax * 1.3f).toInt()).also { it.topMargin = (base * 0.03f).toInt() })
+                left.addView(date, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (dMax * 1.3f).toInt()).also { it.topMargin = (base * 0.07f).toInt() })
                 rowAll.addView(left, LinearLayout.LayoutParams(0, WRAP, 1f))
 
                 val col = LinearLayout(act)
@@ -176,18 +177,18 @@ object ClockFace {
                 temp.setPadding(dp(6f), 0, 0, 0)
                 row.addView(temp)
                 col.addView(row, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
-                for ((v, top) in listOf(desc to 4f, sunLine to 3f)) {
+                for ((v, top) in listOf(desc to 7f, sunLine to 5f)) {
                     bx(v, if (v === sunLine) (if (full) 0.095f else 0.088f) else (if (full) 0.11f else 0.1f))
                     v.alpha = if (v === sunLine) 0.62f else 0.72f
                     v.gravity = Gravity.END
                     v.setSingleLine(true)
                     v.ellipsize = android.text.TextUtils.TruncateAt.END
-                    v.maxWidth = (tw * 0.42f).toInt()
+                    v.maxWidth = (tw * 0.4f).toInt()
                     v.setPadding(0, dp(top), 0, 0)
                     col.addView(v, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
                 }
                 val clp = LinearLayout.LayoutParams(WRAP, WRAP)
-                clp.leftMargin = dp(10f)
+                clp.leftMargin = dp(20f) // a clear gap between the time and the weather
                 rowAll.addView(col, clp)
                 addView(rowAll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
                 watchWeather(col)
