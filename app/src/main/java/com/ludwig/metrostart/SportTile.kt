@@ -48,9 +48,19 @@ object SportTile {
 
     private fun league(slug: String) = SportsPage.LEAGUES.firstOrNull { it.slug == slug }
 
-    /** The followed team's name, saved by the sports page ("slug|id|name" lines). */
+    /** The one tile for all followed teams. Older per-team keys show all teams too. */
+    const val ALL = PREFIX + "all"
+
+    /** Followed teams as (league slug, team id, name), saved by the sports page ("slug|id|name" lines). */
+    fun followedTeams(act: MainActivity): List<Triple<String, String, String>> =
+        (act.sp.getString("sportTeams", "") ?: "").split("\n").mapNotNull { line ->
+            val p = line.split("|")
+            if (p.size >= 3 && p[1].isNotEmpty()) Triple(p[0], p[1], p.drop(2).joinToString("|")) else null
+        }
+
     fun title(act: MainActivity, key: String): String {
-        val (slug, id) = parts(key) ?: return "team"
+        if (key == ALL) return "my teams"
+        val (slug, id) = parts(key) ?: return "my teams"
         val cached = store(act).getString("name_$slug:$id", null)
         return cached ?: (act.sp.getString("sportTeams", "") ?: "").split("\n")
             .map { it.split("|") }
@@ -82,19 +92,18 @@ object SportTile {
 
     private fun store(ctx: Context) = ctx.getSharedPreferences("sport_tiles", Context.MODE_PRIVATE)
 
-    /** Pins a followed team to Start as a wide tile; with no team followed, says where to add one. */
+    /** Pins the one "my teams" tile to Start; with no team followed, says where to add one. */
     fun pinMenu(act: MainActivity) {
-        val teams = (act.sp.getString("sportTeams", "") ?: "").split("\n").mapNotNull { line ->
-            val p = line.split("|")
-            if (p.size >= 3 && p[1].isNotEmpty()) Triple(p[0], p[1], p.drop(2).joinToString("|")) else null
-        }
+        val teams = followedTeams(act)
         if (teams.isEmpty()) {
             android.widget.Toast.makeText(act, "follow a team on the sports page first (my teams, + add team)", android.widget.Toast.LENGTH_LONG).show()
             return
         }
-        val labels = teams.map { (slug, id, name) -> if (act.isPinned(key(slug, id))) "✓ $name" else name }
-        val acts = teams.map { (slug, id, _) -> Runnable { act.pinSpecial(key(slug, id), 'w') } }
-        act.showMenu("team tile", labels, acts, -1)
+        if (act.isPinned(ALL)) {
+            android.widget.Toast.makeText(act, "your teams tile is already on start", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        act.pinSpecial(ALL, 'w')
     }
 
     // ------------------------------------------------------------------ tile
@@ -143,8 +152,9 @@ object SportTile {
         private val city = TextView(act)
         private val countdown = TextView(act)
 
-        private var data: Next? = null
-        private var onPlace = false
+        /** (match, stadium page?) in the order they flip. */
+        private var pages: List<Pair<Next, Boolean>> = emptyList()
+        private var idx = 0
         private var pulse: android.animation.ObjectAnimator? = null
         private val again = Runnable { update(true) }
         private val flip = Runnable { flipNow() }
@@ -244,8 +254,7 @@ object SportTile {
             placeFace.visibility = GONE
             addView(placeFace, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-            // what we knew last time, right away
-            store(act).getString("json_${key.removePrefix(PREFIX)}", null)?.let { show(it) }
+            rebuild()
         }
 
         override fun onAttachedToWindow() {
@@ -264,43 +273,49 @@ object SportTile {
 
         private fun scheduleFlip() {
             main.removeCallbacks(flip)
-            if (small) return
-            main.postDelayed(flip, 6_000L + rnd.nextInt(6_000))
+            if (small && pages.size <= 1) return
+            main.postDelayed(flip, 5_000L + rnd.nextInt(5_000))
         }
 
-        /** The live tile flip: the face folds away on its horizontal axis and the other unfolds. */
-        private fun flipNow() {
-            val n = data
+        /** The live tile flip: this face folds away on its horizontal axis and the next one unfolds. */
+        private fun flipNow(to: Int = -1) {
             val calm = !act.resumed || act.page != 0 || act.editMode || !isShown || !act.motion
-            val canPlace = n != null && n.venue.isNotBlank() && n.state != "in"
-            if (calm || (!canPlace && !onPlace)) {
+            if (pages.size <= 1 || (calm && to < 0)) {
                 scheduleFlip()
                 return
             }
-            val toPlace = !onPlace && canPlace
+            main.removeCallbacks(flip)
+            val nextIdx = if (to >= 0) to else (idx + 1) % pages.size
             animate().cancel()
             animate().rotationX(90f).setDuration(170).setInterpolator(android.view.animation.AccelerateInterpolator(1.5f))
                 .withEndAction {
-                    onPlace = toPlace
-                    matchFace.visibility = if (toPlace) GONE else VISIBLE
-                    placeFace.visibility = if (toPlace) VISIBLE else GONE
+                    idx = nextIdx
+                    fill()
                     rotationX = -90f
-                    animate().rotationX(0f).setDuration(280).setInterpolator(android.view.animation.DecelerateInterpolator(2f))
+                    animate().rotationX(0f).setDuration(300).setInterpolator(android.view.animation.DecelerateInterpolator(2f))
                         .withEndAction { scheduleFlip() }.start()
                 }.start()
         }
 
+        /** Reads every followed team: the last saved answer at once, a fresh one when it is due. */
         private fun update(force: Boolean) {
             main.removeCallbacks(again)
-            val (slug, id) = parts(key) ?: return
-            val lg = league(slug) ?: return
             val st = store(act)
-            val k = "$slug:$id"
-            val age = System.currentTimeMillis() - st.getLong("at_$k", 0L)
-            val live = st.getBoolean("live_$k", false)
-            val soon = st.getLong("start_$k", 0L).let { it > 0 && it - System.currentTimeMillis() < 20 * 60_000L }
-            val wait = if (live || soon) 60_000L else 20 * 60_000L
-            if (force || age > wait) {
+            val teams = followedTeams(act)
+            rebuild()
+            var anyLive = false
+            var anySoon = false
+            for ((slug, id, _) in teams) {
+                val k = "$slug:$id"
+                if (st.getBoolean("live_$k", false)) anyLive = true
+                if (st.getLong("start_$k", 0L).let { it > 0 && it - System.currentTimeMillis() < 20 * 60_000L }) anySoon = true
+            }
+            val wait = if (anyLive || anySoon) 60_000L else 20 * 60_000L
+            for ((slug, id, _) in teams) {
+                val k = "$slug:$id"
+                val lg = league(slug) ?: continue
+                val age = System.currentTimeMillis() - st.getLong("at_$k", 0L)
+                if (!force && age <= wait) continue
                 io.execute {
                     val body = runCatching {
                         get("https://site.api.espn.com/apis/site/v2/sports/${lg.sport}/$slug/teams/$id")
@@ -308,7 +323,7 @@ object SportTile {
                     main.post {
                         if (body != null) {
                             st.edit().putString("json_$k", body).putLong("at_$k", System.currentTimeMillis()).apply()
-                            if (isAttachedToWindow) show(body)
+                            if (isAttachedToWindow) rebuild()
                         }
                     }
                 }
@@ -316,33 +331,78 @@ object SportTile {
             main.postDelayed(again, wait)
         }
 
-        private fun show(body: String) {
-            val k = key.removePrefix(PREFIX)
-            val root = runCatching { JSONObject(body) }.getOrNull() ?: return
-            val team = root.optJSONObject("team") ?: return
-            val myName = team.optString("shortDisplayName").ifBlank { team.optString("displayName") }
-            if (myName.isNotBlank()) store(act).edit().putString("name_$k", myName).apply()
-            val ours = parts(key)?.first?.let { league(it)?.name }.orEmpty()
-            val n = next(team, ours)
-            val wasScore = data?.let { "${it.homeScore}-${it.awayScore}" }
-            data = n
-            store(act).edit().putBoolean("live_$k", n?.state == "in").putLong("start_$k", n?.start ?: 0L).apply()
+        /**
+         * All followed teams' next matches as pages. While any of them plays, only live games
+         * are shown (and stay up); otherwise each match is followed by its stadium page.
+         */
+        private fun rebuild() {
+            val st = store(act)
+            val all = ArrayList<Next>()
+            for ((slug, id, _) in followedTeams(act)) {
+                val k = "$slug:$id"
+                val body = st.getString("json_$k", null) ?: continue
+                val team = runCatching { JSONObject(body).optJSONObject("team") }.getOrNull() ?: continue
+                val n = next(team, league(slug)?.name.orEmpty()) ?: continue
+                st.edit().putBoolean("live_$k", n.state == "in").putLong("start_$k", n.start).apply()
+                all.add(n)
+            }
+            val matches = all.distinctBy { "${it.start}|${it.homeName}|${it.awayName}" }.sortedBy { it.start }
+            val live = matches.filter { it.state == "in" }
+            val shown = live.ifEmpty { matches }
+            val newPages = ArrayList<Pair<Next, Boolean>>()
+            for (m in shown) {
+                newPages.add(m to false)
+                if (!small && m.state != "in" && m.venue.isNotBlank()) newPages.add(m to true)
+            }
+            val oldScores = pages.filter { !it.second }.associate { "${it.first.homeName}|${it.first.awayName}" to "${it.first.homeScore}-${it.first.awayScore}" }
+            val cur = pages.getOrNull(idx)
+            pages = newPages
+            // stay on the same match if it is still there
+            idx = cur?.let { c -> pages.indexOfFirst { it.first.homeName == c.first.homeName && it.first.awayName == c.first.awayName && it.second == c.second } }
+                ?.takeIf { it >= 0 } ?: 0
+            fill()
+            // a goal: flip to that game
+            val goal = pages.indexOfFirst { p ->
+                !p.second && p.first.state == "in" &&
+                    oldScores["${p.first.homeName}|${p.first.awayName}"]?.let { it != "${p.first.homeScore}-${p.first.awayScore}" } == true
+            }
+            if (goal >= 0 && goal != idx && isAttachedToWindow) flipNow(goal)
+            if (pages.size > 1 && isAttachedToWindow) scheduleFlip()
+        }
 
-            if (n == null) {
-                league.text = ""
+        private fun fill() {
+            val page = pages.getOrNull(idx)
+            if (page == null) {
+                matchFace.visibility = VISIBLE
+                placeFace.visibility = GONE
+                league.text = "my teams"
                 state.text = ""
                 dot.visibility = GONE
-                homeName.text = myName
+                stopPulse()
+                homeCrest.setImageDrawable(null)
+                awayCrest.setImageDrawable(null)
+                homeName.text = ""
                 awayName.text = ""
-                center.text = ""
-                under.text = "no match planned"
-                team.optJSONArray("logos")?.optJSONObject(0)?.optString("href")?.let { crest(it, homeCrest) }
+                center.text = if (followedTeams(act).isEmpty()) "" else "…"
+                under.text = if (followedTeams(act).isEmpty()) "follow teams on the sports page" else "no match planned"
+                return
+            }
+            val (n, place) = page
+            matchFace.visibility = if (place) GONE else VISIBLE
+            placeFace.visibility = if (place) VISIBLE else GONE
+            if (place) {
+                placeHead.text = (if (n.state == "post") "played at · " else "where · ") + "${n.homeName} vs ${n.awayName}"
+                stadium.text = n.venue
+                city.text = n.place
+                countdown.text = countdownText(n)
                 return
             }
             val lc = Locale.getDefault()
             league.text = n.league.lowercase(lc)
             homeName.text = n.homeName
             awayName.text = n.awayName
+            homeCrest.setImageDrawable(null)
+            awayCrest.setImageDrawable(null)
             n.homeLogo?.let { crest(it, homeCrest) }
             n.awayLogo?.let { crest(it, awayCrest) }
             when (n.state) {
@@ -358,11 +418,6 @@ object SportTile {
                     center.text = "${n.homeScore ?: "0"} – ${n.awayScore ?: "0"}"
                     center.typeface = Typeface.DEFAULT
                     under.text = n.venue
-                    // a goal: back to the score right away, with a flip
-                    if (onPlace || (wasScore != null && wasScore != "${n.homeScore}-${n.awayScore}")) {
-                        onPlace = true
-                        flipNow()
-                    }
                 }
                 "post" -> {
                     state.text = "final"
@@ -381,10 +436,6 @@ object SportTile {
                     under.text = dayText(n.start)
                 }
             }
-            placeHead.text = if (n.state == "post") "played at" else "where"
-            stadium.text = n.venue
-            city.text = n.place
-            countdown.text = countdownText(n)
         }
 
         private fun startPulse() {
@@ -429,6 +480,7 @@ object SportTile {
 
         private fun crest(url: String, into: ImageView) {
             if (!url.startsWith("http")) return
+            into.tag = url
             crests.get(url)?.let {
                 into.setImageBitmap(it)
                 return
@@ -447,7 +499,7 @@ object SportTile {
                 }.getOrNull() ?: return@execute
                 main.post {
                     crests.put(url, bmp)
-                    into.setImageBitmap(bmp)
+                    if (into.tag == url) into.setImageBitmap(bmp)
                 }
             }
         }

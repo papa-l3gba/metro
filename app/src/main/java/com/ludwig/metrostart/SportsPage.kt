@@ -170,7 +170,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         addTeam.setPadding(0, dp(12), 0, dp(4))
         addTeam.setOnClickListener { pickTeamLeague() }
         col.addView(addTeam)
-        pinTeam.text = "+ team tile on start"
+        pinTeam.text = "+ my teams tile on start"
         pinTeam.setTextColor(Color.WHITE)
         pinTeam.textSize = 20f
         pinTeam.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
@@ -701,10 +701,10 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             acts.add(Runnable { toggleFollow(m.league, s) })
         }
         for (s in listOf(m.home, m.away)) {
-            labels.add("pin ${s.name} to start")
+            labels.add("add ${s.name} to the start tile")
             acts.add(Runnable {
                 if (!isFollowed(s.id)) toggleFollow(m.league, s)
-                act.pinSpecial(SportTile.key(m.league.slug, s.id), 'w')
+                act.pinSpecial(SportTile.ALL, 'w')
                 act.pager.setPage(0, true)
             })
         }
