@@ -4009,11 +4009,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         return sp.getInt("accent", PALETTE[5]);
     }
 
-    /** An app's colour in the app list: its own colour, its icon colour when mixed, else your accent. */
+    /** An app's colour in the app list: exactly its Start tile colour (Ludwig, 8 Dec: lists must match tiles). */
     int listColor(AppEntry e) {
-        Integer c = customColors.get(e.key);
-        if (c != null) return c;
-        return mixed ? iconListColor(e) : myAccent();
+        return colorFor(e.key);
     }
 
     /** True when the touch starts on the album cover of the now playing tile. */
