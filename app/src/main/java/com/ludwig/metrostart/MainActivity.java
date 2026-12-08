@@ -4583,6 +4583,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             v.setScaleX(s);
             v.setScaleY(s);
         }
+        // blur the grid and background and zoom the phone wallpaper in step (One UI recession)
+        HomeRecede.INSTANCE.apply(root, p, vs);
     }
 
     /** Puts the layer in place on top of the home screen, sized to the tile as it looks right now. */

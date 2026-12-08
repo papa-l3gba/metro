@@ -27,9 +27,9 @@ final class Motion {
     /** false = go back to the stock Android clip reveal (no custom transition at all). */
     static final boolean USE_LAUNCHER_TRANSITION = true;
 
-    /** How long the tile takes to grow into the full screen. 180 to 240 feels snappy.
-     *  The app window's own growth is in res/anim/metro_open_*.xml (240 ms): keep them equal. */
-    static final int OPEN_DURATION_MS = 240;
+    /** How long the tile takes to grow into the full screen. One UI 9 lands everything in 240 to 280.
+     *  The app window's own growth is in res/anim/metro_open_*.xml (260 ms): keep them equal. */
+    static final int OPEN_DURATION_MS = 260;
 
     /** The opening app window starts at this scale, centred on the tile (res/anim/metro_open_*.xml). */
     static final float OPEN_START_SCALE = 0.3f;
@@ -44,13 +44,19 @@ final class Motion {
     static final float OPEN_END_CORNER_DP = 32f;
 
     /** The home screen shrinks to this scale behind the opening app (1 = no scaling). */
-    static final float HOME_SCALE = 0.96f;
+    static final float HOME_SCALE = 0.94f;
 
     /** How dark the home screen gets behind the opening app, 0 (none) to 1 (black). */
     static final float HOME_DIM = 0.30f;
 
     /** The picture of the tile fades out over this much of the opening (0 to 1). */
-    static final float TILE_PICTURE_FADE_END = 0.3f;
+    static final float TILE_PICTURE_FADE_END = 0.22f;
+
+    /** The tile's icon and label grow this much while they fade (early handoff, no flicker). */
+    static final float TILE_PICTURE_GROW = 0.35f;
+
+    /** Home blurs up to this radius in dp behind the opening app (Android 12+). 0 = no blur. */
+    static final float HOME_BLUR_DP = 12f;
 
     /** Used when the tile's colour can't be read. */
     static final int SURFACE_FALLBACK_COLOR = 0xFF1F1F1F;
@@ -70,9 +76,10 @@ final class Motion {
     // ------------------------------------------------------------------ app close
 
     /** Closing is short and decisive. 140 to 190 reads as instant without being a blink. */
-    static final int CLOSE_DURATION_MS = 160;
+    static final int CLOSE_DURATION_MS = 230;
 
-    static final TimeInterpolator CLOSE_INTERPOLATOR = new PathInterpolator(0.2f, 0f, 0f, 1f);
+    /** A softer settle than opening: the surface glides back onto the tile, no bounce. */
+    static final TimeInterpolator CLOSE_INTERPOLATOR = new PathInterpolator(0.3f, 0f, 0.1f, 1f);
 
     /**
      * While closing, the surface is fully visible only above this progress (0 to 1) and fades
@@ -242,7 +249,8 @@ final class Motion {
                 float sa = (1f - clamp01(p / TILE_PICTURE_FADE_END)) * alpha;
                 if (sa > 0f) {
                     float cx = cur.centerX(), cy = cur.centerY();
-                    float hw = from.width() / 2f, hh = from.height() / 2f;
+                    float grow = 1f + TILE_PICTURE_GROW * clamp01(p / TILE_PICTURE_FADE_END);
+                    float hw = from.width() / 2f * grow, hh = from.height() / 2f * grow;
                     paint.setColor(Color.WHITE);
                     paint.setAlpha((int) (255 * sa));
                     canvas.drawBitmap(snap, null, new RectF(cx - hw, cy - hh, cx + hw, cy + hh), paint);
