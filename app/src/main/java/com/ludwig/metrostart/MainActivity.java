@@ -1962,7 +1962,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             times.addView(musicTotal, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             text.addView(times);
             LinearLayout ctl = new LinearLayout(this);
-            ctl.setGravity(Gravity.CENTER_VERTICAL);
+            ctl.setGravity(Gravity.CENTER); // buttons centred under the song (Ludwig)
             // buttons fit the panel on the 6 and 8 column grids (same size as before on 4 columns)
             int panelW = tw - artSize - gap - dp(24);
             int cw = Math.min(dp(44), (int) (panelW / 3.2f)), pw = Math.min(dp(52), (int) (cw * 1.18f));
@@ -1972,7 +1972,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             ctl.addView(musicPlay, new LinearLayout.LayoutParams(pw, ch));
             ctl.addView(control(Icon.NEXT, v -> np.next()), new LinearLayout.LayoutParams(cw, ch));
             musicControls = ctl;
-            text.addView(ctl);
+            text.addView(ctl, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             paintTile(text, colorFor(pin.key));
             musicPanel = text;
             FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(

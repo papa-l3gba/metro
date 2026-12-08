@@ -108,6 +108,8 @@ object TileColors {
      * The colour a tile gets by default: null means "use the accent" (the phone's own apps),
      * otherwise the app's brand colour (list, then icon). Results are cached per app version.
      */
+    private const val OLD_GREY = 0xFF3A3A3A.toInt()
+
     fun colorFor(ctx: Context, pkg: String, icon: Drawable?): Int? {
         // anything that came with the phone (Samsung, Google, carrier apps) keeps the theme colour
         if (isSystemApp(ctx, pkg)) return null
@@ -119,7 +121,8 @@ object TileColors {
         }
         val cache = ctx.getSharedPreferences(CACHE, Context.MODE_PRIVATE)
         val key = "$pkg@$stamp"
-        if (cache.contains(key)) return cache.getInt(key, 0)
+        // old builds stored dark grey for colourless icons: those now take the accent
+        if (cache.contains(key)) return cache.getInt(key, 0).takeIf { it != OLD_GREY }
         val found = fromIcon(icon) ?: return null
         cache.edit().putInt(key, found).apply()
         return found
@@ -157,8 +160,8 @@ object TileColors {
         for (s in swatches) {
             if (usable(s.rgb)) return readable(s.rgb)
         }
-        // a black, white or grey icon: a calm dark grey tile, like Windows Phone did for them
-        return p.dominantSwatch?.let { 0xFF3A3A3A.toInt() }
+        // a black, white or grey icon: no colour of its own, so it takes your accent (Ludwig)
+        return null
     }
 
     /** Has enough colour to be a tile (not white, black or grey). */

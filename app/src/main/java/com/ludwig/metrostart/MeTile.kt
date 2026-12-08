@@ -477,16 +477,17 @@ object MeTile {
             // on a call: who you're talking to and how long, tableau launcher style
             val cc = LinearLayout(act)
             cc.orientation = LinearLayout.VERTICAL
-            cc.gravity = if (small) Gravity.CENTER else Gravity.BOTTOM or Gravity.START
-            cc.setPadding(dp(if (small) 4 else 10), dp(8), dp(10), dp(if (small) 4 else 24))
+            cc.gravity = if (small) Gravity.CENTER else Gravity.CENTER_VERTICAL or Gravity.START
+            cc.setPadding(dp(if (small) 4 else 12), dp(4), dp(12), dp(if (small) 4 else 18))
             callWho.setTextColor(Color.WHITE)
-            callWho.textSize = if (wide) 20f else 15f
+            callWho.textSize = if (wide) 24f else 16f
             callWho.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
             callWho.setSingleLine(true)
             callWho.ellipsize = TextUtils.TruncateAt.END
             if (!small) cc.addView(callWho)
             callTimer.setTextColor(Color.WHITE)
-            callTimer.textSize = if (small) 15f else if (wide) 40f else 30f
+            callTimer.textSize = if (small) 15f else if (wide) 52f else 34f
+            callTimer.includeFontPadding = false
             callTimer.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
             callTimer.setSingleLine(true)
             cc.addView(callTimer)
@@ -701,28 +702,28 @@ object MeTile {
                 // no app icon on the card (Ludwig): just the app's name
                 app.setTextColor(Color.WHITE)
                 app.alpha = 0.85f
-                app.textSize = if (wide) 14f else 12f
+                app.textSize = if (wide) 12f else 10f
                 app.setSingleLine(true)
                 app.ellipsize = TextUtils.TruncateAt.END
                 app.setPadding(0, 0, 0, 0)
                 head.addView(app, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 col.addView(head)
                 title.setTextColor(Color.WHITE)
-                title.textSize = if (wide) 15f else 12f // the sender stays smaller than the message (Ludwig)
+                title.textSize = if (wide) 13f else 11f // the sender small, the message big (Ludwig)
                 title.setSingleLine(true)
                 title.ellipsize = TextUtils.TruncateAt.END
                 title.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-                title.setPadding(0, dp(3), 0, 0)
+                title.setPadding(0, dp(1), 0, 0)
                 col.addView(title)
                 text.setTextColor(Color.WHITE)
                 text.alpha = 1f
-                text.textSize = if (wide) 19f else 14f
+                text.textSize = if (wide) 23f else 16f
                 text.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
                 text.ellipsize = TextUtils.TruncateAt.END
                 text.setPadding(0, dp(2), 0, 0)
                 // as before (Ludwig liked it): lines that fit the tile, worked out from its height,
                 // so the message always shows and never gets cut through the letters
-                text.maxLines = (if (wide) (th / d - 82f) / 25f else (th / d - 70f) / 19f).toInt().coerceIn(1, 10)
+                text.maxLines = (if (wide) (th / d - 74f) / 29f else (th / d - 64f) / 21f).toInt().coerceIn(1, 10)
                 col.addView(text)
                 // safety net for big system font sizes: if the message would not get one whole line,
                 // the sender name shrinks a step until it does (never cut through the letters)
@@ -731,8 +732,8 @@ object MeTile {
                     val room = col.height - col.paddingBottom - text.top - text.paddingTop
                     val lh = text.lineHeight.coerceAtLeast(1)
                     val fit = room / lh
-                    if (fit < 1 && title.textSize > 11f * d) {
-                        title.post { title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, title.textSize * 0.85f) }
+                    if (fit < 1 && text.textSize > 13f * d) {
+                        text.post { text.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, text.textSize * 0.88f) }
                     } else if (fit >= 1 && text.maxLines > fit) {
                         text.post { text.maxLines = fit }
                     }
@@ -769,7 +770,7 @@ object MeTile {
                 addView(replyBtn, rlp)
 
                 replyBar.gravity = Gravity.CENTER_VERTICAL
-                replyBar.setBackgroundColor(0xF0101010.toInt())
+                replyBar.setBackgroundColor(0xE6000000.toInt())
                 replyBar.setPadding(dp(6), dp(4), dp(4), dp(4))
                 replyBar.isClickable = true
                 input.hint = "reply"
@@ -784,8 +785,8 @@ object MeTile {
                 val sendBtn = TextView(act)
                 sendBtn.text = "send"
                 sendBtn.setTextColor(Color.WHITE)
-                sendBtn.textSize = 14f
-                sendBtn.setBackgroundColor(act.accent)
+                sendBtn.textSize = 15f
+                sendBtn.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 sendBtn.setPadding(dp(12), dp(7), dp(12), dp(7))
                 sendBtn.setOnClickListener { send() }
                 replyBar.addView(sendBtn)
@@ -802,13 +803,7 @@ object MeTile {
 
         private fun openReply() {
             onHold(90_000L) // the tile stays on this message while you type
-            // Ludwig: the reader card (message on top, reply box under it) was better than a bar
-            // over the tile, so "reply" opens that with the keyboard up
-            val n = item
-            if (n != null) {
-                reader(act, n, this, true)
-                return
-            }
+            // Ludwig: type right on the tile, no popup
             replyBar.visibility = View.VISIBLE
             input.requestFocus()
             val imm = act.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
