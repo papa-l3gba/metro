@@ -1,6 +1,5 @@
 package com.ludwig.metrostart
 
-import android.app.WallpaperManager
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
@@ -8,8 +7,8 @@ import android.view.View
 
 /**
  * One UI style background recession while an app opens or closes: the tile grid and the
- * background blur a little (Android 12+), and the phone's wallpaper zooms with them (Android 11+),
- * in step with Metro's own scale and dim so every layer finishes together.
+ * background blur a little (Android 12+), in step with Metro's own scale and dim so every layer
+ * finishes together.
  */
 object HomeRecede {
 
@@ -25,14 +24,6 @@ object HomeRecede {
                 lastRadius = r
                 val fx = if (r < 0.5f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP)
                 for (v in views) v?.setRenderEffect(fx)
-            }
-        }
-        if (Build.VERSION.SDK_INT >= 30) {
-            val token = root.windowToken ?: return
-            try {
-                WallpaperManager.getInstance(root.context).setWallpaperZoomOut(token, p.coerceIn(0f, 1f))
-            } catch (e: Exception) {
-                // no wallpaper service: nothing to zoom
             }
         }
     }
