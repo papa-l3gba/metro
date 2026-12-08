@@ -68,6 +68,24 @@ object NotifStore {
     @JvmStatic
     fun feed(): List<Item> = all
 
+    /** Replies sent from the Me tile, per notification: what you wrote and when. */
+    private val sent = HashMap<String, Pair<String, Long>>()
+
+    /**
+     * You just answered [key] from the tile: show your words as its last message, like Android's
+     * own conversation notifications do, until a newer message comes in (Ludwig).
+     */
+    fun noteSent(key: String, answer: String) {
+        val now = System.currentTimeMillis()
+        synchronized(sent) { sent[key] = answer to now }
+        all = all.map { if (it.key == key) withMine(it, answer, now) else it }
+        main.post { synchronized(watchers) { ArrayList(watchers) }.forEach { it() } }
+    }
+
+    private fun withMine(i: Item, answer: String, at: Long) = Item(
+        i.key, i.title, "You: $answer", maxOf(i.time, at), i.pkg, i.intent, i.autoCancel, i.clearable, i.reply,
+    )
+
     /** Clears one notification from the shade, like swiping it away. */
     fun dismiss(key: String) {
         runCatching { service?.get()?.cancelNotification(key) }
@@ -183,22 +201,35 @@ object NotifStore {
         var text = ex.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: ""
         // chat apps: the last message of a MessagingStyle notification, with its sender
         val msgs = ex.getParcelableArray(Notification.EXTRA_MESSAGES)
+        var lastAt = 0L
         if (!msgs.isNullOrEmpty()) {
             val last = msgs.last() as? android.os.Bundle
             val body = last?.getCharSequence("text")?.toString()
+            lastAt = last?.getLong("time", 0L) ?: 0L
             @Suppress("DEPRECATION")
             val person = if (Build.VERSION.SDK_INT >= 28) {
                 (last?.get("sender_person") as? android.app.Person)?.name?.toString()
             } else null
             val sender = person ?: last?.getCharSequence("sender")?.toString()
+            @Suppress("DEPRECATION")
+            val me = (if (Build.VERSION.SDK_INT >= 28) (ex.get("android.messagingUser") as? android.app.Person)?.name?.toString() else null)
+                ?: ex.getCharSequence("android.selfDisplayName")?.toString()
             if (!body.isNullOrBlank()) {
                 text = body
-                if (!sender.isNullOrBlank() && title.isBlank()) title = sender
-                else if (!sender.isNullOrBlank() && sender != title) text = "$sender: $body"
+                if (sender.isNullOrBlank() || sender == me) text = "You: $body" // your own reply, like Android
+                else if (title.isBlank()) title = sender
+                else if (sender != title) text = "$sender: $body"
             }
         }
         if (text.isBlank()) text = ex.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString() ?: ""
         if (title.isBlank() && text.isBlank()) return null
+        // a reply you sent from the tile stays the last message until someone writes again
+        val mine = synchronized(sent) { sent[s.key] }
+        if (mine != null) {
+            val incoming = if (lastAt > 0) lastAt else (n.`when`.takeIf { it > 0 } ?: s.postTime)
+            if (incoming > mine.second) synchronized(sent) { sent.remove(s.key) }
+            else if (!text.startsWith("You: ")) text = "You: ${mine.first}"
+        }
         return Item(
             s.key, title.trim(), text.trim().replace('\n', ' '),
             n.`when`.takeIf { it > 0 } ?: s.postTime,

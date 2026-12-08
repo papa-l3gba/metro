@@ -883,6 +883,7 @@ object MeTile {
                 reply.actionIntent.send(act, 0, fill)
             }.isSuccess
             android.widget.Toast.makeText(act, if (ok) "sent" else "couldn't send the reply", android.widget.Toast.LENGTH_SHORT).show()
+            if (ok) NotifStore.noteSent(n.key, answer)
             if (ok) closeReply()
         }
 
@@ -1000,6 +1001,7 @@ object MeTile {
                     reply.actionIntent.send(act, 0, fill)
                 }.isSuccess
                 android.widget.Toast.makeText(act, if (ok) "sent" else "couldn't send the reply", android.widget.Toast.LENGTH_SHORT).show()
+                if (ok) NotifStore.noteSent(n.key, answer)
                 if (ok) dlg.dismiss()
             }
             val slp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
