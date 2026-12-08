@@ -5903,7 +5903,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         text.addView(t);
         TextView v = new TextView(this);
         v.setText(value);
-        v.setTextColor(action == null ? DIM_TEXT : myAccent()); // always your chosen accent, not the album colour
+        v.setTextColor(action == null ? DIM_TEXT : accent); // the live accent, so it follows the album cover like the tiles (Ludwig)
         v.setTextSize(14);
         text.addView(v);
         item.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
