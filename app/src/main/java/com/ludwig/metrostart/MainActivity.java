@@ -1481,14 +1481,25 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         boolean small = pin.size == 's', wide = isWide(pin);
         FrameLayout front = page();
         LinearLayout ll = new LinearLayout(this);
-        ll.setOrientation(LinearLayout.VERTICAL);
+        // Windows Phone lock screen style: big thin time, the day and date stacked beside it
+        // on wide tiles, under it on medium ones; everything lowercase and light
+        ll.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         ll.setGravity(Gravity.BOTTOM | Gravity.START);
-        ll.setPadding(dp(small ? 6 : 12), dp(6), dp(10), dp(small ? 6 : 10));
-        clockTime = text(small ? 17 : wide ? 58 : 38, true);
+        ll.setPadding(dp(small ? 6 : 12), dp(6), dp(10), dp(small ? 6 : wide ? 8 : 10));
+        clockTime = text(small ? 17 : wide ? 64 : 38, true);
+        if (!small) clockTime.setTypeface(Typeface.create("sans-serif-thin", Typeface.NORMAL));
         ll.addView(clockTime);
         if (!small) {
-            clockDay = text(wide ? 18 : 13, false);
-            clockDay.setPadding(dp(2), dp(4), 0, 0);
+            clockDay = text(wide ? 17 : 13, true);
+            clockDay.setTag(wide ? "stacked" : null);
+            if (wide) {
+                clockDay.setSingleLine(false);
+                clockDay.setMaxLines(2);
+                clockDay.setLineSpacing(0, 1.05f);
+                clockDay.setPadding(dp(14), 0, 0, dp(8));
+            } else {
+                clockDay.setPadding(dp(2), dp(4), 0, 0);
+            }
             ll.addView(clockDay);
         }
         front.addView(ll, match());
@@ -1888,12 +1899,15 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
         LinearLayout text = new LinearLayout(this);
         text.setOrientation(LinearLayout.VERTICAL);
-        musicSource = label("", 11);
-        musicSource.setAlpha(0.75f);
-        musicTitle = label("", wide ? 17 : 13);
-        musicTitle.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-        musicArtist = label("", wide ? 13 : 11);
-        musicArtist.setAlpha(0.85f);
+        // Windows Phone music tile: song in light type, artist softer, the app's name small
+        musicSource = label("", 12);
+        musicSource.setAlpha(0.7f);
+        musicSource.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        musicTitle = label("", wide ? 21 : 14);
+        musicTitle.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        musicArtist = label("", wide ? 15 : 11);
+        musicArtist.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        musicArtist.setAlpha(0.8f);
 
         if (wide) {
             text.setPadding(dp(12), dp(8), dp(12), dp(6));
@@ -2972,7 +2986,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
         musicTitle.setText(title);
         musicArtist.setText(artist);
-        if (musicSource != null) musicSource.setText(source.toUpperCase(Locale.getDefault()));
+        if (musicSource != null) musicSource.setText(source.toLowerCase(Locale.getDefault()));
         boolean playing = np.isPlaying();
         if (musicPlay != null) {
             musicPlay.setType(playing ? Icon.PAUSE : Icon.PLAY);
@@ -3171,7 +3185,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         Locale lc = Locale.getDefault();
         String day = new SimpleDateFormat("EEEE", lc).format(now).toLowerCase(lc);
         if (clockDay != null) {
-            String d = new SimpleDateFormat(clockBigDate != null && clockBigDate.getTextSize() > dp(50)
+            String d = "stacked".equals(clockDay.getTag())
+                    ? (day + "\n" + new SimpleDateFormat("d MMMM", lc).format(now).toLowerCase(lc))
+                    : new SimpleDateFormat(clockBigDate != null && clockBigDate.getTextSize() > dp(50)
                     ? "EEEE d MMMM" : "EEE d MMM", lc).format(now).toLowerCase(lc);
             clockDay.setText(d);
         }
