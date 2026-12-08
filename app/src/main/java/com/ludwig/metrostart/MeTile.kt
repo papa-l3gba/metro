@@ -353,7 +353,6 @@ object MeTile {
         private val callPage = FrameLayout(act)
         private val callWho = TextView(act)
         private val callTimer = TextView(act)
-        private val callEnd = android.widget.ImageView(act)
         private val callTick = object : Runnable {
             override fun run() {
                 val c = NotifStore.call ?: return
@@ -476,7 +475,7 @@ object MeTile {
                 addView(p, match())
             }
             // on a call: modern card, nothing touching (Ludwig: no wasted space).
-            // wide: "on call" top-left, big timer top-right, big name bottom-left, red end button bottom-right
+            // wide: "on call" top-left, big timer top-right, big name bottom-left, nothing else (Ludwig: no red button)
             if (small) {
                 callTimer.setTextColor(Color.WHITE)
                 callTimer.textSize = 15f
@@ -508,7 +507,6 @@ object MeTile {
                     if (wide) Gravity.TOP or Gravity.END else Gravity.CENTER_VERTICAL or Gravity.START)
                     .apply { setMargins(padH, if (wide) padV else 0, padH, 0) })
 
-                val btn = (th * (if (wide) 0.3f else 0.24f)).toInt().coerceIn(dp(34), dp(56))
                 callWho.setTextColor(Color.WHITE)
                 callWho.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
                 callWho.setSingleLine(true)
@@ -516,24 +514,8 @@ object MeTile {
                 callWho.includeFontPadding = false
                 callWho.textSize = if (wide) 32f else 18f
                 callPage.addView(callWho, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START)
-                    .apply { setMargins(padH, 0, padH + btn + dp(10), padV + dp(4)) })
+                    .apply { setMargins(padH, 0, padH, padV + dp(4)) })
 
-                callEnd.background = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.OVAL
-                    setColor(0xFFE5393B.toInt())
-                }
-                callEnd.setImageDrawable(HangUpGlyph())
-                callEnd.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-                val ip = (btn * 0.24f).toInt()
-                callEnd.setPadding(ip, ip, ip, ip)
-                callEnd.contentDescription = "end call"
-                callEnd.setOnClickListener {
-                    val pi = NotifStore.call?.hangUp
-                    if (pi != null) runCatching { pi.send() }
-                }
-                callEnd.visibility = View.GONE
-                callPage.addView(callEnd, FrameLayout.LayoutParams(btn, btn, Gravity.BOTTOM or Gravity.END)
-                    .apply { setMargins(0, 0, padH, padV) })
             }
             callPage.visibility = View.INVISIBLE
             addView(callPage, match())
@@ -610,7 +592,6 @@ object MeTile {
             val c = NotifStore.call ?: return
             callWho.text = c.who ?: "on call"
             callTimer.text = callTime(c.start)
-            callEnd.visibility = if (c.hangUp != null && !small) View.VISIBLE else View.GONE
             ticker.removeCallbacks(callTick)
             ticker.post(callTick)
             show(-2, animate)
@@ -1219,34 +1200,4 @@ object MeTile {
         }
         return row
     }
-}
-
-/** A white phone handset lying flat (the hang-up sign), drawn so it stays sharp at any size. */
-private class HangUpGlyph : Drawable() {
-    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        style = android.graphics.Paint.Style.STROKE
-        strokeCap = android.graphics.Paint.Cap.ROUND
-    }
-
-    override fun draw(canvas: android.graphics.Canvas) {
-        val b = bounds
-        val w = b.width().toFloat()
-        val h = b.height().toFloat()
-        paint.strokeWidth = w * 0.13f
-
-        val cy = b.top + h * 0.56f
-        // the handset's arch
-        val arc = android.graphics.RectF(b.left + w * 0.12f, cy - h * 0.22f, b.right - w * 0.12f, cy + h * 0.3f)
-        canvas.drawArc(arc, 200f, 140f, false, paint)
-        // its two ear pieces
-        paint.strokeWidth = w * 0.17f
-        canvas.drawLine(b.left + w * 0.17f, cy + h * 0.02f, b.left + w * 0.27f, cy + h * 0.1f, paint)
-        canvas.drawLine(b.right - w * 0.17f, cy + h * 0.02f, b.right - w * 0.27f, cy + h * 0.1f, paint)
-    }
-
-    override fun setAlpha(alpha: Int) { paint.alpha = alpha }
-    override fun setColorFilter(cf: android.graphics.ColorFilter?) { paint.colorFilter = cf }
-    @Deprecated("Deprecated in Java")
-    override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
 }
