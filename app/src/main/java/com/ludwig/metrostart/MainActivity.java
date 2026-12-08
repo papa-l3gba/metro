@@ -1315,13 +1315,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     /**
-     * Ludwig: the clock and the notification (Me) tile look the same size, both a bit taller than
-     * other wide tiles. Only when they span the whole row, so everything under them just moves
-     * down and no hole opens beside them.
+     * Ludwig: only the clock is a bit taller than the other wide tiles (the notification tile stays
+     * as it is). Only when it spans the whole row, so everything under it just moves down.
      */
     int clockExtra(Pin pin) {
-        boolean tall = pin.key.equals(CLOCK) || pin.key.equals(ME);
-        return tall && spanW(pin) >= cols ? Math.round(unit * 0.5f) : 0;
+        return pin.key.equals(CLOCK) && spanW(pin) >= cols ? Math.round(unit * 0.5f) : 0;
     }
 
     /** Places tiles on the grid in pin order. Tiles sit at translationX/Y so moves can animate. */
