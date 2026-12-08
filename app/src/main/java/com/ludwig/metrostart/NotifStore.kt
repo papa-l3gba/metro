@@ -25,6 +25,8 @@ object NotifStore {
         val intent: PendingIntent? = null,
         val autoCancel: Boolean = false,
         val clearable: Boolean = true,
+        /** The notification's own Reply action (WhatsApp, Messages...), if it has one. */
+        val reply: Notification.Action? = null,
     )
 
     private val byPkg = HashMap<String, List<Item>>()
@@ -137,6 +139,7 @@ object NotifStore {
             n.`when`.takeIf { it > 0 } ?: s.postTime,
             s.packageName, n.contentIntent,
             (n.flags and Notification.FLAG_AUTO_CANCEL) != 0, s.isClearable,
+            n.actions?.firstOrNull { a -> a.remoteInputs?.any { it.allowFreeFormInput } == true },
         )
     }
 }
