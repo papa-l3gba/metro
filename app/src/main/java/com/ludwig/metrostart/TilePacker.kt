@@ -6,6 +6,7 @@ package com.ludwig.metrostart
  *  - when a bigger tile can't fit next to the small tiles at the end of the grid (a wide or
  *    full-row tile after a half-filled row of small tiles), it moves up into that row and
  *    those small tiles flow in after it, so no empty band is ever left above it
+ *  - a row left completely empty is always closed up
  */
 object TilePacker {
 
@@ -68,6 +69,18 @@ object TilePacker {
                 }
             }
             put(i, p)
+        }
+        // A medium tile can only start on an even row, so a row of small tiles followed by a
+        // medium could leave one completely empty row between them. Close every empty row:
+        // no tile crosses an empty row, so moving everything below it up is always safe.
+        var used = 0
+        for (i in 0 until n) used = maxOf(used, pos[i][0] + h(i))
+        val empty = (0 until used).filter { r -> occ[r].all { it == -1 } }
+        if (empty.isNotEmpty()) {
+            for (i in 0 until n) {
+                val shift = empty.count { it < pos[i][0] }
+                pos[i] = intArrayOf(pos[i][0] - shift, pos[i][1])
+            }
         }
         return pos.toList()
     }
