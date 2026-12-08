@@ -3643,13 +3643,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             labels.add("unpack folder");
             acts.add(() -> unpackFolder(pin));
         }
-        if (appE != null && YtSubs.isYouTube(appE.pkg, appE.label)) {
-            labels.add("your subscriptions...");
-            acts.add(() -> {
-                exitEdit();
-                YtSubs.manage(this);
-            });
-        }
         if (appE != null) {
             // Ludwig: hold a tile to get to Android's app info page
             labels.add("app info");
