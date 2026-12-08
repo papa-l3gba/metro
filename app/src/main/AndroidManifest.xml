@@ -29,6 +29,21 @@
         <intent>
             <action android:name="android.media.browse.MediaBrowserService" />
         </intent>
+        <!-- default phone apps for the first Start screen: dialer, messages, camera, browser -->
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="smsto" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.STILL_IMAGE_CAMERA" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
         <intent>
             <action android:name="org.adw.launcher.THEMES" />
         </intent>
@@ -80,7 +95,7 @@
             android:launchMode="singleTask"
             android:noHistory="true" />
 
-        <!-- Lets the now playing tile read media sessions (Poweramp, Spotify, FiiO Music...). -->
+        <!-- Lets the now playing tile read media sessions (Spotify, Deezer, YouTube Music...). -->
         <service
             android:name=".MediaListener"
             android:exported="true"
