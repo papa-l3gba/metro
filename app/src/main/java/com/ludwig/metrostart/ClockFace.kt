@@ -148,16 +148,19 @@ object ClockFace {
                 val left = LinearLayout(act)
                 left.orientation = LinearLayout.VERTICAL
                 left.gravity = Gravity.CENTER_VERTICAL
-                bx(time, if (full) 0.56f else 0.52f)
+                bx(time, if (full) 0.62f else 0.56f) // a little bigger (Ludwig)
                 time.setPadding(0, 0, 0, 0)
                 time.setSingleLine(true)
-                left.addView(time, LinearLayout.LayoutParams(WRAP, WRAP).also { it.setMargins(-dp(2f), 0, 0, 0) })
+                time.includeFontPadding = false
+                // digits have no descender: pull the date up under them so the bigger time still fits
+                val trim = -(base * (if (full) 0.62f else 0.56f) * 0.14f).toInt()
+                left.addView(time, LinearLayout.LayoutParams(WRAP, WRAP).also { it.setMargins(-dp(2f), 0, 0, trim) })
                 date.alpha = 0.75f
                 date.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
                 date.setSingleLine(true)
                 // the whole date always shows: it shrinks a little rather than being cut
                 // (autosized text ignores the tile's later text scaling, so no / k here)
-                val dMax = (base * (if (full) 0.13f else 0.12f)).toInt().coerceAtLeast(2)
+                val dMax = (base * (if (full) 0.14f else 0.12f)).toInt().coerceAtLeast(2)
                 date.setAutoSizeTextTypeUniformWithConfiguration((dMax * 0.55f).toInt().coerceAtLeast(1), dMax, 1, TypedValue.COMPLEX_UNIT_PX)
                 left.addView(date, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (dMax * 1.3f).toInt()).also { it.topMargin = (base * 0.03f).toInt() })
                 rowAll.addView(left, LinearLayout.LayoutParams(0, WRAP, 1f))
@@ -169,7 +172,7 @@ object ClockFace {
                 row.gravity = Gravity.CENTER_VERTICAL
                 val g = (base * 0.2f).toInt()
                 row.addView(icon, LinearLayout.LayoutParams(g, g))
-                bx(temp, if (full) 0.28f else 0.25f)
+                bx(temp, if (full) 0.3f else 0.25f)
                 temp.setPadding(dp(6f), 0, 0, 0)
                 row.addView(temp)
                 col.addView(row, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
