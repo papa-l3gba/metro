@@ -83,7 +83,10 @@ object SportTile {
         val venue: String,
         val place: String,
         val league: String,
-    )
+    ) {
+        /** When this answer was fetched: the live minute moves on from there between fetches. */
+        var at = 0L
+    }
 
 
     private val io = Executors.newSingleThreadExecutor()
@@ -303,14 +306,14 @@ object SportTile {
             val st = store(act)
             val teams = followedTeams(act)
             rebuild()
-            var anyLive = false
+            var anyLive = pages.any { it.first.state == "in" }
             var anySoon = false
             for ((slug, id, _) in teams) {
                 val k = "$slug:$id"
                 if (st.getBoolean("live_$k", false)) anyLive = true
                 if (st.getLong("start_$k", 0L).let { it > 0 && it - System.currentTimeMillis() < 20 * 60_000L }) anySoon = true
             }
-            val wait = if (anyLive || anySoon) 60_000L else 20 * 60_000L
+            val wait = if (anyLive) 30_000L else if (anySoon) 60_000L else 20 * 60_000L
             for ((slug, id, _) in teams) {
                 val k = "$slug:$id"
                 val lg = league(slug) ?: continue
@@ -339,7 +342,7 @@ object SportTile {
                 if (!act.resumed) continue
                 io.execute {
                     val body = runCatching {
-                        get("https://site.api.espn.com/apis/site/v2/sports/${lg.sport}/$slug/scoreboard?dates=$today")
+                        get("https://site.api.espn.com/apis/site/v2/sports/${lg.sport}/$slug/scoreboard")
                     }.getOrNull()
                     main.post {
                         if (body != null) {
@@ -365,6 +368,7 @@ object SportTile {
                 val body = st.getString("json_$k", null) ?: continue
                 val team = runCatching { JSONObject(body).optJSONObject("team") }.getOrNull() ?: continue
                 val n = next(team, league(slug)?.name.orEmpty()) ?: continue
+                n.at = st.getLong("at_$k", 0L)
                 st.edit().putBoolean("live_$k", n.state == "in").putLong("start_$k", n.start).apply()
                 all.add(n)
             }
@@ -378,7 +382,10 @@ object SportTile {
                 for (i in 0 until evs.length()) {
                     val ev = evs.optJSONObject(i) ?: continue
                     if (teamIds(ev).none { it in ids }) continue
-                    event(ev, league(slug)?.name.orEmpty())?.let { todays.add(it) }
+                    event(ev, league(slug)?.name.orEmpty())?.let {
+                        it.at = st.getLong("sbat_$slug", 0L)
+                        todays.add(it)
+                    }
                 }
             }
             val today = LocalDate.now()
@@ -386,7 +393,9 @@ object SportTile {
             fun key(n: Next) = "${n.homeName}|${n.awayName}|${dayOf(n)}"
             // a game in both answers: keep the most advanced state
             fun rank(n: Next) = when (n.state) { "post" -> 2; "in" -> 1; else -> 0 }
-            val merged = (todays + all).groupBy { key(it) }.values.map { same -> same.maxByOrNull { rank(it) } ?: same.first() }
+            // same state in both: the newer answer wins (the minute and score move on)
+            val merged = (todays + all).groupBy { key(it) }.values
+                .map { same -> same.maxWithOrNull(compareBy<Next>({ rank(it) }, { it.at })) ?: same.first() }
                 .sortedBy { it.start }
             val live = merged.filter { it.state == "in" }
             val ofToday = merged.filter { dayOf(it) == today }
@@ -460,7 +469,7 @@ object SportTile {
                     val det = n.detail.lowercase(lc)
                     state.text = when {
                         det.contains("half") || det == "ht" -> "half time"
-                        n.clock.isNotBlank() -> n.clock
+                        n.clock.isNotBlank() -> minuteNow(n)
                         else -> "live"
                     }
                     dot.visibility = VISIBLE
@@ -486,6 +495,20 @@ object SportTile {
                     under.text = dayText(n.start)
                 }
             }
+        }
+
+        /**
+         * The minute as ESPN gave it, moved on by the time since that answer ("61'" fetched two
+         * minutes ago shows 63'), so it keeps running between fetches. Stoppage time ("45'+2'")
+         * and anything odd is shown as given.
+         */
+        private fun minuteNow(n: Next): String {
+            val m = Regex("^(\\d+)'?$").find(n.clock.trim()) ?: return n.clock
+            val base = m.groupValues[1].toIntOrNull() ?: return n.clock
+            if (n.at <= 0) return n.clock
+            val more = ((System.currentTimeMillis() - n.at) / 60_000L).toInt().coerceIn(0, 10)
+            val cap = if (base <= 45) 45 else if (base <= 90) 90 else 120
+            return "${minOf(base + more, cap)}'"
         }
 
         private fun startPulse() {
