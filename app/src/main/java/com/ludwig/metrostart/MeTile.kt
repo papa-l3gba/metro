@@ -788,6 +788,13 @@ object MeTile {
 
         private fun openReply() {
             onHold(90_000L) // the tile stays on this message while you type
+            // Ludwig: the reader card (message on top, reply box under it) was better than a bar
+            // over the tile, so "reply" opens that with the keyboard up
+            val n = item
+            if (n != null) {
+                reader(act, n, this, true)
+                return
+            }
             replyBar.visibility = View.VISIBLE
             input.requestFocus()
             val imm = act.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
@@ -862,7 +869,7 @@ object MeTile {
      * Reply box when the app offers one (what you write goes straight to the app), then clear,
      * clear all and open.
      */
-    fun reader(act: MainActivity, n: NotifStore.Item, from: View?) {
+    fun reader(act: MainActivity, n: NotifStore.Item, from: View?, typing: Boolean = false) {
         val d = act.density
         fun dp(v: Int) = (v * d).toInt()
         val dlg = Dialog(act, android.R.style.Theme_Translucent_NoTitleBar)
@@ -939,6 +946,12 @@ object MeTile {
             slp.leftMargin = dp(8)
             row.addView(send, slp)
             card.addView(row)
+            if (typing) {
+                // opened from the tile's "reply": straight to typing, the message stays readable above
+                input.requestFocus()
+                dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or
+                    android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            }
         }
 
         val buttons = LinearLayout(act)
