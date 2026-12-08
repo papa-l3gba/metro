@@ -17,6 +17,8 @@
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <!-- today's events on the clock tile -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- people tile: contact photos, asked only when you tap the tile -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
@@ -28,6 +30,21 @@
         </intent>
         <intent>
             <action android:name="android.media.browse.MediaBrowserService" />
+        </intent>
+        <!-- default phone apps for the first Start screen: dialer, messages, camera, browser -->
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="smsto" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.STILL_IMAGE_CAMERA" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
         </intent>
         <intent>
             <action android:name="org.adw.launcher.THEMES" />
@@ -43,6 +60,12 @@
         </intent>
         <intent>
             <action android:name="com.fede.launcher.THEME_ICONPACK" />
+        </intent>
+        <intent>
+            <action android:name="ch.deletescape.lawnchair.ICONPACK" />
+        </intent>
+        <intent>
+            <action android:name="com.anddoes.launcher.THEME" />
         </intent>
     </queries>
 
@@ -80,7 +103,7 @@
             android:launchMode="singleTask"
             android:noHistory="true" />
 
-        <!-- Lets the now playing tile read media sessions (Poweramp, Spotify, FiiO Music...). -->
+        <!-- Lets the now playing tile read media sessions (Spotify, Deezer, YouTube Music...). -->
         <service
             android:name=".MediaListener"
             android:exported="true"

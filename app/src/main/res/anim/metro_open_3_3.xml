@@ -9,7 +9,7 @@
         android:fromXScale="0.3" android:toXScale="1.0"
         android:fromYScale="0.3" android:toYScale="1.0"
         android:pivotX="75%" android:pivotY="37.5%"
-        android:duration="240"
+        android:duration="260"
         android:interpolator="@interpolator/metro_open" />
     <alpha
         android:fromAlpha="0.0" android:toAlpha="1.0"

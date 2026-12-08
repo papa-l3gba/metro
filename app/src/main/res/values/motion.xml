@@ -2,9 +2,9 @@
 <!-- Timing of the system's part of the app-open transition. See Motion.java for everything else. -->
 <resources>
     <!-- how long the opened app stays invisible while Metro's own surface grows -->
-    <integer name="metro_app_fade_delay_ms">100</integer>
+    <integer name="metro_app_fade_delay_ms">70</integer>
     <!-- how long the opened app takes to fade in over that surface -->
-    <integer name="metro_app_fade_ms">120</integer>
+    <integer name="metro_app_fade_ms">130</integer>
     <!-- how long Metro itself holds still underneath (must be longer than delay + fade) -->
     <integer name="metro_launcher_hold_ms">300</integer>
 </resources>
