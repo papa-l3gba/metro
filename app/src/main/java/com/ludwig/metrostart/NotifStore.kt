@@ -96,8 +96,14 @@ object NotifStore {
             val item = read(s, n) ?: return@forEach
             fresh.getOrPut(s.packageName) { ArrayList() }.add(item)
             // the Me tile: everything but Fenêtres itself and players (the music tile has those)
-            val media = n.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true
-            if (s.packageName != BuildConfigPkg.NAME && !media) everyone.add(item)
+            // players, System UI's own (Samsung "MediaOngoingActivity"...) and Fenêtres' stay off
+            val x = n.extras
+            val media = x?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true ||
+                x?.getString(Notification.EXTRA_TEMPLATE)?.contains("MediaStyle") == true ||
+                item.title.contains("MediaOngoing", ignoreCase = true) ||
+                item.text.contains("MediaOngoing", ignoreCase = true)
+            val system = s.packageName == "com.android.systemui" || s.packageName == "android"
+            if (s.packageName != BuildConfigPkg.NAME && !media && !system && s.isClearable) everyone.add(item)
         }
         synchronized(byPkg) {
             byPkg.clear()
