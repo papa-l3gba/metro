@@ -329,6 +329,27 @@ object SportTile {
                     }
                 }
             }
+            // today's games of every followed league, so a game that just ended stays on the card today
+            val today = LocalDate.now().format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
+            for (slug in teams.map { it.first }.toSet()) {
+                val lg = league(slug) ?: continue
+                val age = System.currentTimeMillis() - st.getLong("sbat_$slug", 0L)
+                val stale = st.getString("sbday_$slug", null) != today
+                if (!force && !stale && age <= wait) continue
+                if (!act.resumed) continue
+                io.execute {
+                    val body = runCatching {
+                        get("https://site.api.espn.com/apis/site/v2/sports/${lg.sport}/$slug/scoreboard?dates=$today")
+                    }.getOrNull()
+                    main.post {
+                        if (body != null) {
+                            st.edit().putString("sb_$slug", body).putString("sbday_$slug", today)
+                                .putLong("sbat_$slug", System.currentTimeMillis()).apply()
+                            if (isAttachedToWindow) rebuild()
+                        }
+                    }
+                }
+            }
             main.postDelayed(again, wait)
         }
 
@@ -347,9 +368,37 @@ object SportTile {
                 st.edit().putBoolean("live_$k", n.state == "in").putLong("start_$k", n.start).apply()
                 all.add(n)
             }
-            val matches = all.distinctBy { "${it.start}|${it.homeName}|${it.awayName}" }.sortedBy { it.start }
-            val live = matches.filter { it.state == "in" }
-            val shown = live.ifEmpty { matches }
+            // today's games of your teams, finished or not, from the leagues' scoreboards
+            val todayStr = LocalDate.now().format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
+            val ids = followedTeams(act).map { it.second }.toSet()
+            val todays = ArrayList<Next>()
+            for (slug in followedTeams(act).map { it.first }.toSet()) {
+                if (st.getString("sbday_$slug", null) != todayStr) continue
+                val evs = runCatching { JSONObject(st.getString("sb_$slug", null) ?: "{}").optJSONArray("events") }.getOrNull() ?: continue
+                for (i in 0 until evs.length()) {
+                    val ev = evs.optJSONObject(i) ?: continue
+                    if (teamIds(ev).none { it in ids }) continue
+                    event(ev, league(slug)?.name.orEmpty())?.let { todays.add(it) }
+                }
+            }
+            val today = LocalDate.now()
+            fun dayOf(n: Next) = Instant.ofEpochMilli(n.start).atZone(ZoneId.systemDefault()).toLocalDate()
+            fun key(n: Next) = "${n.homeName}|${n.awayName}|${dayOf(n)}"
+            // a game in both answers: keep the most advanced state
+            fun rank(n: Next) = when (n.state) { "post" -> 2; "in" -> 1; else -> 0 }
+            val merged = (todays + all).groupBy { key(it) }.values.map { same -> same.maxByOrNull { rank(it) } ?: same.first() }
+                .sortedBy { it.start }
+            val live = merged.filter { it.state == "in" }
+            val ofToday = merged.filter { dayOf(it) == today }
+            val upcoming = merged.filter { it.state == "pre" && !dayOf(it).isBefore(today) }
+            val soon = upcoming.filter { !dayOf(it).isAfter(today.plusDays(2)) }
+            // live games first; else today's games (done or not); else the next two days; else only the very next one
+            val shown = when {
+                live.isNotEmpty() -> live
+                ofToday.isNotEmpty() -> ofToday
+                soon.isNotEmpty() -> soon
+                else -> upcoming.take(1)
+            }
             val newPages = ArrayList<Pair<Next, Boolean>>()
             for (m in shown) {
                 newPages.add(m to false)
@@ -508,6 +557,16 @@ object SportTile {
 
     private fun next(team: JSONObject, ourLeague: String): Next? {
         val ev = team.optJSONArray("nextEvent")?.optJSONObject(0) ?: return null
+        return event(ev, ourLeague)
+    }
+
+    /** Ids of both teams in a scoreboard event. */
+    private fun teamIds(ev: JSONObject): Set<String> {
+        val cs = ev.optJSONArray("competitions")?.optJSONObject(0)?.optJSONArray("competitors") ?: return emptySet()
+        return (0 until cs.length()).mapNotNull { cs.optJSONObject(it)?.optJSONObject("team")?.optString("id") }.toSet()
+    }
+
+    private fun event(ev: JSONObject, ourLeague: String): Next? {
         val comp = ev.optJSONArray("competitions")?.optJSONObject(0) ?: return null
         val cs = comp.optJSONArray("competitors") ?: return null
         var home: JSONObject? = null
