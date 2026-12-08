@@ -5627,7 +5627,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
             refresh.run();
         });
-        settingsItem(col, "team tile", "a team you follow: next match or live score. tap to pin", 0,
+        settingsItem(col, "my teams tile", "all your teams: next matches and live scores. tap to pin", 0,
                 () -> SportTile.INSTANCE.pinMenu(this));
         settingsItem(col, "people tile", isPinned(PEOPLE)
                 ? (PeopleTile.INSTANCE.allowed(this) ? "pinned to start. tap to remove it" : "needs contacts access. tap to allow")
