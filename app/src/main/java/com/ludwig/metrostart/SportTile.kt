@@ -313,6 +313,8 @@ object SportTile {
                 if (st.getBoolean("live_$k", false)) anyLive = true
                 if (st.getLong("start_$k", 0L).let { it > 0 && it - System.currentTimeMillis() < 20 * 60_000L }) anySoon = true
             }
+            // a game live on today's scoreboard counts too, so the minute keeps moving (Ludwig)
+            if (liveNow) anyLive = true
             val wait = if (anyLive) 30_000L else if (anySoon) 60_000L else 20 * 60_000L
             for ((slug, id, _) in teams) {
                 val k = "$slug:$id"
@@ -360,6 +362,8 @@ object SportTile {
          * All followed teams' next matches as pages. While any of them plays, only live games
          * are shown (and stay up); otherwise each match is followed by its stadium page.
          */
+        private var liveNow = false
+
         private fun rebuild() {
             val st = store(act)
             val all = ArrayList<Next>()
@@ -398,6 +402,7 @@ object SportTile {
                 .map { same -> same.maxWithOrNull(compareBy<Next>({ rank(it) }, { it.at })) ?: same.first() }
                 .sortedBy { it.start }
             val live = merged.filter { it.state == "in" }
+            liveNow = live.isNotEmpty()
             val ofToday = merged.filter { dayOf(it) == today }
             val upcoming = merged.filter { it.state == "pre" && !dayOf(it).isBefore(today) }
             val soon = upcoming.filter { !dayOf(it).isAfter(today.plusDays(2)) }
