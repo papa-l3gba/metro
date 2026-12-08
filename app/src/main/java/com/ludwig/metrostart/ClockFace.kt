@@ -142,7 +142,7 @@ object ClockFace {
                 val pad = dp(18f)
                 val padV = (th * 0.1f).toInt()
                 val leftW = (tw * 0.56f).toInt() - pad
-                val rightW = (tw * 0.40f).toInt() - pad
+                val rightW = (tw * 0.48f).toInt() - pad
 
                 bx(time, if (full) 0.54f else 0.5f)
                 // modern: a solid regular-weight time, not hairline thin
@@ -187,19 +187,21 @@ object ClockFace {
                 desc.maxWidth = rightW
                 desc.setPadding(0, dp(6f), 0, 0)
                 col.addView(desc, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
+                // sunrise and sunset right under the weather line, as Ludwig had it, never cut:
+                // the whole line always shows, a little smaller if it has to
+                val sMax = (base * (if (full) 0.095f else 0.088f)).toInt().coerceAtLeast(2)
+                sunLine.alpha = 0.65f
+                sunLine.gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                sunLine.setSingleLine(true)
+                sunLine.setAutoSizeTextTypeUniformWithConfiguration((sMax * 0.6f).toInt().coerceAtLeast(1), sMax, 1, TypedValue.COMPLEX_UNIT_PX)
+                sunLine.setPadding(0, 0, 0, 0)
+                col.addView(sunLine, LinearLayout.LayoutParams(rightW, (sMax * 1.35f).toInt()).also {
+                    it.gravity = Gravity.END
+                    it.topMargin = dp(4f)
+                })
                 val clp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.END)
                 clp.setMargins(0, padV, pad, 0)
                 addView(col, clp)
-
-                bx(sunLine, if (full) 0.095f else 0.088f)
-                sunLine.alpha = 0.65f
-                sunLine.gravity = Gravity.END
-                sunLine.setSingleLine(true)
-                sunLine.ellipsize = android.text.TextUtils.TruncateAt.END
-                sunLine.maxWidth = rightW
-                val slp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.END)
-                slp.setMargins(0, 0, pad, padV)
-                addView(sunLine, slp)
                 watchWeather(col)
             }
             update()
