@@ -83,7 +83,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 
 /**
- * Metro - a Windows Phone style home screen for the FiiO M21.
+ * Fenêtres - a Windows Phone style home screen for any Android phone.
  * Page 1: live tiles. Page 2: search, settings and the A to Z app list.
  */
 public class MainActivity extends Activity implements NowPlaying.Listener {
@@ -1108,14 +1108,19 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         pins.add(new Pin(CLOCK, 'w'));
         pins.add(new Pin(MUSIC, 'w'));
         Set<String> used = new HashSet<>();
-        int fiio = 0;
-        for (AppEntry e : apps) {
-            if (e.pkg.toLowerCase(Locale.ROOT).contains("fiio")
-                    || e.label.toLowerCase(Locale.ROOT).contains("fiio")) {
-                if (used.add(e.key)) {
-                    pins.add(new Pin(e.key, 'm'));
-                    if (++fiio >= 2) break;
-                }
+        // the phone's own core apps: phone, messages, camera and browser as a 2x2 block of small
+        // tiles next to the now playing tile, then gallery, email, maps and the rest
+        List<String> core = PhoneDefaults.INSTANCE.corePackages(this);
+        for (int k = 0; k < core.size(); k++) {
+            for (AppEntry e : apps) {
+                if (!e.pkg.equals(core.get(k)) || !used.add(e.key)) continue;
+                pins.add(new Pin(e.key, k < 4 ? 's' : k < 6 ? 'm' : 's'));
+                break;
+            }
+            if (k == 1 && pins.size() >= 3) {
+                // the music tile slots in after the first two small tiles so the four line up
+                Pin music = pins.remove(1);
+                pins.add(music);
             }
         }
         for (String p : PREFERRED) {
@@ -2896,7 +2901,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         Intent i = pkg == null ? null : pm.getLaunchIntentForPackage(pkg);
         if (i == null) {
             for (AppEntry e : apps) {
-                if (e.pkg.toLowerCase(Locale.ROOT).contains("fiio")) {
+                if (isPlayerApp(e.pkg)) {
                     launch(e, from);
                     return;
                 }
@@ -2910,7 +2915,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     static final String ADB_FIX =
             "adb shell appops set com.ludwig.metrostart ACCESS_RESTRICTED_SETTINGS allow";
 
-    /** Explains the one-time unlock FiiO's Android needs for sideloaded apps. */
+    /** Explains the one-time unlock Android 13+ needs for apps installed from a file. */
     void showMusicSetup() {
         final Dialog dlg = newOverlay();
         LinearLayout col = new LinearLayout(this);
@@ -2937,10 +2942,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         body.setLineSpacing(0, 1.15f);
         body.setText("Play, pause and skip already work with any player. "
                 + "Poweramp also shows its song right away.\n\n"
-                + "To show songs from every player (FiiO Music, Spotify...), Android needs "
-                + "notification access, which the M21 blocks for apps installed from a file. "
-                + "Unlock it once from a computer:\n\n"
-                + "1. On the M21: Settings > About, tap Build number 7 times, then turn on "
+                + "To show songs from every player (Spotify, Deezer...), Android needs "
+                + "notification access. Turn it on below. If Android says it's a restricted "
+                + "setting, open Fenêtres in Settings > Apps, tap the menu and \"Allow restricted "
+                + "settings\", or unlock it once from a computer:\n\n"
+                + "1. On the phone: Settings > About phone, tap Build number 7 times, then turn on "
                 + "USB debugging in Developer options.\n"
                 + "2. Plug it into your computer and run:");
         col.addView(body);
@@ -3299,7 +3305,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             Intent g = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             if (startFrom(g, tile, null)) return;
-            // no gallery app (common on DAPs): open the picture on the tile in any viewer
+            // no gallery app: open the picture on the tile in any viewer
             if (lastPhotoUri != null && startFrom(new Intent(Intent.ACTION_VIEW)
                     .setDataAndType(lastPhotoUri, "image/*")
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION), tile, null)) {
@@ -3987,8 +3993,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     // ------------------------------------------------------------------ dock
 
-    static final String[] DOCK_LEFT_DEFAULT = {"com.maxmpz.audioplayer", "com.fiio.music", "com.spotify.music"};
-    static final String[] DOCK_RIGHT_DEFAULT = {"com.android.vending", "com.android.settings"};
+    static final String[] DOCK_LEFT_DEFAULT = {"com.samsung.android.dialer", "com.google.android.dialer", "com.android.dialer"};
+    static final String[] DOCK_RIGHT_DEFAULT = {"com.sec.android.app.camera", "com.google.android.GoogleCamera", "com.android.camera", "com.android.settings"};
 
     /** Bottom dock: an app on each side and a search pill in the middle. */
     void refreshDock() {
@@ -4786,7 +4792,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         sv.addView(col);
 
         TextView app = new TextView(this);
-        app.setText("METRO by Ludwig Stephan Toussaint");
+        app.setText("FENÊTRES · Made by Ludwig Stephan Toussaint");
         app.setTextColor(Color.WHITE);
         app.setTextSize(14);
         app.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -5174,7 +5180,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 : "needed for updates (private repo). tap to paste it", 0, this::askGithubToken);
         settingsItem(col, "check for updates", updateStatus != null ? updateStatus
                 : "you have build " + Updater.installedBuild(this) + ". tap to look on github", 0, this::checkForUpdates);
-        settingsItem(col, "about", "Fenêtres " + version + " for FiiO M21", 0, null);
+        settingsItem(col, "about", "Fenêtres " + version + "\nMade by Ludwig Stephan Toussaint", 0, null);
     }
 
     // ------------------------------------------------------------------ updates

@@ -1,6 +1,8 @@
-# Metro
+# Fenêtres
 
-Windows Phone style launcher for the FiiO M21 (Android 12+).
+Windows Phone style launcher for any Android phone (Android 8+), built for tall screens like the Galaxy S25 Edge.
+
+Made by Ludwig Stephan Toussaint.
 
 ## Start screen
 - Live tiles with flat white glyphs (or original icons), notification counts on app tiles
@@ -26,7 +28,7 @@ Windows Phone style launcher for the FiiO M21 (Android 12+).
 ## Now playing setup
 Play / pause / skip work with any player straight away, and Poweramp (plus Spotify with "Device broadcast status" on) shows its song without any setup.
 
-To show the song and album art from every player, Metro needs notification access. FiiO's Android blocks that switch ("Restricted setting") for apps installed from a file, so unlock it once from a computer with USB debugging on:
+To show the song and album art from every player, Metro needs notification access. Android 13+ marks that switch as a "Restricted setting" for apps installed from a file. Open Fenêtres in Settings > Apps, tap the menu and "Allow restricted settings", or unlock it once from a computer with USB debugging on:
 
 ```
 adb shell appops set com.ludwig.metrostart ACCESS_RESTRICTED_SETTINGS allow
@@ -39,6 +41,6 @@ adb shell cmd notification allow_listener com.ludwig.metrostart/com.ludwig.metro
 ```
 
 ## Build with GitHub
-Every push to `main` builds `Metro.apk` and publishes it as a Release (pull requests upload it as a run artifact).
+Every push to `main` builds `Fenetres.apk` and publishes it as a Release (pull requests upload it as a run artifact).
 All builds are signed with the same key (`metro.keystore`) and get a higher version number, so a new build installs straight over the old one and keeps your tiles.
-Install on the M21, press Home, choose Metro -> Always.
+Install it, press Home, choose Fenêtres -> Always.
