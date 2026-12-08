@@ -22,6 +22,7 @@ import android.text.TextUtils
 import android.text.format.DateFormat
 import android.view.Gravity
 import android.view.MotionEvent
+import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
@@ -87,6 +88,8 @@ object MeTile {
     private var downY = 0f
     private var dragging = false
     private var tracking = false
+    private var vertical = false
+    private var vel: android.view.VelocityTracker? = null
 
     /**
      * Called by the Start screen for every touch on the Me tile. Sideways swipes go through your
@@ -104,6 +107,9 @@ object MeTile {
                 if (!tracking) return false
                 downX = ev.rawX
                 downY = ev.rawY
+                vertical = false
+                vel?.recycle()
+                vel = android.view.VelocityTracker.obtain().also { it.addMovement(ev) }
                 act.musicSwipe = true // the pager leaves sideways swipes on this tile alone
                 tile.parent?.requestDisallowInterceptTouchEvent(true)
                 return false // a tap still opens what is on the tile
@@ -112,15 +118,21 @@ object MeTile {
                 if (!tracking) return false
                 val dx = ev.rawX - downX
                 val dy = ev.rawY - downY
+                vel?.addMovement(ev)
                 if (!dragging) {
                     if (abs(dy) > slop && abs(dy) > abs(dx)) {
-                        // a scroll: give it back to the page
-                        tracking = false
-                        act.musicSwipe = false
-                        tile.parent?.requestDisallowInterceptTouchEvent(false)
-                        return false
+                        if (v.canLift()) {
+                            // like tableau launcher: swipe the notification up or down to clear it
+                            vertical = true
+                        } else {
+                            // a scroll: give it back to the page
+                            tracking = false
+                            act.musicSwipe = false
+                            tile.parent?.requestDisallowInterceptTouchEvent(false)
+                            return false
+                        }
                     }
-                    if (abs(dx) > slop) {
+                    if (vertical || abs(dx) > slop) {
                         dragging = true
                         act.handler.removeCallbacks(act.pendingTilt)
                         tile.cancelLongPress()
@@ -128,11 +140,20 @@ object MeTile {
                         tile.animate().rotationX(0f).rotationY(0f).scaleX(1f).scaleY(1f).setDuration(120).start()
                     }
                 }
-                if (dragging) v.drag(dx)
+                if (dragging) {
+                    if (vertical) v.lift(dy) else v.drag(dx)
+                }
                 return dragging
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 val was = dragging
+                val wasVertical = vertical
+                vel?.addMovement(ev)
+                vel?.computeCurrentVelocity(1000)
+                val vy = vel?.yVelocity ?: 0f
+                vel?.recycle()
+                vel = null
+                vertical = false
                 if (tracking) {
                     act.musicSwipe = false
                     tile.parent?.requestDisallowInterceptTouchEvent(false)
@@ -140,7 +161,8 @@ object MeTile {
                 tracking = false
                 dragging = false
                 if (was) {
-                    v.release(ev.rawX - downX, ev.actionMasked == MotionEvent.ACTION_UP)
+                    val up = ev.actionMasked == MotionEvent.ACTION_UP
+                    if (wasVertical) v.drop(ev.rawY - downY, vy, up) else v.release(ev.rawX - downX, up)
                     return true
                 }
                 return false
@@ -368,6 +390,46 @@ object MeTile {
             shownView.translationX = dx.coerceIn(-w, w) * 0.6f
         }
 
+        /** Up or down this way: the notification on the tile can be swiped away. */
+        fun canLift(): Boolean = current()?.clearable == true
+
+        /** Direction the last cleared notification left in, so the next one comes from the other side. */
+        private var dropDir = 0
+
+        fun lift(dy: Float) {
+            hold()
+            val h = height.coerceAtLeast(1).toFloat()
+            shownView.translationY = dy
+            shownView.alpha = 1f - (abs(dy) / h).coerceAtMost(1f) * 0.6f
+        }
+
+        /** Let go of an up or down swipe: far or fast enough clears it, else it springs back. */
+        fun drop(dy: Float, vy: Float, up: Boolean) {
+            val h = height.coerceAtLeast(1).toFloat()
+            val n = current()
+            val d = act.density
+            if (!up || n == null || !(abs(dy) > h * 0.35f || abs(vy) > 900f * d / 2.6f)) {
+                shownView.animate().translationY(0f).alpha(1f).setDuration(260).setInterpolator(METRO).start()
+                return
+            }
+            val dir = if (dy + vy * 0.05f < 0f) -1 else 1
+            dropDir = dir
+            val gone = shownView
+            gone.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            gone.animate().translationY(dir * h * 1.3f).alpha(0f).setDuration(200).setInterpolator(METRO)
+                .withEndAction {
+                    NotifStore.dismiss(n.key)
+                    // if the app keeps it, it comes back
+                    ticker.postDelayed({
+                        if (shownView === gone && current()?.key == n.key) {
+                            dropDir = 0
+                            gone.translationY = -dir * h * 0.8f
+                            gone.animate().translationY(0f).alpha(1f).setDuration(320).setInterpolator(METRO).start()
+                        }
+                    }, 800L)
+                }.start()
+        }
+
         /** Let go: far enough goes to the next or previous notification, else it springs back. */
         fun release(dx: Float, up: Boolean) {
             val w = width.coerceAtLeast(1).toFloat()
@@ -395,12 +457,29 @@ object MeTile {
             // second half a little softer. It is the face when there are no notifications.
             quote.setTextColor(Color.WHITE)
             quote.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            quote.textSize = if (small) 12f else if (wide) 28f else 19f
             quote.maxLines = if (small) 4 else 3
             quote.ellipsize = TextUtils.TruncateAt.END
-            quote.setLineSpacing(0f, 1.0f)
-            quote.setPadding(dp(if (small) 6 else 14), dp(8), dp(14), dp(8))
-            quote.gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            quote.setLineSpacing(0f, 0.95f)
+            quote.letterSpacing = -0.01f
+            quote.setPadding(dp(if (small) 6 else 18), dp(if (small) 6 else 12), dp(if (small) 6 else 18), dp(if (small) 6 else 12))
+            // centred and as big as the tile allows (Ludwig: centre it, bigger, nicer)
+            quote.gravity = Gravity.CENTER
+            quote.textAlignment = View.TEXT_ALIGNMENT_GRAVITY
+            quote.setAutoSizeTextTypeUniformWithConfiguration(
+                if (small) 10 else 16, if (small) 16 else if (wide) 46 else 30, 1, TypedValue.COMPLEX_UNIT_SP
+            )
+            // a large faint opening quote mark behind the line
+            if (!small) {
+                val mark = TextView(act)
+                mark.text = "\u201C"
+                mark.setTextColor(0x2EFFFFFF)
+                mark.typeface = Typeface.create("serif", Typeface.NORMAL)
+                mark.includeFontPadding = false
+                mark.textSize = if (wide) 120f else 80f
+                val mlp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START)
+                mlp.setMargins(dp(10), dp(2), 0, 0)
+                front.addView(mark, mlp)
+            }
             front.addView(quote, match())
             addView(front, match())
             for (p in pages) {
@@ -517,6 +596,14 @@ object MeTile {
             if (shownIdx == -2) ticker.removeCallbacks(callTick)
             val list = NotifStore.feed()
             val newest = list.firstOrNull()?.key
+            val dd = dropDir
+            if (dd != 0 && shownIdx >= 0 && current() == null) {
+                // you swiped it away: the next one (or the quote) slides in from the other side
+                dropDir = 0
+                newestKey = newest
+                show(if (list.isEmpty()) -1 else minOf(shownIdx, list.size - 1), true, 0, -dd)
+                return
+            }
             when {
                 // nothing left: the quote
                 list.isEmpty() -> if (shownIdx != -1) show(-1, false)
@@ -531,7 +618,7 @@ object MeTile {
         /** No timed flipping: the newest notification is the face, a swipe goes through the rest. */
         private fun advance() {}
 
-        private fun show(idx: Int, animate: Boolean, dir: Int = 0) {
+        private fun show(idx: Int, animate: Boolean, dir: Int = 0, from: Int = 0) {
             val list = NotifStore.feed()
             val nxt: View = if (idx == -2) callPage else if (idx < 0) front else {
                 val item = list.getOrNull(idx) ?: return
@@ -547,13 +634,25 @@ object MeTile {
             val h = height.coerceAtLeast(1).toFloat()
             for (c in arrayOf<View>(front, pages[0], pages[1], callPage)) {
                 c.animate().cancel()
-                if (c !== cur && c !== nxt) { c.visibility = View.INVISIBLE; c.translationY = 0f; c.translationX = 0f }
+                if (c !== cur && c !== nxt) { c.visibility = View.INVISIBLE; c.translationY = 0f; c.translationX = 0f; c.alpha = 1f }
             }
             nxt.visibility = View.VISIBLE
+            nxt.alpha = 1f
             if (!animate) {
                 cur.visibility = View.INVISIBLE
+                cur.alpha = 1f
                 nxt.translationY = 0f
                 nxt.translationX = 0f
+                return
+            }
+            if (from != 0) {
+                // after a swipe away: the old one is already off the tile
+                cur.visibility = View.INVISIBLE
+                cur.translationY = 0f
+                cur.alpha = 1f
+                nxt.translationX = 0f
+                nxt.translationY = from * h * 0.8f
+                nxt.animate().translationY(0f).setDuration(320).setInterpolator(METRO).start()
                 return
             }
             if (dir != 0) {
@@ -636,12 +735,6 @@ object MeTile {
                 text.setPadding(0, dp(2), 0, 0)
                 col.addView(text)
                 addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-                val me = TextView(act)
-                me.text = "me"
-                me.setTextColor(Color.WHITE)
-                me.textSize = 12f
-                me.setPadding(dp(8), 0, dp(8), dp(6))
-                addView(me, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
 
                 // controls right on the tile, like tableau launcher: which one of how many,
                 // clear it, and reply without leaving Start
@@ -651,7 +744,6 @@ object MeTile {
                     item?.let { NotifStore.dismiss(it.key) }
                     onHold(4_000L)
                 }
-                addView(clear, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP or Gravity.END))
                 counter.setTextColor(Color.WHITE)
                 counter.alpha = 0.8f
                 counter.textSize = 12f
@@ -747,7 +839,6 @@ object MeTile {
             if (small) return
             app.text = appLabel(act, n.pkg).lowercase()
             counter.text = if (total > 1) "${idx + 1}/$total" else ""
-            clear.visibility = if (n.clearable) View.VISIBLE else View.GONE
             replyBtn.visibility = if (n.reply != null) View.VISIBLE else View.GONE
             title.text = n.title.ifBlank { n.text }
             text.text = if (n.title.isBlank()) "" else n.text
