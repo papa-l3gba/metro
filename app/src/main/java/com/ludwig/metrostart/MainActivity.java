@@ -107,6 +107,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     static final String PHOTOS = "photos";
     static final String SYSTEM = "system"; // battery and volume tile
     static final String PEOPLE = PeopleTile.KEY; // Windows Phone People hub tile
+    static final String ME = MeTile.KEY;         // Windows Phone Me tile: your newest notifications
+    static final String DAY = SunTile.KEY;       // time, weather, sunrise and sunset
     static final int REQ_PICTURE = 11, REQ_BACKUP = 12, REQ_RESTORE = 13, REQ_PHOTOS = 14, REQ_AUDIO = 15, REQ_CALENDAR = 16, REQ_CONTACTS = 17;
     static final int[] SLIDE_SECONDS = {3, 5, 8, 10, 12, 15, 20, 30, 45, 60};
 
@@ -170,6 +172,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     Pager pager;
     FrameLayout startPage, appsPage;
+    CalendarPage calPage;
     ScrollView startScroll;
     FrameLayout canvas;
     ScrollView allScroll;
@@ -361,6 +364,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     long lastScrollAt;
     int bgGen;
     Runnable pendingTilt = () -> { };
+    boolean tiltShown, tiltMoved;
+    boolean cameBack; // Fenêtres was hidden (an app, the lock screen): tiles swing in on return
+    float tiltX, tiltY;
 
     final Runnable liveTick = new Runnable() {
         @Override
@@ -483,6 +489,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         WidgetTiles.INSTANCE.startListening(this);
         if (pager != null) pager.snapToRest();
         endLaunchTransition(); // back from an app: collapse the surface, restore the home screen
+        // back from the lock screen or anywhere else: the tiles swing in, Windows Phone style
+        if (cameBack && page == 0 && launchLayer == null) animateTilesIn();
+        cameBack = false;
         // measure the bars again once Metro is fully back, so a stale value can never stick
         if (root != null) root.postDelayed(() -> {
             overTop = overBottom = -1;
@@ -510,6 +519,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         weather.refresh(false, this::updateWeather);
         updateAgenda(true);
         updateHome(true);
+        if (page == -1 && calPage != null) calPage.refresh(); // new events, or calendar access just allowed
         handler.postDelayed(this::askCalendarOnce, 800);
     }
 
@@ -528,6 +538,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         MediaListener.listener = null;
         np.stop();
         if (dragging) endDrag();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        cameBack = true;
     }
 
     @Override
@@ -686,6 +702,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         pager = new Pager(this);
         pager.addView(startPage, match());
         pager.addView(appsPage, match());
+        // swipe right from Start: the Windows style calendar (Google Calendar through the phone)
+        calPage = new CalendarPage(this);
+        pager.addView(calPage, match());
 
         root = new FrameLayout(this);
         bgImage = new ImageView(this);
@@ -739,6 +758,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         startScroll.setClipToPadding(false);
         startScroll.setPadding(0, top, 0, 0);
         appsPage.setPadding(0, top, 0, bottom);
+        if (calPage != null) calPage.setPadding(0, top, 0, bottom);
         paletteBar.setPadding(0, 0, 0, bottom);
         FrameLayout.LayoutParams dlp = (FrameLayout.LayoutParams) dock.getLayoutParams();
         if (dlp != null) {
@@ -1093,6 +1113,16 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             sp.edit().putBoolean("peopleSeeded", true).apply();
             savePins();
         }
+        // The Me tile, the time/weather/sun tile and the photos tile, once (Ludwig asked for them)
+        if (!sp.getBoolean("meDaySeeded", false)) {
+            int at = 0;
+            for (int i = 0; i < pins.size(); i++) if (pins.get(i).key.equals(CLOCK)) at = i + 1;
+            if (!isPinned(DAY)) pins.add(Math.min(at, pins.size()), new Pin(DAY, 'w'));
+            if (!isPinned(ME)) pins.add(Math.min(at + 1, pins.size()), new Pin(ME, 'm'));
+            if (!isPinned(PHOTOS)) pins.add(Math.min(at + 2, pins.size()), new Pin(PHOTOS, 'm'));
+            sp.edit().putBoolean("meDaySeeded", true).apply();
+            savePins();
+        }
         // Weather now lives inside the clock tile, so the old separate weather tile goes away.
         boolean hadWeather = false;
         for (int i = pins.size() - 1; i >= 0; i--) {
@@ -1196,6 +1226,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     boolean valid(Pin p) {
         return p.key.equals(CLOCK) || p.key.equals(MUSIC) || p.key.equals(PEOPLE)
+                || p.key.equals(ME) || p.key.equals(DAY)
                 || (WidgetTiles.isWidget(p.key) && WidgetTiles.INSTANCE.exists(this, p.key))
                 || p.key.equals(PHOTOS) || p.key.equals(SYSTEM) || byKey.containsKey(p.key)
                 || (isFolder(p.key) && !folderApps(p.key).isEmpty());
@@ -1340,6 +1371,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             buildSystemTile(t, pin, tw, th);
         } else if (pin.key.equals(PEOPLE)) {
             buildPeopleTile(t, pin, tw, th);
+        } else if (pin.key.equals(ME)) {
+            MeTile.build(this, t, pin.size, tw, th);
+        } else if (pin.key.equals(DAY)) {
+            SunTile.build(this, t, pin.size, tw, th);
         } else if (WidgetTiles.isWidget(pin.key)) {
             View wv = WidgetTiles.INSTANCE.view(this, pin.key, tw, th);
             if (wv != null) t.addView(wv, match());
@@ -1487,54 +1522,36 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     void buildClockTile(FrameLayout t, Pin pin, int tw, int th) {
         boolean small = pin.size == 's', wide = isWide(pin);
         FrameLayout front = page();
-        LinearLayout ll = new LinearLayout(this);
-        // Windows Phone lock screen style: big thin time, the day and date stacked beside it
-        // on wide tiles, under it on medium ones; everything lowercase and light
-        ll.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-        ll.setGravity(Gravity.BOTTOM | Gravity.START);
-        ll.setPadding(dp(small ? 6 : 12), dp(6), dp(10), dp(small ? 6 : wide ? 8 : 10));
-        clockTime = text(small ? 17 : wide ? 64 : 38, true);
-        ll.addView(clockTime);
-        if (!small) {
-            clockDay = text(wide ? 17 : 13, true);
-            clockDay.setTag(wide ? "stacked" : null);
-            if (wide) {
-                clockDay.setSingleLine(false);
-                clockDay.setMaxLines(2);
-                clockDay.setLineSpacing(0, 1.05f);
-                clockDay.setPadding(dp(14), 0, 0, dp(8));
-            } else {
-                clockDay.setPadding(dp(2), dp(4), 0, 0);
-            }
-            ll.addView(clockDay);
-        }
-        front.addView(ll, match());
         clockWx = null;
         clockWxIcon = null;
         clockNext = null;
-        if (wide) {
-            // Windows Phone glance info on the right: weather, then your next event today
-            LinearLayout info = new LinearLayout(this);
-            info.setOrientation(LinearLayout.VERTICAL);
-            info.setGravity(Gravity.BOTTOM | Gravity.END);
-            info.setPadding(0, dp(6), dp(12), dp(16));
-            LinearLayout wxRow = new LinearLayout(this);
-            wxRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-            clockWxIcon = new Icon(this, Icon.PARTLY, 0f);
-            wxRow.addView(clockWxIcon, new LinearLayout.LayoutParams(dp(22), dp(22)));
-            clockWx = text(20, true);
-            clockWx.setPadding(dp(6), 0, 0, 0);
-            wxRow.addView(clockWx);
-            info.addView(wxRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            clockNext = text(15, true);
-            clockNext.setGravity(Gravity.END);
-            clockNext.setAlpha(0.85f);
-            clockNext.setPadding(0, dp(3), 0, 0);
-            clockNext.setMaxWidth((int) (tw * 0.45f));
-            info.addView(clockNext, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            if (!Agenda.allowed(this)) clockNext.setVisibility(View.GONE);
-            front.addView(info, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
+        if (small) {
+            LinearLayout ll = new LinearLayout(this);
+            ll.setGravity(Gravity.BOTTOM | Gravity.START);
+            ll.setPadding(dp(6), dp(6), dp(10), dp(6));
+            clockTime = text(17, true);
+            ll.addView(clockTime);
+            front.addView(ll, match());
+        } else {
+            // Windows Phone style (Ludwig's picture): big thin time top left, the full date in
+            // lighter text bottom right. Sizes follow the tile; the grid's text shrink is undone
+            // here because rebuildStart applies it to the clock afterwards.
+            float k = TileGrid.INSTANCE.textScale(unit, density);
+            clockTime = text(12, true);
+            clockTime.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, th * (wide ? 0.42f : 0.30f) / k);
+            FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+            tlp.setMargins(dp(wide ? 14 : 10), (int) (th * (wide ? 0.12f : 0.08f)), dp(10), 0);
+            front.addView(clockTime, tlp);
+            clockDay = text(12, false);
+            clockDay.setTag(wide ? "full" : "fullshort");
+            clockDay.setAlpha(0.72f);
+            clockDay.setGravity(Gravity.END);
+            clockDay.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, th * (wide ? 0.115f : 0.09f) / k);
+            FrameLayout.LayoutParams dlp2 = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END);
+            dlp2.setMargins(dp(10), 0, dp(wide ? 14 : 10), (int) (th * (wide ? 0.12f : 0.08f)));
+            front.addView(clockDay, dlp2);
         }
         if (small) {
             t.addView(front, match());
@@ -2037,6 +2054,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     void updateWeather() {
         fillClockWeather();
+        SunTile.refresh();
         if (wxTemp == null) return;
         String unit = "°";
         if (!weather.hasPlace()) {
@@ -2447,6 +2465,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             handler.post(() -> {
                 if (done == null) return;
                 iv.setImageBitmap(done);
+                WpMotion.panPhoto(iv); // Windows Phone photos tile: a slow drift across the picture
                 lastPhotoUri = doneUri;
                 // the icon only shows until the first picture arrives
                 if (pageView instanceof FrameLayout) {
@@ -3215,41 +3234,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
     }
 
+    /** Start comes into view: the tiles swing in, Windows Phone turnstile. */
     void animateTilesIn() {
-        int n = canvas.getChildCount();
-        for (int i = 0; i < n; i++) {
-            View v = canvas.getChildAt(i);
-            ViewGroup.LayoutParams lp = v.getLayoutParams();
-            v.setCameraDistance(8000f * density);
-            v.setPivotX(0f);
-            v.setPivotY(lp.height / 2f);
-            v.animate().cancel();
-            v.setPivotX(lp.width / 2f);
-            v.setAlpha(0f);
-            v.setRotationY(0f);
-            v.setRotationX(0f);
-            v.setScaleX(0.92f);
-            v.setScaleY(0.92f);
-            float target = v.getTranslationY();
-            for (Map.Entry<Pin, View> en : tileViews.entrySet()) {
-                if (en.getValue() == v) {
-                    Rect r = pinRects.get(en.getKey());
-                    if (r != null) target = r.top; // the real grid spot, even if a previous animation was cut short
-                    break;
-                }
-            }
-            final float ty = target;
-            v.setTranslationY(ty + dp(18));
-            long delay = (long) (Math.max(0, ty - startScroll.getScrollY())
-                    / Math.max(1, unit + gap)) * 14L + (long) (v.getTranslationX() / Math.max(1, unit + gap)) * 4L;
-            v.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(ty)
-                    .setStartDelay(Math.min(delay, 120L)).setDuration(200)
-                    .setInterpolator(SNAPPY)
-                    .withEndAction(() -> {
-                        v.setPivotX(v.getWidth() / 2f);
-                        v.setPivotY(v.getHeight() / 2f);
-                    }).start();
-        }
+        tilesBackIn();
     }
 
     void updateClock() {
@@ -3259,7 +3246,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         clockTime.setText(new SimpleDateFormat(h24 ? "HH:mm" : "h:mm", Locale.getDefault()).format(now));
         Locale lc = Locale.getDefault();
         String day = new SimpleDateFormat("EEEE", lc).format(now).toLowerCase(lc);
-        if (clockDay != null) {
+        if (clockDay != null && String.valueOf(clockDay.getTag()).startsWith("full")) {
+            // "Friday, November 21, 2025" on wide tiles, in the phone's own language
+            clockDay.setText("full".equals(clockDay.getTag())
+                    ? java.text.DateFormat.getDateInstance(java.text.DateFormat.FULL, lc).format(now)
+                    : new SimpleDateFormat("EEE d MMM", lc).format(now));
+        } else if (clockDay != null) {
             String d = "stacked".equals(clockDay.getTag())
                     ? (day + "\n" + new SimpleDateFormat("d MMMM", lc).format(now).toLowerCase(lc))
                     : new SimpleDateFormat(clockBigDate != null && clockBigDate.getTextSize() > dp(50)
@@ -3392,21 +3384,36 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 final float ny = (ev.getY() / Math.max(1, v.getHeight()) - 0.5f) * 2f;
                 handler.removeCallbacks(pendingTilt);
                 final float tx = ev.getX(), ty = ev.getY();
-                pendingTilt = () -> Tilt.INSTANCE.press(v, tx, ty, density);
+                tiltShown = false;
+                tiltMoved = false;
+                tiltX = tx;
+                tiltY = ty;
+                pendingTilt = () -> {
+                    tiltShown = true;
+                    Tilt.INSTANCE.press(v, tx, ty, density);
+                };
                 handler.postDelayed(pendingTilt, 40);
                 break;
             }
             case MotionEvent.ACTION_MOVE:
                 if (Math.abs(ev.getRawX() - downRawX) > slop || Math.abs(ev.getRawY() - downRawY) > slop) {
                     handler.removeCallbacks(pendingTilt);
+                    tiltMoved = true;
                 }
                 break;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
                 handler.removeCallbacks(pendingTilt);
                 if (!editMode) {
-                    v.animate().rotationY(0f).rotationX(0f).scaleX(1f).scaleY(1f)
+                    final Runnable release = () -> v.animate().rotationY(0f).rotationX(0f).scaleX(1f).scaleY(1f)
                             .setDuration(220).setInterpolator(new android.view.animation.OvershootInterpolator(2.2f)).start();
+                    if (a == MotionEvent.ACTION_UP && !tiltShown && !tiltMoved) {
+                        // a quick tap still tilts, Windows Phone style: lean in, then spring back
+                        Tilt.INSTANCE.press(v, tiltX, tiltY, density);
+                        handler.postDelayed(release, 100);
+                    } else {
+                        release.run();
+                    }
                 }
                 break;
             default:
@@ -3492,6 +3499,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         } else if (pin.key.equals(MUSIC)) {
             if (!np.hasAccess() && !np.hasSession()) showMusicSetup();
             else openPlayer(tile);
+        } else if (pin.key.equals(ME)) {
+            MeTile.tap(this, tile);
+        } else if (pin.key.equals(DAY)) {
+            SunTile.tap(this, tile);
         } else if (pin.key.equals(PEOPLE)) {
             if (!PeopleTile.INSTANCE.allowed(this)) {
                 askPermission(Manifest.permission.READ_CONTACTS, REQ_CONTACTS, "contacts");
@@ -3952,6 +3963,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (key.equals(PHOTOS)) return "photos";
         if (key.equals(SYSTEM)) return "battery & volume";
         if (key.equals(PEOPLE)) return "people";
+        if (key.equals(ME)) return "me";
+        if (key.equals(DAY)) return "time, weather & sun";
         if (WidgetTiles.isWidget(key)) return WidgetTiles.INSTANCE.title(this, key);
         if (isFolder(key)) return folderName(key);
         AppEntry e = byKey.get(key);
@@ -3964,7 +3977,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         Integer c = customColors.get(key);
         if (c != null) return c;
         if (key.equals(CLOCK) || key.equals(MUSIC) || key.equals(WEATHER) || key.equals(PHOTOS)
-                || key.equals(SYSTEM) || key.equals(PEOPLE) || WidgetTiles.isWidget(key) || isFolder(key)) {
+                || key.equals(SYSTEM) || key.equals(PEOPLE) || key.equals(ME) || key.equals(DAY)
+                || WidgetTiles.isWidget(key) || isFolder(key)) {
             return accent;
         }
         return autoColor(byKey.get(key));
@@ -4729,6 +4743,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** Called when Metro is back in front: the surface collapses quickly and everything is restored. */
     void endLaunchTransition() {
+        if (WpMotion.getOut()) tilesBackIn();
         final Motion.LaunchLayer l = launchLayer;
         if (l == null) return;
         handler.removeCallbacks(launchSafety);
@@ -4740,6 +4755,22 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         root.removeView(l);
         if (launchLayer == l) launchLayer = null;
         setHomeProgress(0f);
+        if (WpMotion.getOut()) tilesBackIn();
+    }
+
+    /** The tiles swing back in (Windows Phone turnstile), each landing on its own grid spot. */
+    void tilesBackIn() {
+        cameBack = false;
+        if (canvas == null || startScroll == null) return;
+        if (!editMode) {
+            for (Map.Entry<Pin, View> en : tileViews.entrySet()) {
+                Rect r = pinRects.get(en.getKey());
+                if (r == null) continue;
+                en.getValue().setTranslationX(r.left); // the real grid spot, even if a move was cut short
+                en.getValue().setTranslationY(r.top);
+            }
+        }
+        WpMotion.turnstileIn(canvas, startScroll.getScrollY(), startScroll.getHeight(), unit + gap, density);
     }
 
     /**
@@ -4762,37 +4793,37 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         return id != 0 ? id : R.anim.metro_app_enter;
     }
 
+    /** Starts something (an app, a notification) with the options it is given. */
+    interface Starter {
+        void start(Bundle opts) throws Exception;
+    }
+
     boolean startFrom(Intent i, View from, String error) {
+        if (from != null && from.getWidth() > 0 && i.getSourceBounds() == null) {
+            int[] loc = new int[2];
+            from.getLocationOnScreen(loc);
+            i.setSourceBounds(new Rect(loc[0], loc[1],
+                    loc[0] + from.getWidth(), loc[1] + from.getHeight()));
+        }
         boolean custom = Motion.USE_LAUNCHER_TRANSITION && from != null && from.getWidth() > 0
                 && root != null && root.getWidth() > 0;
-        try {
-            if (from != null && from.getWidth() > 0 && i.getSourceBounds() == null) {
-                int[] loc = new int[2];
-                from.getLocationOnScreen(loc);
-                i.setSourceBounds(new Rect(loc[0], loc[1],
-                        loc[0] + from.getWidth(), loc[1] + from.getHeight()));
+        if (custom) {
+            // the start happens a moment later, so make sure something can open it now
+            try {
+                if (i.resolveActivity(pm) == null) {
+                    if (error != null) Toast.makeText(this, error, Toast.LENGTH_SHORT).show();
+                    return false;
+                }
+            } catch (Exception ex) {
+                return false;
             }
-            if (custom) {
-                if (launchLayer != null) {
-                    if (!launchLayer.isClosing()) return true; // second tap while opening: ignore
-                    dropLaunchLayer(launchLayer);              // still closing: cut it short
-                }
-                // One UI style: the app window itself grows out of the tile (quick
-                // fade), while our surface grows underneath in the tile's colour and home dims
-                Bundle opts = ActivityOptions.makeCustomAnimation(
-                        this, openAnimFor(from), R.anim.metro_launcher_hold).toBundle();
-                final Motion.LaunchLayer l = beginLaunchTransition(from);
-                launchLayer = l;
-                try {
-                    startActivity(i, opts);
-                } catch (Exception ex) {
-                    dropLaunchLayer(l);
-                    throw ex;
-                }
-                l.open();
-                handler.removeCallbacks(launchSafety);
-                handler.postDelayed(launchSafety, Motion.LAUNCH_SAFETY_MS);
-            } else if (from != null && from.getWidth() > 0) {
+            return startWith(o -> {
+                i.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
+                startActivity(i, o);
+            }, from, error);
+        }
+        try {
+            if (from != null && from.getWidth() > 0) {
                 startActivity(i, ActivityOptions.makeClipRevealAnimation(
                         from, 0, 0, from.getWidth(), from.getHeight()).toBundle());
             } else {
@@ -4803,6 +4834,63 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             if (error != null) Toast.makeText(this, error, Toast.LENGTH_SHORT).show();
             return false;
         }
+    }
+
+    /** Opens a notification's own screen with the same tile zoom. False if it can't be sent. */
+    boolean startPendingFrom(android.app.PendingIntent pi, View from) {
+        Starter s = o -> {
+            ActivityOptions ao = ActivityOptions.makeCustomAnimation(this, 0, 0);
+            if (Build.VERSION.SDK_INT >= 34) {
+                ao.setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
+            }
+            pi.send(this, 0, null, null, null, null, o != null ? ao.toBundle() : null);
+        };
+        if (Motion.USE_LAUNCHER_TRANSITION && from != null && from.getWidth() > 0
+                && root != null && root.getWidth() > 0) {
+            return startWith(s, from, null);
+        }
+        try {
+            s.start(null);
+            return true;
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    /**
+     * Tableau launcher style open, restyled Windows Phone: the tapped tile grows into a full
+     * screen card in its own colour, with its icon growing in the middle, while the other tiles
+     * swing away (turnstile). Fenêtres draws all of it itself (Samsung ignores the animations a
+     * launcher asks for), then starts the app with no system animation while the card lands.
+     */
+    boolean startWith(Starter s, View from, String error) {
+        if (launchLayer != null) {
+            if (!launchLayer.isClosing()) return true; // second tap while opening: ignore
+            dropLaunchLayer(launchLayer);              // still closing: cut it short
+        }
+        final Motion.LaunchLayer l = beginLaunchTransition(from);
+        launchLayer = l;
+        l.open();
+        if (page == 0 && from.getParent() == canvas) {
+            WpMotion.turnstileOut(canvas, from, startScroll.getScrollY(), startScroll.getHeight(),
+                    unit + gap, density);
+        }
+        handler.removeCallbacks(launchSafety);
+        handler.postDelayed(launchSafety, Motion.LAUNCH_SAFETY_MS);
+        handler.postDelayed(() -> {
+            if (launchLayer != l || l.isClosing() || l.isFinished()) return;
+            try {
+                ActivityOptions o = ActivityOptions.makeCustomAnimation(this, 0, 0);
+                if (Build.VERSION.SDK_INT >= 33) {
+                    o.setSplashScreenStyle(android.window.SplashScreen.SPLASH_SCREEN_STYLE_SOLID_COLOR);
+                }
+                s.start(o.toBundle());
+            } catch (Exception ex) {
+                if (error != null) Toast.makeText(this, error, Toast.LENGTH_SHORT).show();
+                dropLaunchLayer(l);
+            }
+        }, (long) (Motion.OPEN_DURATION_MS * Motion.START_APP_AT));
+        return true;
     }
 
     void showAppMenu(final AppEntry e) {
@@ -5477,6 +5565,30 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         });
         settingsItem(col, "widget tile", "put any android widget in a wide or large tile. tap to add", 0, () ->
                 WidgetTiles.INSTANCE.pick(this));
+        settingsItem(col, "me tile", isPinned(ME) ? "pinned to start. tap to remove it"
+                : "your newest notifications, flipping. tap to pin", 0, () -> {
+            if (isPinned(ME)) {
+                for (int i = pins.size() - 1; i >= 0; i--) if (pins.get(i).key.equals(ME)) pins.remove(i);
+                savePins();
+                rebuildStart();
+            } else {
+                pinSpecial(ME, 'm');
+                if (!np.hasAccess()) openListenerSettings();
+            }
+            refresh.run();
+        });
+        settingsItem(col, "time, weather & sun tile", isPinned(DAY) ? "pinned to start. tap to remove it"
+                : "the time, the weather and sunrise / sunset. tap to pin", 0, () -> {
+            if (isPinned(DAY)) {
+                for (int i = pins.size() - 1; i >= 0; i--) if (pins.get(i).key.equals(DAY)) pins.remove(i);
+                savePins();
+                rebuildStart();
+            } else {
+                pinSpecial(DAY, 'w');
+                if (!weather.hasPlace()) showCityPicker();
+            }
+            refresh.run();
+        });
         settingsItem(col, "people tile", isPinned(PEOPLE)
                 ? (PeopleTile.INSTANCE.allowed(this) ? "pinned to start. tap to remove it" : "needs contacts access. tap to allow")
                 : "your contacts' photos, shuffling. tap to pin", 0, () -> {
@@ -6090,20 +6202,30 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
         void applyOffset() {
             int w = getWidth();
-            for (int i = 0; i < getChildCount(); i++) {
-                View v = getChildAt(i);
-                v.setTranslationX(offset + i * w);
-            }
-            // subtle parallax fade on the page being left
-            float f = w == 0 ? 0 : -offset / w;
-            parallax();
+            // Start in the middle, the app list on its right, the calendar on its left
             View start = getChildAt(0), list = getChildAt(1);
-            start.setAlpha(1f - 0.5f * f);
-            start.setScaleX(1f - 0.06f * f);
-            start.setScaleY(1f - 0.06f * f);
-            list.setAlpha(0.5f + 0.5f * f);
+            start.setTranslationX(offset);
+            // subtle parallax fade on the page being left
+            float f = w == 0 ? 0 : -offset / w; // > 0 towards the apps, < 0 towards the calendar
+            float fa = Math.min(1f, Math.abs(f));
+            float fr = Math.max(0f, Math.min(1f, f));
+            parallax();
+            start.setAlpha(1f - 0.5f * fa);
+            start.setScaleX(1f - 0.06f * fa);
+            start.setScaleY(1f - 0.06f * fa);
+            list.setAlpha(0.5f + 0.5f * fr);
             // the list header slides a little slower than the page for depth
-            list.setTranslationX(offset + w + (1f - f) * w * 0.12f);
+            list.setTranslationX(offset + w + (1f - fr) * w * 0.12f);
+            if (calPage != null) {
+                float fl = Math.max(0f, Math.min(1f, -f));
+                calPage.setAlpha(0.5f + 0.5f * fl);
+                calPage.setTranslationX(offset - w - (1f - fl) * w * 0.12f);
+            }
+        }
+
+        /** The calendar page (left of Start) is page -1. */
+        int minPage() {
+            return calPage != null ? -1 : 0;
         }
 
         @Override
@@ -6141,6 +6263,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
             boolean changed = p != page;
             page = p;
+            if (changed && p == -1 && calPage != null) calPage.refresh();
             if (changed) applyPlayerTiles(); // bars only dance while Start is showing
             final float to = -p * (float) getWidth();
             if (anim != null) {
@@ -6239,7 +6362,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 boolean flick = Math.abs(vx) > dp(Motion.PAGE_FLING_VELOCITY_DP)
                         && (vx < 0) == (travelled < 0) && Math.abs(travelled) > slop;
                 int target = dragStartPage;
-                if (far || flick) target = Math.max(0, Math.min(getChildCount() - 1, dragStartPage + dir));
+                if (far || flick) target = Math.max(minPage(), Math.min(1, dragStartPage + dir));
                 setPage(target, true);
             } else if (!busy()) {
                 snapToRest();
@@ -6306,7 +6429,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                     if (paging) {
                         // the pages stay glued to the finger
                         float x = ev.getX(idx);
-                        offset = Math.max(-getWidth(), Math.min(0, offset + (x - lastX)));
+                        offset = Math.max(-getWidth(), Math.min(minPage() < 0 ? getWidth() : 0, offset + (x - lastX)));
                         lastX = x;
                         applyOffset();
                     }

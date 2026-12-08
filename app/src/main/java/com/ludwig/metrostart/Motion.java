@@ -29,7 +29,7 @@ final class Motion {
 
     /** How long the tile takes to grow into the full screen. One UI 9 lands everything in 240 to 280.
      *  The app window's own growth is in res/anim/metro_open_*.xml (260 ms): keep them equal. */
-    static final int OPEN_DURATION_MS = 260;
+    static final int OPEN_DURATION_MS = 240;
 
     /** The opening app window starts at this scale, centred on the tile (res/anim/metro_open_*.xml). */
     static final float OPEN_START_SCALE = 0.3f;
@@ -44,16 +44,22 @@ final class Motion {
     static final float OPEN_END_CORNER_DP = 32f;
 
     /** The home screen shrinks to this scale behind the opening app (1 = no scaling). */
-    static final float HOME_SCALE = 0.94f;
+    static final float HOME_SCALE = 0.96f;
 
     /** How dark the home screen gets behind the opening app, 0 (none) to 1 (black). */
-    static final float HOME_DIM = 0.30f;
+    static final float HOME_DIM = 0.12f;
 
-    /** The picture of the tile fades out over this much of the opening (0 to 1). */
-    static final float TILE_PICTURE_FADE_END = 0.22f;
+    /** Tableau launcher style: the tile's picture stays on the card the whole way, growing this much... */
+    static final float TILE_PICTURE_GROW = 0.4f;
 
-    /** The tile's icon and label grow this much while they fade (early handoff, no flicker). */
-    static final float TILE_PICTURE_GROW = 0.35f;
+    /** ...and losing only this much of its opacity, so the icon is still there when the app appears. */
+    static final float TILE_PICTURE_FADE = 0.25f;
+
+    /** The app is started at this part of the opening, so its first frame meets a full card. */
+    static final float START_APP_AT = 0.6f;
+
+    /** Windows Phone splash: the card keeps the tile's own colour instead of turning dark. */
+    static final boolean SURFACE_KEEPS_TILE_COLOR = true;
 
     /** Home blurs up to this radius in dp behind the opening app (Android 12+). 0 = no blur. */
     static final float HOME_BLUR_DP = 12f;
@@ -241,15 +247,16 @@ final class Motion {
             cur.bottom = from.bottom + (h - from.bottom) * p;
             float radius = tileRadius + (endRadius - tileRadius) * p;
 
-            paint.setColor(mix(tileColor, SURFACE_END_COLOR, clamp01(p / SURFACE_COLOR_BLEND_END)));
+            paint.setColor(SURFACE_KEEPS_TILE_COLOR ? tileColor
+                    : mix(tileColor, SURFACE_END_COLOR, clamp01(p / SURFACE_COLOR_BLEND_END)));
             paint.setAlpha((int) (255 * alpha));
             canvas.drawRoundRect(cur, radius, radius, paint);
 
             if (snap != null) {
-                float sa = (1f - clamp01(p / TILE_PICTURE_FADE_END)) * alpha;
+                float sa = (1f - TILE_PICTURE_FADE * clamp01(p)) * alpha;
                 if (sa > 0f) {
                     float cx = cur.centerX(), cy = cur.centerY();
-                    float grow = 1f + TILE_PICTURE_GROW * clamp01(p / TILE_PICTURE_FADE_END);
+                    float grow = 1f + TILE_PICTURE_GROW * clamp01(p);
                     float hw = from.width() / 2f * grow, hh = from.height() / 2f * grow;
                     paint.setColor(Color.WHITE);
                     paint.setAlpha((int) (255 * sa));

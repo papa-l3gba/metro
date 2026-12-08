@@ -27,11 +27,13 @@ public class MediaListener extends NotificationListenerService {
 
     @Override
     public void onListenerConnected() {
+        NotifStore.attach(this);
         recount();
     }
 
     @Override
     public void onListenerDisconnected() {
+        NotifStore.attach(null);
         synchronized (counts) {
             counts.clear();
         }

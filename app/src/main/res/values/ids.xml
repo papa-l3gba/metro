@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the photos tile's slow pan animation, kept on its picture -->
+    <item name="metro_pan" type="id" />
+</resources>

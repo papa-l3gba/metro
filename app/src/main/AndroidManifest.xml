@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- a launcher opens any app: lets it check an app is there before the opening animation starts -->
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
     <!-- swipe down on Start pulls down the notification shade -->
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <!-- settings > check for updates installs the newest build from GitHub -->

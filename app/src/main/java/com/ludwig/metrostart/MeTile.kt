@@ -1,0 +1,560 @@
+package com.ludwig.metrostart
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Dialog
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.ContactsContract
+import android.text.TextUtils
+import android.text.format.DateFormat
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.PathInterpolator
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import java.util.Date
+import java.util.concurrent.Executors
+import kotlin.math.abs
+import kotlin.random.Random
+
+/**
+ * The Windows Phone "Me" tile: your own picture (the phone's owner profile, or a person glyph),
+ * flipping on its own timing to your newest notifications from every app, one after the other,
+ * like the notification banner in tableau launcher. Tap it while it shows a notification to open
+ * that notification; tap it on its front to see them all in the Me hub, where a swipe clears one.
+ */
+object MeTile {
+
+    const val KEY = "me"
+
+    private val loader = Executors.newSingleThreadExecutor()
+    private var profile: Bitmap? = null
+    private var profileTried = false
+
+    /** Windows Phone's easing: quick start, long soft landing. */
+    private val METRO = PathInterpolator(0.1f, 0.9f, 0.2f, 1f)
+
+    /** Puts the Me tile's pages inside the tile frame [t]. */
+    @JvmStatic
+    fun build(act: MainActivity, t: FrameLayout, size: Char, tw: Int, th: Int) {
+        val v = TileView(act, size, tw, th)
+        t.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    /** Tap on the tile: open what it shows, or the Me hub. */
+    @JvmStatic
+    fun tap(act: MainActivity, tile: View) {
+        if (!NotifStore.connected()) {
+            act.openListenerSettings()
+            return
+        }
+        val v = findTileView(tile)
+        val shown = v?.current()
+        if (shown != null) open(act, shown, tile) else showHub(act, tile)
+    }
+
+    private fun findTileView(v: View): TileView? {
+        if (v is TileView) return v
+        if (v is ViewGroup) for (i in 0 until v.childCount) findTileView(v.getChildAt(i))?.let { return it }
+        return null
+    }
+
+    /** Opens a notification the way the shade does: its own screen, or else its app. */
+    fun open(act: MainActivity, n: NotifStore.Item, from: View?) {
+        val pi = n.intent
+        val started = if (pi != null) act.startPendingFrom(pi, from) else false
+        if (!started) {
+            val launch = act.packageManager.getLaunchIntentForPackage(n.pkg)
+            if (launch != null) act.startFrom(launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK), from, null)
+        }
+        if (n.autoCancel) NotifStore.dismiss(n.key)
+    }
+
+    private fun appIcon(ctx: Context, pkg: String): Drawable? =
+        runCatching { ctx.packageManager.getApplicationIcon(pkg) }.getOrNull()
+
+    private fun appLabel(ctx: Context, pkg: String): String =
+        runCatching {
+            val pm = ctx.packageManager
+            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+        }.getOrDefault("")
+
+    /** The phone owner's own picture (Settings > profile), loaded once. Needs contacts access. */
+    private fun loadProfile(ctx: Context, done: (Bitmap?) -> Unit) {
+        profile?.let { done(it); return }
+        if (profileTried) { done(null); return }
+        if (ctx.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            done(null)
+            return
+        }
+        profileTried = true
+        val app = ctx.applicationContext
+        val main = Handler(Looper.getMainLooper())
+        loader.execute {
+            val bmp = runCatching {
+                app.contentResolver.query(
+                    ContactsContract.Profile.CONTENT_URI,
+                    arrayOf(ContactsContract.Profile.PHOTO_URI, ContactsContract.Profile.PHOTO_THUMBNAIL_URI),
+                    null, null, null,
+                )?.use { c ->
+                    if (!c.moveToFirst()) null
+                    else {
+                        val uri = c.getString(0) ?: c.getString(1)
+                        uri?.let { u -> app.contentResolver.openInputStream(Uri.parse(u))?.use { BitmapFactory.decodeStream(it) } }
+                    }
+                }
+            }.getOrNull()
+            main.post {
+                profile = bmp
+                done(bmp)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ the tile
+
+    @SuppressLint("ViewConstructor")
+    private class TileView(val act: MainActivity, val size: Char, tw: Int, val th: Int) : FrameLayout(act) {
+        private val d = act.density
+        private val small = size == 's'
+        private val wide = size == 'w' || size == 'f' || size == 'l'
+        private val front = FrameLayout(act)
+        private val pages = arrayOf(NotifPage(act, small, wide, th), NotifPage(act, small, wide, th))
+        private val photo = ImageView(act)
+        private val glyph = PersonGlyph(act)
+        private val count = TextView(act)
+        private val ticker = Handler(Looper.getMainLooper())
+        private val rnd = Random(SystemClock.uptimeMillis())
+
+        /** -1 = the front, else the place in the feed that is showing. */
+        private var shownIdx = -1
+        private var shownView: View = front
+        private var flip = 0
+        private var newestKey: String? = null
+        private val watcher: () -> Unit = { onChanged() }
+
+        private val step = Runnable { advance() }
+
+        init {
+            photo.scaleType = ImageView.ScaleType.CENTER_CROP
+            photo.visibility = View.GONE
+            front.addView(photo, match())
+            val g = (minOf(tw, th) * if (small) 0.5f else 0.38f).toInt()
+            front.addView(glyph, FrameLayout.LayoutParams(g, g, Gravity.CENTER))
+            if (!small) {
+                val lbl = label("me")
+                front.addView(lbl, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
+            }
+            count.setTextColor(Color.WHITE)
+            count.textSize = if (small) 12f else 16f
+            count.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            count.setPadding(dp(6), 0, dp(8), dp(if (small) 3 else 5))
+            front.addView(count, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END))
+            addView(front, match())
+            for (p in pages) {
+                p.visibility = View.INVISIBLE
+                addView(p, match())
+            }
+            loadProfile(act) { b ->
+                if (b != null) {
+                    photo.setImageBitmap(b)
+                    photo.visibility = View.VISIBLE
+                    glyph.visibility = View.GONE
+                }
+            }
+            updateCount()
+        }
+
+        private fun dp(v: Int) = (v * d).toInt()
+        private fun match() = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+
+        private fun label(s: String) = TextView(act).apply {
+            text = s
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            setSingleLine(true)
+            setPadding(dp(8), 0, dp(8), dp(6))
+        }
+
+        /** The notification on the tile right now, or null on the front. */
+        fun current(): NotifStore.Item? {
+            val list = NotifStore.feed()
+            if (shownIdx < 0) return null
+            val p = shownView as? NotifPage ?: return null
+            return list.firstOrNull { it.key == p.key }
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            NotifStore.watch(watcher)
+            newestKey = NotifStore.feed().firstOrNull()?.key
+            schedule(firstDelay())
+        }
+
+        override fun onDetachedFromWindow() {
+            super.onDetachedFromWindow()
+            NotifStore.unwatch(watcher)
+            ticker.removeCallbacks(step)
+        }
+
+        private fun gap(): Long = act.slideGap().toLong().coerceAtLeast(3000L)
+        private fun firstDelay(): Long = gap() / 2 + rnd.nextLong(gap())
+        private fun schedule(ms: Long) {
+            ticker.removeCallbacks(step)
+            ticker.postDelayed(step, ms)
+        }
+
+        private fun mayMove(): Boolean =
+            act.motion && !act.sp.getBoolean("still_$KEY", false) && act.resumed && act.page == 0 &&
+                !act.editMode && isShown
+
+        private fun updateCount() {
+            val n = NotifStore.feed().size
+            count.text = if (n > 0) n.toString() else ""
+        }
+
+        private fun onChanged() {
+            updateCount()
+            val list = NotifStore.feed()
+            val newest = list.firstOrNull()?.key
+            if (list.isEmpty()) {
+                if (shownIdx >= 0) show(-1, true)
+                return
+            }
+            // the notification on the tile went away: go back to the front
+            if (shownIdx >= 0 && current() == null) show(-1, true)
+            // a new one came in: it flips onto the tile soon, like on Windows Phone
+            if (newest != null && newest != newestKey) schedule(600L + rnd.nextLong(1800L))
+            newestKey = newest
+        }
+
+        private fun advance() {
+            if (!mayMove()) {
+                schedule(1500L)
+                return
+            }
+            val list = NotifStore.feed()
+            val next = when {
+                list.isEmpty() -> -1
+                shownIdx < 0 -> 0
+                shownIdx + 1 < minOf(list.size, 4) -> shownIdx + 1
+                else -> -1
+            }
+            if (next != shownIdx || next >= 0) show(next, true)
+            // notifications show a little shorter than the front, so a busy tile still rests
+            schedule(if (next >= 0) gap() * 2 / 3 + rnd.nextLong(gap() / 3 + 1) else gap() + rnd.nextLong(gap() / 2 + 1))
+        }
+
+        private fun show(idx: Int, animate: Boolean) {
+            val list = NotifStore.feed()
+            val nxt: View = if (idx < 0) front else {
+                val item = list.getOrNull(idx) ?: return
+                flip = 1 - flip
+                val p = pages[flip]
+                p.fill(item)
+                p
+            }
+            val cur = shownView
+            shownIdx = idx
+            shownView = nxt
+            if (nxt === cur) return
+            val h = height.coerceAtLeast(1).toFloat()
+            for (c in arrayOf<View>(front, pages[0], pages[1])) {
+                c.animate().cancel()
+                if (c !== cur && c !== nxt) { c.visibility = View.INVISIBLE; c.translationY = 0f }
+            }
+            nxt.visibility = View.VISIBLE
+            if (!animate) {
+                cur.visibility = View.INVISIBLE
+                nxt.translationY = 0f
+                return
+            }
+            // Windows Phone live tile: the next face slides up from the bottom and pushes the old one out
+            nxt.translationY = h
+            nxt.animate().translationY(0f).setDuration(900).setInterpolator(DecelerateInterpolator(2.2f)).start()
+            cur.animate().translationY(-h).setDuration(900).setInterpolator(DecelerateInterpolator(2.2f))
+                .withEndAction {
+                    if (shownView !== cur) { cur.visibility = View.INVISIBLE; cur.translationY = 0f }
+                }.start()
+        }
+    }
+
+    /** One notification on the tile: app icon and name, who it's from, then the message. */
+    @SuppressLint("ViewConstructor")
+    private class NotifPage(val act: MainActivity, val small: Boolean, wide: Boolean, th: Int) : FrameLayout(act) {
+        var key: String? = null
+        private val d = act.density
+        private val icon = ImageView(act)
+        private val app = TextView(act)
+        private val title = TextView(act)
+        private val text = TextView(act)
+
+        init {
+            if (small) {
+                val s = (th * 0.5f).toInt()
+                addView(icon, FrameLayout.LayoutParams(s, s, Gravity.CENTER))
+            } else {
+                val col = LinearLayout(act)
+                col.orientation = LinearLayout.VERTICAL
+                col.setPadding(dp(10), dp(9), dp(10), dp(24))
+                val head = LinearLayout(act)
+                head.gravity = Gravity.CENTER_VERTICAL
+                head.addView(icon, LinearLayout.LayoutParams(dp(18), dp(18)))
+                app.setTextColor(Color.WHITE)
+                app.alpha = 0.85f
+                app.textSize = 12f
+                app.setSingleLine(true)
+                app.ellipsize = TextUtils.TruncateAt.END
+                app.setPadding(dp(6), 0, 0, 0)
+                head.addView(app, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                col.addView(head)
+                title.setTextColor(Color.WHITE)
+                title.textSize = if (wide) 18f else 15f
+                title.setSingleLine(true)
+                title.ellipsize = TextUtils.TruncateAt.END
+                title.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+                title.setPadding(0, dp(6), 0, 0)
+                col.addView(title)
+                text.setTextColor(Color.WHITE)
+                text.alpha = 0.88f
+                text.textSize = if (wide) 14f else 13f
+                text.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                text.ellipsize = TextUtils.TruncateAt.END
+                text.maxLines = ((th / d - 76f) / 17f).toInt().coerceIn(1, 10)
+                text.setPadding(0, dp(2), 0, 0)
+                col.addView(text)
+                addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                val me = TextView(act)
+                me.text = "me"
+                me.setTextColor(Color.WHITE)
+                me.textSize = 12f
+                me.setPadding(dp(8), 0, dp(8), dp(6))
+                addView(me, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
+            }
+        }
+
+        private fun dp(v: Int) = (v * d).toInt()
+
+        fun fill(n: NotifStore.Item) {
+            key = n.key
+            icon.setImageDrawable(appIcon(act, n.pkg))
+            if (small) return
+            app.text = appLabel(act, n.pkg).lowercase()
+            title.text = n.title.ifBlank { n.text }
+            text.text = if (n.title.isBlank()) "" else n.text
+        }
+    }
+
+    /** A plain white person outline, for when there is no profile picture. */
+    private class PersonGlyph(ctx: Context) : View(ctx) {
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        private val r = RectF()
+
+        override fun onDraw(c: Canvas) {
+            val s = minOf(width, height).toFloat()
+            val ox = (width - s) / 2f
+            val oy = (height - s) / 2f
+            p.strokeWidth = s * 0.06f
+            c.drawCircle(ox + s / 2f, oy + s * 0.33f, s * 0.19f, p)
+            r.set(ox + s * 0.14f, oy + s * 0.6f, ox + s * 0.86f, oy + s * 1.24f)
+            c.drawArc(r, 180f, 180f, false, p)
+        }
+    }
+
+    // ------------------------------------------------------------------ the Me hub
+
+    /** Every notification in one Windows Phone list: tap to open, swipe sideways to clear. */
+    fun showHub(act: MainActivity, from: View?) {
+        val d = act.density
+        fun dp(v: Int) = (v * d).toInt()
+        val dlg = Dialog(act, android.R.style.Theme_Translucent_NoTitleBar)
+        val root = FrameLayout(act)
+        root.setBackgroundColor(0xF2000000.toInt())
+        val col = LinearLayout(act)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(22), dp(44), dp(22), dp(16))
+
+        val head = TextView(act)
+        head.text = "ME"
+        head.setTextColor(MainActivity.DIM_TEXT)
+        head.textSize = 14f
+        col.addView(head)
+        val big = TextView(act)
+        big.text = "notifications"
+        big.setTextColor(Color.WHITE)
+        big.textSize = 44f
+        big.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        big.setSingleLine(true)
+        big.setPadding(0, 0, 0, dp(10))
+        col.addView(big)
+
+        val list = LinearLayout(act)
+        list.orientation = LinearLayout.VERTICAL
+        val sv = ScrollView(act)
+        sv.isVerticalScrollBarEnabled = false
+        sv.addView(list)
+        col.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        val clear = TextView(act)
+        clear.text = "clear all"
+        clear.setTextColor(Color.WHITE)
+        clear.textSize = 18f
+        clear.gravity = Gravity.CENTER
+        clear.setBackgroundColor(act.accent)
+        clear.setPadding(0, dp(12), 0, dp(12))
+        clear.setOnClickListener {
+            NotifStore.dismissAll()
+            dlg.dismiss()
+        }
+        val clp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        clp.topMargin = dp(12)
+        col.addView(clear, clp)
+        root.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        fun fillList() {
+            list.removeAllViews()
+            val items = NotifStore.feed()
+            clear.visibility = if (items.any { it.clearable }) View.VISIBLE else View.GONE
+            if (items.isEmpty()) {
+                val none = TextView(act)
+                none.text = "no new notifications"
+                none.setTextColor(MainActivity.DIM_TEXT)
+                none.textSize = 18f
+                none.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                none.setPadding(0, dp(12), 0, 0)
+                list.addView(none)
+                return
+            }
+            items.forEachIndexed { i, n ->
+                val row = hubRow(act, n, dlg, from)
+                list.addView(row)
+                // Windows Phone list entrance: each row swings in a beat after the one above
+                row.alpha = 0f
+                row.translationX = dp(48).toFloat()
+                row.animate().alpha(1f).translationX(0f).setStartDelay(30L + i * 20L).setDuration(220)
+                    .setInterpolator(METRO).start()
+            }
+        }
+        val watcher: () -> Unit = { if (dlg.isShowing) fillList() }
+        NotifStore.watch(watcher)
+        dlg.setOnDismissListener { NotifStore.unwatch(watcher) }
+        fillList()
+        dlg.setContentView(root)
+        dlg.show()
+        dlg.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        col.alpha = 0f
+        col.translationY = dp(30).toFloat()
+        col.animate().alpha(1f).translationY(0f).setDuration(180).setInterpolator(METRO).start()
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun hubRow(act: MainActivity, n: NotifStore.Item, dlg: Dialog, from: View?): View {
+        val d = act.density
+        fun dp(v: Int) = (v * d).toInt()
+        val row = LinearLayout(act)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.setPadding(0, dp(10), 0, dp(10))
+        val ic = ImageView(act)
+        ic.setImageDrawable(appIcon(act, n.pkg))
+        val ilp = LinearLayout.LayoutParams(dp(36), dp(36))
+        ilp.topMargin = dp(2)
+        row.addView(ic, ilp)
+        val txt = LinearLayout(act)
+        txt.orientation = LinearLayout.VERTICAL
+        txt.setPadding(dp(14), 0, 0, 0)
+        val top = TextView(act)
+        val time = DateFormat.getTimeFormat(act).format(Date(n.time))
+        top.text = appLabel(act, n.pkg).lowercase() + "  " + time
+        top.setTextColor(act.accent)
+        top.textSize = 13f
+        top.setSingleLine(true)
+        txt.addView(top)
+        val t = TextView(act)
+        t.text = n.title.ifBlank { n.text }
+        t.setTextColor(Color.WHITE)
+        t.textSize = 19f
+        t.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        t.setSingleLine(true)
+        t.ellipsize = TextUtils.TruncateAt.END
+        txt.addView(t)
+        if (n.title.isNotBlank() && n.text.isNotBlank()) {
+            val b = TextView(act)
+            b.text = n.text
+            b.setTextColor(0xFFBDBDBD.toInt())
+            b.textSize = 14f
+            b.maxLines = 3
+            b.ellipsize = TextUtils.TruncateAt.END
+            txt.addView(b)
+        }
+        row.addView(txt, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        row.setOnClickListener {
+            dlg.dismiss()
+            open(act, n, from)
+        }
+        // swipe sideways to clear it, like the notification shade
+        var downX = 0f
+        var downY = 0f
+        var swiping = false
+        val slop = android.view.ViewConfiguration.get(act).scaledTouchSlop
+        row.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { downX = ev.rawX; downY = ev.rawY; swiping = false; false }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = ev.rawX - downX
+                    if (!swiping && n.clearable && abs(dx) > slop * 2 && abs(dx) > abs(ev.rawY - downY) * 1.5f) {
+                        swiping = true
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                        v.isPressed = false
+                        val cancel = MotionEvent.obtain(ev)
+                        cancel.action = MotionEvent.ACTION_CANCEL
+                        v.onTouchEvent(cancel)
+                        cancel.recycle()
+                    }
+                    if (swiping) {
+                        v.translationX = dx
+                        v.alpha = 1f - (abs(dx) / v.width.coerceAtLeast(1)).coerceIn(0f, 0.8f)
+                    }
+                    swiping
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (!swiping) return@setOnTouchListener false
+                    swiping = false
+                    val dx = v.translationX
+                    if (abs(dx) > v.width * 0.33f && ev.actionMasked == MotionEvent.ACTION_UP) {
+                        v.animate().translationX(if (dx > 0) v.width.toFloat() else -v.width.toFloat()).alpha(0f)
+                            .setDuration(160).withEndAction { NotifStore.dismiss(n.key) }.start()
+                    } else {
+                        v.animate().translationX(0f).alpha(1f).setDuration(200).setInterpolator(METRO).start()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+        return row
+    }
+}
