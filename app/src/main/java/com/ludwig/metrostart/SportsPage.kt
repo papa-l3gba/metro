@@ -113,6 +113,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     private val tabMine = TextView(act)
     private val list = LinearLayout(act)
     private val status = TextView(act)
+    private val addTeam = TextView(act)
 
     private val tick = object : Runnable {
         override fun run() {
@@ -159,6 +160,15 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         status.setPadding(0, dp(6), 0, 0)
         status.setOnClickListener { load() }
         col.addView(status)
+
+        // on "my teams": pick a team straight from a league's list
+        addTeam.text = "+ add team"
+        addTeam.setTextColor(Color.WHITE)
+        addTeam.textSize = 20f
+        addTeam.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        addTeam.setPadding(0, dp(12), 0, dp(4))
+        addTeam.setOnClickListener { pickTeamLeague() }
+        col.addView(addTeam)
 
         list.orientation = LinearLayout.VERTICAL
         col.addView(list)
@@ -248,6 +258,56 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             acts.add(Runnable { unfollowMenu() })
         }
         act.showMenu("leagues", labels, acts, -1)
+    }
+
+    /** "+ add team": first the league, then its teams (followed ones in the accent; tap toggles). */
+    private fun pickTeamLeague() {
+        val labels = LEAGUES.map { it.name }
+        val acts = LEAGUES.map { lg -> Runnable { loadTeams(lg) } }
+        act.showMenu("add team: league", labels, acts, -1)
+    }
+
+    private fun loadTeams(lg: League) {
+        status.text = "loading ${lg.name} teams…"
+        status.visibility = View.VISIBLE
+        io.execute {
+            val teams = runCatching {
+                val root = JSONObject(get("https://site.api.espn.com/apis/site/v2/sports/${lg.sport}/${lg.slug}/teams?limit=200"))
+                val arr = root.optJSONArray("sports")?.optJSONObject(0)
+                    ?.optJSONArray("leagues")?.optJSONObject(0)?.optJSONArray("teams")
+                val out = ArrayList<Pair<String, String>>()
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val t = arr.optJSONObject(i)?.optJSONObject("team") ?: continue
+                        val id = t.optString("id")
+                        val name = t.optString("displayName").ifBlank { t.optString("shortDisplayName") }
+                        if (id.isNotEmpty() && name.isNotEmpty()) out.add(id to name)
+                    }
+                }
+                out.sortedBy { it.second.lowercase(Locale.getDefault()) }
+            }.getOrNull()
+            main.post {
+                render()
+                if (teams.isNullOrEmpty()) {
+                    status.text = "couldn't load ${lg.name} teams, try again"
+                    status.visibility = View.VISIBLE
+                } else {
+                    teamMenu(lg, teams)
+                }
+            }
+        }
+    }
+
+    private fun teamMenu(lg: League, teams: List<Pair<String, String>>) {
+        val labels = teams.map { (id, name) -> if (isFollowed(id)) "★ $name" else name }
+        val acts = teams.map { (id, name) ->
+            Runnable {
+                toggleFollow(lg, Side(id, name, null, null, false))
+                load() // the team's league is fetched from now on
+                teamMenu(lg, teams) // stays open to pick more
+            }
+        }
+        act.showMenu(lg.name, labels, acts, -1)
     }
 
     private fun unfollowMenu() {
@@ -410,6 +470,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         val mine = mineOnly()
         tabAll.setTextColor(if (mine) 0xFF5A5A5A.toInt() else Color.WHITE)
         tabMine.setTextColor(if (mine) Color.WHITE else 0xFF5A5A5A.toInt())
+        addTeam.visibility = if (mine) View.VISIBLE else View.GONE
         list.removeAllViews()
 
         val teams = followed().map { it.second }.toSet()
@@ -419,7 +480,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             loading && matches.isEmpty() -> "loading matches…"
             failed && matches.isEmpty() -> "couldn't load matches, tap to try again" + (lastError?.let { "\n$it" } ?: "")
             chosenLeagues().isEmpty() -> "pick your leagues below"
-            mine && teams.isEmpty() -> "long press a match to follow a team"
+            mine && teams.isEmpty() -> "add your teams below, or long press a match"
             failed -> "couldn't update, tap to try again"
             else -> ""
         }
