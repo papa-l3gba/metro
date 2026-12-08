@@ -29,6 +29,8 @@ object NotifStore {
         val reply: Notification.Action? = null,
         /** The notification's own "mark as read" action, if it has one. */
         val markRead: Notification.Action? = null,
+        /** True when the last message is one you sent (shown with a small "You", like Samsung). */
+        val mine: Boolean = false,
     )
 
     private val byPkg = HashMap<String, List<Item>>()
@@ -85,7 +87,7 @@ object NotifStore {
     }
 
     private fun withMine(i: Item, answer: String, at: Long) = Item(
-        i.key, i.title, "You: $answer", maxOf(i.time, at), i.pkg, i.intent, i.autoCancel, i.clearable, i.reply, i.markRead,
+        i.key, i.title, answer, maxOf(i.time, at), i.pkg, i.intent, i.autoCancel, i.clearable, i.reply, i.markRead, true,
     )
 
     /** Clears one notification from the shade, like swiping it away. */
@@ -204,6 +206,7 @@ object NotifStore {
         // chat apps: the last message of a MessagingStyle notification, with its sender
         val msgs = ex.getParcelableArray(Notification.EXTRA_MESSAGES)
         var lastAt = 0L
+        var isMine = false
         if (!msgs.isNullOrEmpty()) {
             val last = msgs.last() as? android.os.Bundle
             val body = last?.getCharSequence("text")?.toString()
@@ -216,10 +219,22 @@ object NotifStore {
             @Suppress("DEPRECATION")
             val me = (if (Build.VERSION.SDK_INT >= 28) (ex.get("android.messagingUser") as? android.app.Person)?.name?.toString() else null)
                 ?: ex.getCharSequence("android.selfDisplayName")?.toString()
+            fun senderOf(b: android.os.Bundle?): String? {
+                @Suppress("DEPRECATION")
+                val p = if (Build.VERSION.SDK_INT >= 28) (b?.get("sender_person") as? android.app.Person)?.name?.toString() else null
+                return p ?: b?.getCharSequence("sender")?.toString()
+            }
+            fun isMe(x: String?) = x.isNullOrBlank() || x == me || x.equals("you", true) || x.equals("vous", true) || x.equals("moi", true)
+            // the chat's name, like Samsung's shade: the group name, else the other person, never "You"
+            val conv = ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()
+            if (conv.isNullOrBlank()) {
+                val other = msgs.reversed().map { senderOf(it as? android.os.Bundle) }.firstOrNull { !isMe(it) }
+                if (!other.isNullOrBlank() && (title.isBlank() || isMe(title))) title = other
+            }
             if (!body.isNullOrBlank()) {
                 text = body
-                if (sender.isNullOrBlank() || sender == me) text = "You: $body" // your own reply, like Android
-                else if (title.isBlank()) title = sender
+                if (isMe(sender)) isMine = true // your own reply: shown with a small "You"
+                else if (title.isBlank()) title = sender.orEmpty()
                 else if (sender != title) text = "$sender: $body"
             }
         }
@@ -230,7 +245,7 @@ object NotifStore {
         if (mine != null) {
             val incoming = if (lastAt > 0) lastAt else (n.`when`.takeIf { it > 0 } ?: s.postTime)
             if (incoming > mine.second) synchronized(sent) { sent.remove(s.key) }
-            else if (!text.startsWith("You: ")) text = "You: ${mine.first}"
+            else if (!isMine) { text = mine.first; isMine = true }
         }
         return Item(
             s.key, title.trim(), text.trim().replace('\n', ' '),
@@ -242,6 +257,7 @@ object NotifStore {
                 (Build.VERSION.SDK_INT >= 28 && a.semanticAction == Notification.Action.SEMANTIC_ACTION_MARK_AS_READ) ||
                     a.title?.toString()?.lowercase()?.let { t -> "read" in t || "comme lu" in t || "leído" in t || "leido" in t } == true
             },
+            isMine,
         )
     }
 }
