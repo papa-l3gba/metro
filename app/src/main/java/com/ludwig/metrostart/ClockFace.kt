@@ -5,7 +5,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Handler
@@ -34,7 +33,7 @@ import kotlin.math.sin
 /**
  * The clock tile's face, Windows Phone style (Ludwig's picture): the big thin time top left, the
  * full date in lighter text bottom right, and on the right the weather (always there) with
- * sunrise and sunset under it, each with a small half-sun glyph. It stays put: no flipping to
+ * sunrise and sunset as a thin arc with the sun moving along it. It stays put: no flipping to
  * other pages, so the time is always on the tile.
  */
 object ClockFace {
@@ -79,9 +78,7 @@ object ClockFace {
         private val temp = text(true)
         private val desc = text(true)
         private val icon = Icon(act, Icon.PARTLY, 0f)
-        private val sunrise = text(true)
-        private val sunset = text(true)
-        private val sunRow = LinearLayout(act)
+        private val arc = SunArc(act)
         private val ticker = Handler(Looper.getMainLooper())
         private val tick = object : Runnable {
             override fun run() {
@@ -146,20 +143,11 @@ object ClockFace {
                 clp.setMargins(side, edge, side, 0)
                 addView(col, clp)
 
-                sunRow.gravity = Gravity.CENTER_VERTICAL
-                sunRow.alpha = 0.72f
-                val sg = (th * 0.13f).toInt()
-                sunRow.addView(SunGlyph(act, true), LinearLayout.LayoutParams(sg, sg))
-                px(sunrise, 0.105f)
-                sunrise.setPadding(dp(5f), 0, dp(16f), 0)
-                sunRow.addView(sunrise)
-                sunRow.addView(SunGlyph(act, false), LinearLayout.LayoutParams(sg, sg))
-                px(sunset, 0.105f)
-                sunset.setPadding(dp(5f), 0, 0, 0)
-                sunRow.addView(sunset)
-                val slp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.START)
-                slp.setMargins(side, 0, side, edge)
-                addView(sunRow, slp)
+                // the day as a thin arc: sunrise on the left, sunset on the right, the sun on it
+                arc.alpha = 0.85f
+                val slp = FrameLayout.LayoutParams((th * if (full) 1.25f else 0.95f).toInt(), (th * 0.34f).toInt(), Gravity.BOTTOM or Gravity.START)
+                slp.setMargins(side, 0, side, (edge * 0.8f).toInt())
+                addView(arc, slp)
                 // the date line must not run into the sun times on narrow wide tiles
                 date.maxWidth = (tw * if (full) 0.6f else 0.5f).toInt()
             }
@@ -221,10 +209,11 @@ object ClockFace {
             val sun = if (w.hasPlace()) {
                 sunTimes(act.sp.getFloat("wxLat", 0f).toDouble(), act.sp.getFloat("wxLon", 0f).toDouble(), LocalDate.now())
             } else null
-            sunRow.visibility = if (sun == null) View.GONE else View.VISIBLE
+            arc.visibility = if (sun == null) View.GONE else View.VISIBLE
             if (sun != null) {
-                sunrise.text = clock.format(Date(sun.first))
-                sunset.text = clock.format(Date(sun.second))
+                val now2 = System.currentTimeMillis()
+                val f = (now2 - sun.first).toFloat() / (sun.second - sun.first).coerceAtLeast(1L)
+                arc.update(clock.format(Date(sun.first)), clock.format(Date(sun.second)), f)
             }
         }
 
@@ -233,53 +222,73 @@ object ClockFace {
         }
     }
 
-    /** A half sun resting on the horizon, with rays and a small arrow: up for sunrise, down for sunset. */
-    private class SunGlyph(ctx: Context, val up: Boolean) : View(ctx) {
-        private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    /**
+     * Sunrise and sunset, drawn light: a thin dotted half circle for the sun's path over a hairline
+     * horizon, a small solid sun where it is now (only while it is up), and the two times in thin
+     * type under the ends of the arc.
+     */
+    private class SunArc(ctx: Context) : View(ctx) {
+        private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
         }
-        private val arc = RectF()
-        private val arrow = Path()
+        private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        }
+        private val oval = RectF()
+        private var rise = ""
+        private var fall = ""
+        private var at = -1f
+
+        fun update(up: String, down: String, f: Float) {
+            rise = up
+            fall = down
+            at = if (f in 0f..1f) f else -1f
+            invalidate()
+        }
 
         override fun onDraw(c: Canvas) {
-            val s = minOf(width, height).toFloat()
-            val ox = (width - s) / 2f
-            val oy = (height - s) / 2f
-            p.strokeWidth = s * 0.075f
-            val cx = ox + s / 2f
-            val hy = oy + s * 0.78f // the horizon
-            val r = s * 0.22f
-            // horizon
-            c.drawLine(ox + s * 0.06f, hy, ox + s * 0.94f, hy, p)
-            // the half sun
-            arc.set(cx - r, hy - r, cx + r, hy + r)
-            c.drawArc(arc, 180f, 180f, false, p)
-            // three short rays
-            for (a in intArrayOf(180 + 25, 270, 360 - 25)) {
-                val t = Math.toRadians(a.toDouble())
-                val x1 = cx + cos(t).toFloat() * r * 1.45f
-                val y1 = hy + sin(t).toFloat() * r * 1.45f
-                val x2 = cx + cos(t).toFloat() * r * 1.85f
-                val y2 = hy + sin(t).toFloat() * r * 1.85f
-                c.drawLine(x1, y1, x2, y2, p)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val d = resources.displayMetrics.density
+            txt.textSize = h * 0.30f
+            val textH = txt.textSize
+            val base = h - textH * 1.25f          // the horizon
+            val tw1 = txt.measureText(rise)
+            val tw2 = txt.measureText(fall)
+            val left = tw1 / 2f
+            val right = w - tw2 / 2f
+            val r = ((right - left) / 2f).coerceAtMost(base * 0.95f)
+            val cx = (left + right) / 2f
+            // horizon hairline
+            line.strokeWidth = d * 1f
+            line.alpha = 90
+            line.pathEffect = null
+            c.drawLine(0f, base, w, base, line)
+            // the sun's path, dotted
+            line.strokeWidth = d * 1.4f
+            line.alpha = 170
+            line.pathEffect = android.graphics.DashPathEffect(floatArrayOf(d * 1.5f, d * 3.5f), 0f)
+            oval.set(cx - r, base - r * 0.9f, cx + r, base + r * 0.9f)
+            c.drawArc(oval, 180f, 180f, false, line)
+            line.pathEffect = null
+            // the sun, where it is now
+            if (at >= 0f) {
+                val a = Math.toRadians((180.0 + 180.0 * at))
+                val sx = cx + (r * cos(a)).toFloat()
+                val sy = base + (r * 0.9f * sin(a)).toFloat()
+                dot.alpha = 255
+                c.drawCircle(sx, sy, d * 4f, dot)
+                dot.alpha = 70
+                c.drawCircle(sx, sy, d * 7f, dot)
             }
-            // a little arrow at the top: up when the sun rises, down when it sets
-            val ay = oy + s * 0.12f
-            val ah = s * 0.1f
-            arrow.reset()
-            if (up) {
-                arrow.moveTo(cx - ah, ay + ah)
-                arrow.lineTo(cx, ay)
-                arrow.lineTo(cx + ah, ay + ah)
-            } else {
-                arrow.moveTo(cx - ah, ay)
-                arrow.lineTo(cx, ay + ah)
-                arrow.lineTo(cx + ah, ay)
-            }
-            c.drawPath(arrow, p)
+            // the times under the two ends
+            txt.alpha = 230
+            c.drawText(rise, 0f, h - textH * 0.1f, txt)
+            c.drawText(fall, w - tw2, h - textH * 0.1f, txt)
         }
     }
 }

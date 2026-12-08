@@ -3297,6 +3297,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
         }
 
+        // Me tile: swipe sideways through your notifications (tableau launcher style)
+        if (pin.key.equals(ME) && MeTile.touch(this, v, ev)) return true;
+
         // Music tile: swipe the cover sideways to skip songs. The cover stays still under the finger,
         // then the song change plays the same slide as the buttons. No tilt, no bounce, no paging.
         if (pin.key.equals(MUSIC) && (a != MotionEvent.ACTION_DOWN ? musicSwipe : onCover(ev))) {
