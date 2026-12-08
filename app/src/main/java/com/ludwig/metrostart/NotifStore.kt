@@ -155,7 +155,8 @@ object NotifStore {
         val start = when {
             shown != null -> minOf(sbn.postTime, now) - shown - 150L
             x?.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false) == true && n.`when` > 0 -> n.`when`
-            stamp != null -> minOf(stamp, seen)
+            // the call notification's own time (moves to the moment it connects), like the status bar chip
+            stamp != null -> stamp
             else -> seen
         }
         val person = if (Build.VERSION.SDK_INT >= 31) {
