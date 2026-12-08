@@ -134,44 +134,42 @@ object ClockFace {
                 addView(row, rlp)
                 watchWeather(row)
             } else {
-                // Left: the time as large as the tile allows, the date right under it.
-                // Right: the weather on top, then the day, then sunrise and sunset as one quiet line.
-                // Sizes follow the tile's width too (Ludwig: a taller clock must still fit), and the
-                // two sides sit in one row so they can never run into each other.
+                // Sizes follow the tile's width too (Ludwig: a taller clock must still fit).
                 val base = minOf(th.toFloat(), tw * 0.34f)
                 fun bx(v: TextView, f: Float) = v.setTextSize(TypedValue.COMPLEX_UNIT_PX, base * f / k)
-                val rowAll = LinearLayout(act)
-                rowAll.orientation = LinearLayout.HORIZONTAL
-                rowAll.gravity = Gravity.CENTER_VERTICAL
-                // room to breathe (Ludwig: nothing may touch): wider edges than the small tiles
+                // four corners, like Samsung's clock widgets: time top left, date anchored at the
+                // bottom left, weather top right, sunrise/sunset bottom right in line with the date.
                 val pad = dp(18f)
                 val padV = (th * 0.1f).toInt()
-                rowAll.setPadding(pad, padV, pad, padV)
+                val leftW = (tw * 0.56f).toInt() - pad
+                val rightW = (tw * 0.40f).toInt() - pad
 
-                val left = LinearLayout(act)
-                left.orientation = LinearLayout.VERTICAL
-                left.gravity = Gravity.CENTER_VERTICAL
                 bx(time, if (full) 0.54f else 0.5f)
-                // modern, like Samsung's own widgets: a solid regular-weight time, not hairline thin
+                // modern: a solid regular-weight time, not hairline thin
                 time.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
                 time.letterSpacing = -0.02f
                 time.setPadding(0, 0, 0, 0)
                 time.setSingleLine(true)
                 time.includeFontPadding = false
-                left.addView(time, LinearLayout.LayoutParams(WRAP, WRAP).also { it.setMargins(-dp(2f), 0, 0, 0) })
+                val tlp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.START)
+                tlp.setMargins(pad - dp(2f), padV, 0, 0)
+                addView(time, tlp)
+
                 date.alpha = 0.85f
                 date.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 date.setSingleLine(true)
                 // the whole date always shows: it shrinks a little rather than being cut
                 // (autosized text ignores the tile's later text scaling, so no / k here)
-                val dMax = (base * (if (full) 0.14f else 0.12f)).toInt().coerceAtLeast(2)
+                val dMax = (base * (if (full) 0.13f else 0.12f)).toInt().coerceAtLeast(2)
                 date.setAutoSizeTextTypeUniformWithConfiguration((dMax * 0.55f).toInt().coerceAtLeast(1), dMax, 1, TypedValue.COMPLEX_UNIT_PX)
-                left.addView(date, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (dMax * 1.3f).toInt()).also { it.topMargin = (base * 0.07f).toInt() })
-                rowAll.addView(left, LinearLayout.LayoutParams(0, WRAP, 1f))
+                date.gravity = Gravity.BOTTOM or Gravity.START
+                val dlp = FrameLayout.LayoutParams(leftW, (dMax * 1.3f).toInt(), Gravity.BOTTOM or Gravity.START)
+                dlp.setMargins(pad, 0, 0, padV)
+                addView(date, dlp)
 
                 val col = LinearLayout(act)
                 col.orientation = LinearLayout.VERTICAL
-                col.gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                col.gravity = Gravity.END
                 val row = LinearLayout(act)
                 row.gravity = Gravity.CENTER_VERTICAL
                 val g = (base * 0.2f).toInt()
@@ -181,20 +179,27 @@ object ClockFace {
                 temp.setPadding(dp(6f), 0, 0, 0)
                 row.addView(temp)
                 col.addView(row, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
-                for ((v, top) in listOf(desc to 7f, sunLine to 5f)) {
-                    bx(v, if (v === sunLine) (if (full) 0.095f else 0.088f) else (if (full) 0.11f else 0.1f))
-                    v.alpha = if (v === sunLine) 0.62f else 0.72f
-                    v.gravity = Gravity.END
-                    v.setSingleLine(true)
-                    v.ellipsize = android.text.TextUtils.TruncateAt.END
-                    v.maxWidth = (tw * 0.4f).toInt()
-                    v.setPadding(0, dp(top), 0, 0)
-                    col.addView(v, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
-                }
-                val clp = LinearLayout.LayoutParams(WRAP, WRAP)
-                clp.leftMargin = dp(20f) // a clear gap between the time and the weather
-                rowAll.addView(col, clp)
-                addView(rowAll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                bx(desc, if (full) 0.11f else 0.1f)
+                desc.alpha = 0.8f
+                desc.gravity = Gravity.END
+                desc.setSingleLine(true)
+                desc.ellipsize = android.text.TextUtils.TruncateAt.END
+                desc.maxWidth = rightW
+                desc.setPadding(0, dp(6f), 0, 0)
+                col.addView(desc, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
+                val clp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.END)
+                clp.setMargins(0, padV, pad, 0)
+                addView(col, clp)
+
+                bx(sunLine, if (full) 0.095f else 0.088f)
+                sunLine.alpha = 0.65f
+                sunLine.gravity = Gravity.END
+                sunLine.setSingleLine(true)
+                sunLine.ellipsize = android.text.TextUtils.TruncateAt.END
+                sunLine.maxWidth = rightW
+                val slp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.END)
+                slp.setMargins(0, 0, pad, padV)
+                addView(sunLine, slp)
                 watchWeather(col)
             }
             update()
