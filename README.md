@@ -20,6 +20,17 @@ Made by Ludwig Stephan Toussaint.
 - Apps open with the Android zoom from the tile you tapped
 - Back up and restore your whole layout from settings
 
+## Windows 10 Mobile grid and tiles
+- **Unit grid**: square cells; small 1x1, medium 2x2, wide 4x2, large 4x4. 6 small tiles per row by default (4 or 8 in settings), 4-6 px gaps, 12dp side margins, tiles flush under the status bar
+- **Tile colours**: the phone's own apps use your accent; other apps use their brand colour (built-in list for Spotify, YouTube, Reddit, Deezer, Gmail, Claude, WhatsApp, Telegram, Home Assistant, Discord...), else a vibrant colour picked from the icon (Palette). Any tile can still be recoloured
+- **Icons**: global icon pack (ADW / Nova / Lawnchair / Apex packs) plus **edit icon** per tile: white Metro glyph, full-colour icon, any icon from any pack, or reset
+- **Live tiles**: medium, wide and large app tiles flip to their newest notification (needs notification access); music apps flip to their song
+- **People tile**: round contact photos shuffling in a mini grid
+- **Widgets**: put any Android widget in a wide or large tile (settings > widget tile)
+- **Tile menu** (edit mode, bottom-left button): the app's Android shortcuts, colour, size, edit icon, unpin
+- **Background**: one full-screen layer (your picture, a gradient or the phone wallpaper) behind the whole grid; see-through tiles get a uniform dark tint. AMOLED black toggle for solid tiles on pure black. Optional Material You accent from the wallpaper
+- **Motion**: 3D tilt toward your finger on press; apps open from the tile in about 260 ms while Start dims, shrinks and blurs, and settle back softly on close
+
 ## App list (swipe left)
 - Search box at the top, settings button next to it
 - Tap any letter to open the A to Z jump grid
