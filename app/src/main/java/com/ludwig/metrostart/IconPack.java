@@ -21,7 +21,8 @@ final class IconPack {
 
     static final String[] ACTIONS = {
             "org.adw.launcher.THEMES", "com.novalauncher.THEME", "com.gau.go.launcherex.theme",
-            "com.teslacoilsw.launcher.THEME", "com.fede.launcher.THEME_ICONPACK"
+            "com.teslacoilsw.launcher.THEME", "com.fede.launcher.THEME_ICONPACK",
+            "ch.deletescape.lawnchair.ICONPACK", "com.anddoes.launcher.THEME"
     };
 
     /** Installed icon packs: package name to label. */

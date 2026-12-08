@@ -52,3 +52,8 @@ android {
         jvmTarget = '17'
     }
 }
+
+dependencies {
+    // brand colour from an app's icon (TileColors)
+    implementation 'androidx.palette:palette:1.0.0'
+}

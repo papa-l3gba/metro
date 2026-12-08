@@ -59,6 +59,12 @@
         <intent>
             <action android:name="com.fede.launcher.THEME_ICONPACK" />
         </intent>
+        <intent>
+            <action android:name="ch.deletescape.lawnchair.ICONPACK" />
+        </intent>
+        <intent>
+            <action android:name="com.anddoes.launcher.THEME" />
+        </intent>
     </queries>
 
     <application

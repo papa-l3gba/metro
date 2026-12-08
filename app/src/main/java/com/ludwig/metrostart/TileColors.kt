@@ -1,0 +1,176 @@
+package com.ludwig.metrostart
+
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import androidx.palette.graphics.Palette
+
+/**
+ * Windows Phone tile colours:
+ *  - the phone's own apps (Phone, Messages, Camera, Settings, Gallery, Browser...) use your accent
+ *  - apps you installed use their brand colour: a built-in list of well known brands first,
+ *    then a vibrant colour picked from the app's icon with Android's Palette
+ * You can still recolour any tile by hand; that always wins.
+ */
+object TileColors {
+
+    private fun c(v: Long): Int = v.toInt()
+
+    /** Signature brand colours. Picked so white glyphs and text stay readable on them. */
+    val BRANDS: Map<String, Int> = mapOf(
+        "com.spotify.music" to c(0xFF1DB954),
+        "com.google.android.youtube" to c(0xFFFF0000),
+        "com.google.android.apps.youtube.music" to c(0xFFE62117),
+        "com.google.android.apps.youtube.kids" to c(0xFFFF0000),
+        "com.reddit.frontpage" to c(0xFFFF4500),
+        "deezer.android.app" to c(0xFFA238FF),
+        "com.google.android.gm" to c(0xFFD93025),
+        "com.anthropic.claude" to c(0xFFD97757),
+        "com.whatsapp" to c(0xFF25D366),
+        "com.whatsapp.w4b" to c(0xFF25D366),
+        "org.telegram.messenger" to c(0xFF26A5E4),
+        "org.telegram.messenger.web" to c(0xFF26A5E4),
+        "org.thunderdog.challegram" to c(0xFF26A5E4),
+        "io.homeassistant.companion.android" to c(0xFF18BCF2),
+        "io.homeassistant.companion.android.minimal" to c(0xFF18BCF2),
+        "com.twitter.android" to c(0xFF1DA1F2),
+        "com.discord" to c(0xFF5865F2),
+        "com.instagram.android" to c(0xFFE1306C),
+        "com.facebook.katana" to c(0xFF1877F2),
+        "com.facebook.orca" to c(0xFF0084FF),
+        "com.netflix.mediaclient" to c(0xFFE50914),
+        "com.microsoft.teams" to c(0xFF6264A7),
+        "com.microsoft.office.outlook" to c(0xFF0078D4),
+        "com.microsoft.office.word" to c(0xFF2B579A),
+        "com.microsoft.office.excel" to c(0xFF217346),
+        "com.microsoft.office.powerpoint" to c(0xFFD24726),
+        "com.microsoft.office.onenote" to c(0xFF7719AA),
+        "com.microsoft.skydrive" to c(0xFF0078D4),
+        "com.microsoft.todos" to c(0xFF2564CF),
+        "com.microsoft.emmx" to c(0xFF0078D7),
+        "com.linkedin.android" to c(0xFF0A66C2),
+        "com.pinterest" to c(0xFFE60023),
+        "tv.twitch.android.app" to c(0xFF9146FF),
+        "org.mozilla.firefox" to c(0xFFFF7139),
+        "com.duckduckgo.mobile.android" to c(0xFFDE5833),
+        "com.shazam.android" to c(0xFF0088FF),
+        "com.soundcloud.android" to c(0xFFFF5500),
+        "com.apple.android.music" to c(0xFFFA243C),
+        "com.amazon.mp3" to c(0xFF25D1DA),
+        "com.amazon.mShop.android.shopping" to c(0xFFFF9900),
+        "org.thoughtcrime.securesms" to c(0xFF3A76F0),
+        "com.viber.voip" to c(0xFF7360F2),
+        "com.skype.raider" to c(0xFF00AFF0),
+        "com.duolingo" to c(0xFF58CC02),
+        "com.waze" to c(0xFF33CCFF),
+        "com.openai.chatgpt" to c(0xFF10A37F),
+        "com.paypal.android.p2pmobile" to c(0xFF003087),
+        "com.ubercab" to c(0xFF276EF1),
+        "com.airbnb.android" to c(0xFFFF5A5F),
+        "com.tinder" to c(0xFFFE3C72),
+        "com.snapchat.android" to c(0xFFE6C800),
+        "com.zhiliaoapp.musically" to c(0xFFEE1D52),
+        "com.ss.android.ugc.trill" to c(0xFFEE1D52),
+        "com.qobuz.music" to c(0xFF1E1E1E),
+        "com.aspiro.tidal" to c(0xFF1E1E1E),
+        "com.maxmpz.audioplayer" to c(0xFF8B1E2B),
+        "com.google.android.apps.bard" to c(0xFF1A73E8),
+        "com.google.android.apps.docs" to c(0xFF1FA463),
+        "com.google.android.keep" to c(0xFFF6B400),
+        "com.plexapp.android" to c(0xFFE5A00D),
+        "com.valvesoftware.android.steam.community" to c(0xFF1B2838),
+        "com.dropbox.android" to c(0xFF0061FF),
+        "com.slack" to c(0xFF4A154B),
+        "us.zoom.videomeetings" to c(0xFF2D8CFF),
+        "com.Slack" to c(0xFF4A154B)
+    )
+
+    private const val CACHE = "tilecolors"
+
+    /** The built-in brand colour for [pkg], or null. */
+    fun brand(pkg: String): Int? = BRANDS[pkg]
+
+    /** True for apps that came with the phone (system or updated system apps). */
+    fun isSystemApp(ctx: Context, pkg: String): Boolean = try {
+        val ai = ctx.packageManager.getApplicationInfo(pkg, 0)
+        (ai.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
+    } catch (e: Exception) {
+        false
+    }
+
+    /**
+     * The colour a tile gets by default: null means "use the accent" (the phone's own apps),
+     * otherwise the app's brand colour (list, then icon). Results are cached per app version.
+     */
+    fun colorFor(ctx: Context, pkg: String, icon: Drawable?): Int? {
+        brand(pkg)?.let { return it }
+        if (isSystemApp(ctx, pkg)) return null
+        val stamp = try {
+            ctx.packageManager.getPackageInfo(pkg, 0).lastUpdateTime
+        } catch (e: Exception) {
+            0L
+        }
+        val cache = ctx.getSharedPreferences(CACHE, Context.MODE_PRIVATE)
+        val key = "$pkg@$stamp"
+        if (cache.contains(key)) return cache.getInt(key, 0)
+        val found = fromIcon(icon) ?: return null
+        cache.edit().putInt(key, found).apply()
+        return found
+    }
+
+    /** A vibrant colour from the icon: the adaptive icon's flat background, else Palette. */
+    fun fromIcon(icon: Drawable?): Int? {
+        if (icon == null) return null
+        if (icon is AdaptiveIconDrawable) {
+            val bg = icon.background
+            if (bg is ColorDrawable) {
+                val col = bg.color or 0xFF000000.toInt()
+                if (usable(col)) return readable(col)
+            }
+        }
+        val bmp = try {
+            val b = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+            icon.setBounds(0, 0, 96, 96)
+            icon.draw(Canvas(b))
+            b
+        } catch (e: Exception) {
+            return null
+        }
+        val p = try {
+            Palette.from(bmp).maximumColorCount(16).generate()
+        } catch (e: Exception) {
+            null
+        }
+        bmp.recycle()
+        if (p == null) return null
+        val swatches = listOfNotNull(
+            p.vibrantSwatch, p.darkVibrantSwatch, p.lightVibrantSwatch,
+            p.dominantSwatch, p.mutedSwatch, p.darkMutedSwatch
+        )
+        for (s in swatches) {
+            if (usable(s.rgb)) return readable(s.rgb)
+        }
+        // a black, white or grey icon: a calm dark grey tile, like Windows Phone did for them
+        return p.dominantSwatch?.let { 0xFF3A3A3A.toInt() }
+    }
+
+    /** Has enough colour to be a tile (not white, black or grey). */
+    private fun usable(col: Int): Boolean {
+        val hsv = FloatArray(3)
+        Color.colorToHSV(col, hsv)
+        return hsv[1] > 0.3f && hsv[2] > 0.25f
+    }
+
+    /** Keeps white glyphs readable: very light colours are darkened a little. */
+    private fun readable(col: Int): Int {
+        val hsv = FloatArray(3)
+        Color.colorToHSV(col, hsv)
+        hsv[2] = hsv[2].coerceAtMost(0.88f)
+        return Color.HSVToColor(hsv)
+    }
+}

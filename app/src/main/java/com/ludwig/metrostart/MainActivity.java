@@ -1042,6 +1042,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         apps.clear();
         byKey.clear();
         autoColors.clear();
+        listColors.clear();
         glyphCache.clear();
         String packName = sp.getString("iconPack", null);
         IconPack pack = packName == null ? null : IconPack.load(pm, packName);
@@ -1315,7 +1316,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             boolean player = e != null && isPlayerApp(e.pkg);
             boolean home = !player && e != null && HomeAssistant.isApp(e.pkg) && HomeAssistant.configured(this);
             FrameLayout front = player || home ? page() : t;
-            addGlyph(front, e, g, Gravity.CENTER);
+            addGlyph(front, e, g, Gravity.CENTER, true);
             if (pin.size != 's') {
                 TextView lbl = label(e.label, 12);
                 lbl.setPadding(dp(8), 0, dp(30), dp(6));
@@ -3386,6 +3387,15 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 for (Live l : lives) if (l.pin == pin) showPage(l, 0, false);
             });
         }
+        final AppEntry appE = byKey.get(pin.key);
+        if (appE != null) {
+            labels.add("edit icon...");
+            acts.add(() -> IconPicker.INSTANCE.open(this, pin.key, appE.cn,
+                    appE.label.toLowerCase(Locale.getDefault()), () -> {
+                        glyphCache.clear();
+                        rebuildStart();
+                    }));
+        }
         if (byKey.containsKey(pin.key)) {
             labels.add("add to folder...");
             acts.add(() -> addToFolderMenu(pin));
@@ -3437,7 +3447,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             lp.leftMargin = pad + (i % colsN) * cell;
             lp.topMargin = pad + (i / colsN) * cell;
             t.addView(c, lp);
-            addGlyph(c, e, g, Gravity.CENTER);
+            addGlyph(c, e, g, Gravity.CENTER, true);
         }
         if (!small) {
             TextView lbl = label(folderName(pin.key), 12);
@@ -3740,7 +3750,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     int listColor(AppEntry e) {
         Integer c = customColors.get(e.key);
         if (c != null) return c;
-        return mixed ? autoColor(e) : myAccent();
+        return mixed ? iconListColor(e) : myAccent();
     }
 
     /** True when the touch starts on the album cover of the now playing tile. */
@@ -4168,9 +4178,26 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         return (c & 0x00FFFFFF) | ((tileAlpha * 255 / 100) << 24);
     }
 
+    /**
+     * A tile's own colour, Windows Phone style: the phone's built-in apps use your accent,
+     * downloaded apps their brand colour (TileColors: brand list, then the icon's Palette colour).
+     */
     int autoColor(AppEntry e) {
         if (!mixed || e == null) return accent;
         Integer cached = autoColors.get(e.key);
+        if (cached != null) return cached;
+        Integer brand = TileColors.INSTANCE.colorFor(this, e.pkg, e.icon);
+        if (brand == null) return accent; // built-in app: follows the accent (and album colour)
+        autoColors.put(e.key, brand);
+        return brand;
+    }
+
+    final Map<String, Integer> listColors = new HashMap<>();
+
+    /** The app list's colour from the icon, exactly as before (the app list stays as it is). */
+    int iconListColor(AppEntry e) {
+        if (!mixed || e == null) return accent;
+        Integer cached = listColors.get(e.key);
         if (cached != null) return cached;
         int c = PALETTE[Math.abs(e.pkg.hashCode()) % PALETTE.length];
         int found = 0;
@@ -4187,17 +4214,23 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 c = Color.HSVToColor(hsv);
             }
         }
-        autoColors.put(e.key, c);
+        listColors.put(e.key, c);
         return c;
     }
 
     void addGlyph(FrameLayout parent, AppEntry e, int g, int gravity) {
-        String ck = e.key + "@" + g + (whiteIcons ? "w" : "o");
+        addGlyph(parent, e, g, gravity, false);
+    }
+
+    /** onTile: Start tiles follow the tile's own "edit icon" choice; the app list doesn't. */
+    void addGlyph(FrameLayout parent, AppEntry e, int g, int gravity, boolean onTile) {
+        String ov = onTile ? TileIcons.INSTANCE.override(sp, e.key) : null;
+        String ck = e.key + "@" + g + (ov != null ? ov : whiteIcons ? "w" : "o");
         Bitmap b;
         if (glyphCache.containsKey(ck)) {
             b = glyphCache.get(ck);
         } else {
-            b = whiteIcons ? Glyphs.white(e.icon, g) : Glyphs.original(e.icon, g);
+            b = TileIcons.INSTANCE.render(pm, e.icon, g, ov, whiteIcons);
             glyphCache.put(ck, b);
         }
         if (b != null) {
@@ -4891,7 +4924,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             refresh.run();
         });
 
-        settingsItem(col, "tile colours", mixed ? "from each app's icon"
+        settingsItem(col, "tile colours", mixed ? "windows phone: built-in apps use the accent, other apps their brand colour"
                 : customColors.isEmpty() ? "same colour for all tiles (accent colour)"
                 : "accent colour, " + customColors.size() + " with their own colour", 0, () -> {
             List<String> labels = new ArrayList<>();
@@ -4907,7 +4940,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 rebuildAll();
                 refresh.run();
             });
-            labels.add("colour from each app's icon");
+            labels.add("windows phone: accent for built-in apps, brand colour for the rest");
             acts.add(() -> {
                 mixed = true;
                 sp.edit().putBoolean("mixed", true).apply();
