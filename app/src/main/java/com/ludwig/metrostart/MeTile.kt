@@ -695,7 +695,7 @@ object MeTile {
             } else {
                 val col = LinearLayout(act)
                 col.orientation = LinearLayout.VERTICAL
-                col.setPadding(dp(10), dp(9), dp(14), dp(if (wide) 40 else 32)) // room for the reply / counter row
+                col.setPadding(dp(10), dp(9), dp(14), dp(24))
                 val head = LinearLayout(act)
                 head.gravity = Gravity.CENTER_VERTICAL
                 // no app icon on the card (Ludwig): just the app's name
@@ -720,19 +720,10 @@ object MeTile {
                 text.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
                 text.ellipsize = TextUtils.TruncateAt.END
                 text.setPadding(0, dp(2), 0, 0)
-                // the message takes what room is left and shows only whole lines (never half-cut letters)
-                col.addView(text, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-                text.addOnLayoutChangeListener { v, _, top, _, bottom, _, _, _, _ ->
-                    val tv = v as TextView
-                    val lh = tv.lineHeight.coerceAtLeast(1)
-                    val fit = ((bottom - top - tv.paddingTop - tv.paddingBottom) / lh)
-                    val want = fit.coerceIn(0, 10)
-                    if (want == 0 && tv.visibility != View.INVISIBLE) tv.post { tv.visibility = View.INVISIBLE }
-                    else if (want > 0 && (tv.maxLines != want || tv.visibility != View.VISIBLE)) tv.post {
-                        tv.maxLines = want
-                        tv.visibility = View.VISIBLE
-                    }
-                }
+                // as before (Ludwig liked it): lines that fit the tile, worked out from its height,
+                // so the message always shows and never gets cut through the letters
+                text.maxLines = (if (wide) (th / d - 92f) / 23f else (th / d - 80f) / 18f).toInt().coerceIn(1, 10)
+                col.addView(text)
                 addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
                 // controls right on the tile, like tableau launcher: which one of how many,
@@ -755,14 +746,12 @@ object MeTile {
 
                 replyBtn.text = "reply"
                 replyBtn.setTextColor(Color.WHITE)
-                // Windows Phone: a plain lowercase action on its own bottom row, no box over the text
-                replyBtn.textSize = if (wide) 16f else 13f
-                replyBtn.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-                replyBtn.alpha = 0.95f
-                replyBtn.setPadding(dp(10), dp(6), dp(14), dp(6))
+                replyBtn.textSize = 13f
+                replyBtn.setPadding(dp(12), dp(5), dp(12), dp(5))
+                replyBtn.background = android.graphics.drawable.GradientDrawable().apply { setStroke(dp(1).coerceAtLeast(2), Color.WHITE) }
                 replyBtn.setOnClickListener { openReply() }
-                val rlp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START)
-                rlp.setMargins(0, 0, 0, dp(2))
+                val rlp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END)
+                rlp.setMargins(0, 0, dp(44), dp(4))
                 addView(replyBtn, rlp)
 
                 replyBar.gravity = Gravity.CENTER_VERTICAL

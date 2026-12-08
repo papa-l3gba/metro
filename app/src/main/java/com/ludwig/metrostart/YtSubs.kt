@@ -431,9 +431,12 @@ object YtSubs {
                 return
             }
             val h = height.toFloat()
+            // short, crisp push so two videos never sit half over each other for long
+            cur.animate().cancel()
+            nxt.animate().cancel()
             nxt.translationY = h
-            nxt.animate().translationY(0f).setDuration(900).setInterpolator(DecelerateInterpolator(2.2f)).start()
-            cur.animate().translationY(-h).setDuration(900).setInterpolator(DecelerateInterpolator(2.2f))
+            nxt.animate().translationY(0f).setDuration(420).setInterpolator(DecelerateInterpolator(2.2f)).start()
+            cur.animate().translationY(-h).setDuration(420).setInterpolator(DecelerateInterpolator(2.2f))
                 .withEndAction { if (shown !== cur) { cur.visibility = View.INVISIBLE; cur.translationY = 0f } }.start()
         }
     }
