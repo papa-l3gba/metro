@@ -698,13 +698,13 @@ object MeTile {
                 col.setPadding(dp(10), dp(9), dp(14), dp(if (wide) 40 else 32)) // room for the reply / counter row
                 val head = LinearLayout(act)
                 head.gravity = Gravity.CENTER_VERTICAL
-                head.addView(icon, LinearLayout.LayoutParams(dp(if (wide) 22 else 18), dp(if (wide) 22 else 18)))
+                // no app icon on the card (Ludwig): just the app's name
                 app.setTextColor(Color.WHITE)
                 app.alpha = 0.85f
                 app.textSize = if (wide) 15f else 12f
                 app.setSingleLine(true)
                 app.ellipsize = TextUtils.TruncateAt.END
-                app.setPadding(dp(6), 0, 0, 0)
+                app.setPadding(0, 0, 0, 0)
                 head.addView(app, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 col.addView(head)
                 title.setTextColor(Color.WHITE)
