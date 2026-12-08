@@ -719,9 +719,20 @@ object MeTile {
                 text.textSize = if (wide) 18f else 14f
                 text.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
                 text.ellipsize = TextUtils.TruncateAt.END
-                text.maxLines = (if (wide) (th / d - 108f) / 23f else (th / d - 88f) / 18f).toInt().coerceIn(1, 10)
                 text.setPadding(0, dp(2), 0, 0)
-                col.addView(text)
+                // the message takes what room is left and shows only whole lines (never half-cut letters)
+                col.addView(text, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+                text.addOnLayoutChangeListener { v, _, top, _, bottom, _, _, _, _ ->
+                    val tv = v as TextView
+                    val lh = tv.lineHeight.coerceAtLeast(1)
+                    val fit = ((bottom - top - tv.paddingTop - tv.paddingBottom) / lh)
+                    val want = fit.coerceIn(0, 10)
+                    if (want == 0 && tv.visibility != View.INVISIBLE) tv.post { tv.visibility = View.INVISIBLE }
+                    else if (want > 0 && (tv.maxLines != want || tv.visibility != View.VISIBLE)) tv.post {
+                        tv.maxLines = want
+                        tv.visibility = View.VISIBLE
+                    }
+                }
                 addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
                 // controls right on the tile, like tableau launcher: which one of how many,
