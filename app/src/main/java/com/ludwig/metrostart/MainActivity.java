@@ -816,7 +816,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             c.drawBitmap(pic, null, new Rect(0, 0, W, H), pp);
             c.drawColor(0x38000000); // same dim as the background itself
         }
-        boxBlur(b, 3);
+        // a deep, smooth blur like Apple's glass
+        boxBlur(b, 4);
+        boxBlur(b, 4);
         boxBlur(b, 3);
         frost = b;
         parallax();
@@ -853,6 +855,15 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
      * Frosted glass: shows the blurred background exactly where the view sits on screen,
      * a light tint, a soft top highlight and a thin bright rim, all with rounded corners.
      */
+    /** A brighter, more saturated version of a tile colour, so glass tints look alive. */
+    static int vivid(int c) {
+        float[] hsv = new float[3];
+        Color.colorToHSV(c, hsv);
+        if (hsv[1] > 0.15f) hsv[1] = Math.min(1f, hsv[1] * 1.15f);
+        hsv[2] = Math.max(hsv[2], 0.75f);
+        return Color.HSVToColor(hsv);
+    }
+
     class FrostDrawable extends Drawable {
         final View host;
         final int tint;
@@ -896,17 +907,19 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
             // tint: a little of the tile colour plus a milky white lift
             fill.setShader(null);
-            fill.setColor((tint & 0x00FFFFFF) | 0x47000000);
+            // liquid glass: a clear, vivid wash of the tile colour and a faint milky lift
+            fill.setColor((vivid(tint) & 0x00FFFFFF) | 0x3D000000);
             c.drawRect(bd, fill);
-            fill.setColor(0x1AFFFFFF);
+            fill.setColor(0x14FFFFFF);
             c.drawRect(bd, fill);
             if (bd.top != shaderTop || bd.bottom != shaderBottom) { // made once per size, not every frame
                 shaderTop = bd.top;
                 shaderBottom = bd.bottom;
-                light = new android.graphics.LinearGradient(0, bd.top, 0, bd.top + bd.height() * 0.6f,
-                        0x33FFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP);
+                light = new android.graphics.LinearGradient(0, bd.top, 0, bd.top + bd.height() * 0.55f,
+                        0x40FFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP);
                 edge = new android.graphics.LinearGradient(0, bd.top, 0, bd.bottom,
-                        0x99FFFFFF, 0x26FFFFFF, android.graphics.Shader.TileMode.CLAMP);
+                        new int[]{0xCCFFFFFF, 0x2EFFFFFF, 0x66FFFFFF}, new float[]{0f, 0.55f, 1f},
+                        android.graphics.Shader.TileMode.CLAMP);
             }
             // soft light from the top
             fill.setShader(light);
@@ -972,7 +985,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         getWindow().setBackgroundDrawable(new ColorDrawable(system ? Color.TRANSPARENT : Color.BLACK));
         boolean picture = "picture".equals(wall);
         GradientDrawable grad = wallGradient(wall);
-        // glass sits on plain black (Ludwig), no gradient behind it
+        // glass is see-through like Apple's (Ludwig): on plain black it gets a soft glow to show through
+        if (grad == null && glass && !picture && !system) grad = wallGradient("glow");
         if (grad != null) root.setBackground(grad);
         else root.setBackgroundColor(system ? Color.TRANSPARENT : Color.BLACK);
         final GradientDrawable fgrad = grad == null ? null : (GradientDrawable) grad.getConstantState().newDrawable().mutate();
@@ -4243,7 +4257,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         for (int i = 0; i < 12; i++) if (weight[i] > 0 && (best < 0 || weight[i] > weight[best])) best = i;
         if (best < 0 || weight[best] < 1.5f) {
             // black and white covers: a dark grey for dark covers, a soft light grey for bright ones
-            return light / 576f > 0.5f ? 0xFF8A8A8A : 0xFF3A3A3A;
+            // black and white covers: keep the theme colour, grey everywhere looked dull (Ludwig)
+            return 0;
         }
         int c = Color.rgb((int) (sum[best][0] / weight[best]), (int) (sum[best][1] / weight[best]),
                 (int) (sum[best][2] / weight[best]));
@@ -4312,12 +4327,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             v.setBackgroundColor(tileBg(c));
             return;
         }
-        v.setBackground(new FrostDrawable(v, c, dp(14)));
+        v.setBackground(new FrostDrawable(v, c, dp(20)));
         if (!frosted.contains(v)) frosted.add(v);
     }
 
     ViewOutlineProvider rounded() {
-        final float r = dp(modern ? 20 : 14);
+        final float r = dp(modern || glass ? 20 : 14);
         return new ViewOutlineProvider() {
             @Override
             public void getOutline(View v, android.graphics.Outline o) {
@@ -5348,8 +5363,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             else if (modern) { modern = false; }
             else { glass = true; }
             sp.edit().putBoolean("glass", glass).putBoolean("modern", modern).apply();
-            // glass and modern sit on AMOLED black (Ludwig)
-            if ((glass || modern) && !"black".equals(wall)) { wall = "black"; sp.edit().putString("wall", "black").apply(); }
+            // modern sits on AMOLED black; glass keeps your background showing through (Ludwig)
+            if (modern && !"black".equals(wall)) { wall = "black"; sp.edit().putString("wall", "black").apply(); }
             applyBackground();
             rebuildStart();
             animateTilesIn();
