@@ -636,7 +636,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         glass.setColor(DIM_TEXT);
         box.addView(glass, new LinearLayout.LayoutParams(dp(40), dp(44)));
         search = new EditText(this);
-        search.setHint("search apps");
+        search.setHint("search apps, contacts, settings");
         search.setHintTextColor(DIM_TEXT);
         search.setTextColor(Color.WHITE);
         search.setTextSize(17);
@@ -4628,14 +4628,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (!q.isEmpty()) {
             List<AppEntry> m = matches(q);
             for (AppEntry e : m) allList.addView(appRow(e));
-            if (m.isEmpty()) {
-                TextView none = new TextView(this);
-                none.setText("no apps found");
-                none.setTextColor(DIM_TEXT);
-                none.setTextSize(18);
-                none.setPadding(0, dp(16), 0, 0);
-                allList.addView(none);
-            }
+            // contacts and settings pages, grouped under the apps
+            UniversalSearch.fill(this, allList, q, m.size());
             return;
         }
         char last = 0;
@@ -5989,6 +5983,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
         if (req == REQ_CONTACTS) {
             rebuildStart();
+            if (!query().isEmpty()) rebuildAll();
             refreshSettings();
         }
         if (req == REQ_CALENDAR) {
