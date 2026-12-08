@@ -121,8 +121,10 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             main.removeCallbacks(this)
             if (!showing()) return
             val age = SystemClock.elapsedRealtime() - loadedAt
-            val live = matches.any { it.state == "in" }
+            val live = matches.any { it.state == "in" || starting(it) }
             if (age > if (live) LIVE_REFRESH_MS else IDLE_REFRESH_MS) load()
+            else if (matches.any { starting(it) && it.start > System.currentTimeMillis() - age }) load() // kick-off since the last load
+            else render() // a game whose time came moves to live now right away
             main.postDelayed(this, 15_000L)
         }
     }
@@ -368,7 +370,11 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
                         loading = false
                         failed = !anyOk
                         if (anyOk) {
-                            matches = results.filterNotNull().flatten().distinctBy { it.id }.sortedBy { it.start }
+                            // the same game can come from two answers: keep the most advanced state (live over not started)
+                            matches = results.filterNotNull().flatten()
+                                .groupBy { it.id }.values
+                                .map { same -> same.maxByOrNull { rank(it.state) } ?: same.first() }
+                                .sortedBy { it.start }
                             loadedAt = SystemClock.elapsedRealtime()
                         }
                         render()
@@ -497,13 +503,13 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         if (matches.isEmpty()) return
 
         val today = LocalDate.now()
-        val live = shown.filter { it.state == "in" }
+        val live = shown.filter { it.state == "in" || starting(it) }
         if (live.isNotEmpty()) {
             list.addView(header("live now", act.accent))
             for (m in live) list.addView(row(m))
         }
         // today and the coming days: everything not finished, plus today's finished games
-        val ahead = shown.filter { it.state == "pre" || (it.state == "post" && day(it) == today) }
+        val ahead = shown.filter { (it.state == "pre" && !starting(it)) || (it.state == "post" && day(it) == today) }
         var lastDay: LocalDate? = null
         for (m in ahead) {
             val dd = day(m)
@@ -588,7 +594,11 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
                 left.text = m.detail.ifBlank { "FT" }.lowercase(Locale.getDefault()).let { if (it == "ft") "final" else it }
                 left.setTextColor(MainActivity.DIM_TEXT)
             }
-            else -> {
+            else -> if (starting(m)) {
+                left.text = "kick-off"
+                left.setTextColor(act.accent)
+                left.typeface = Typeface.DEFAULT_BOLD
+            } else {
                 val postponed = m.detail.contains("postp", true) || m.detail.contains("canc", true)
                 left.text = if (postponed) m.detail.lowercase(Locale.getDefault()) else DateFormat.getTimeFormat(act).format(Date(m.start))
                 left.setTextColor(Color.WHITE)
@@ -613,6 +623,20 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         row.setOnClickListener { v -> open(m, v) }
         row.setOnLongClickListener { matchMenu(m); true }
         return row
+    }
+
+    private fun rank(state: String) = when (state) {
+        "post" -> 2
+        "in" -> 1
+        else -> 0
+    }
+
+    /** Its time has come but ESPN still says "not started": shown under live now, refreshed often. */
+    private fun starting(m: Match): Boolean {
+        if (m.state != "pre") return false
+        if (m.detail.contains("postp", true) || m.detail.contains("canc", true) || m.detail.contains("delay", true)) return false
+        val now = System.currentTimeMillis()
+        return m.start <= now && now - m.start < 3 * 3_600_000L
     }
 
     private fun liveText(m: Match): String {
