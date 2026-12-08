@@ -96,6 +96,11 @@ object ClockFace {
         private val desc = text(true)
         private val icon = Icon(act, Icon.PARTLY, 0f)
         private val sunLine = text(true)
+        // the next hours as small columns, bottom right, only when the tile has room for them
+        private val strip = LinearLayout(act)
+        private var stripCols = 0
+        private var stripBase = 0f
+        private var stripKey = ""
         private val ticker = Handler(Looper.getMainLooper())
         private val tick = object : Runnable {
             override fun run() {
@@ -204,6 +209,24 @@ object ClockFace {
                 clp.setMargins(0, padV, pad, 0)
                 addView(col, clp)
                 watchWeather(col)
+
+                // hourly strip in the free bottom-right corner, in line with the date
+                stripBase = base / k
+                strip.orientation = LinearLayout.HORIZONTAL
+                strip.gravity = Gravity.END or Gravity.BOTTOM
+                val stripW = (tw * 0.42f).toInt() - pad
+                stripCols = (stripW / (base * 0.2f)).toInt().coerceIn(3, 6)
+                val slp = FrameLayout.LayoutParams(stripW, WRAP, Gravity.BOTTOM or Gravity.END)
+                slp.setMargins(0, 0, pad, padV)
+                strip.visibility = View.INVISIBLE
+                addView(strip, slp)
+                watchWeather(strip)
+                // never squeezed: if it would touch the weather above, it stays hidden
+                addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                    val fits = strip.childCount > 0 && strip.top >= col.bottom + dp(6f)
+                    val want = if (fits) View.VISIBLE else View.INVISIBLE
+                    if (strip.visibility != want) strip.post { strip.visibility = want }
+                }
             }
             update()
         }
@@ -266,6 +289,42 @@ object ClockFace {
             sunLine.visibility = if (sun == null) View.GONE else View.VISIBLE
             // plain and quiet, in the same light type as the line above (Ludwig: no sun icons)
             if (sun != null) sunLine.text = "sunrise ${clock.format(Date(sun.first))} · sunset ${clock.format(Date(sun.second))}"
+            fillStrip(if (w.hasPlace()) HourlyWx.next(act.sp, stripCols) else emptyList())
+        }
+
+        private fun fillStrip(hours: List<HourlyWx.Hour>) {
+            val h24 = DateFormat.is24HourFormat(act)
+            val cal = java.util.Calendar.getInstance()
+            val key = hours.joinToString(",") { "${it.at}:${it.code}:${it.temp}" } + h24
+            if (key == stripKey) return
+            stripKey = key
+            strip.removeAllViews()
+            if (stripCols == 0) return
+            val b = stripBase
+            hours.forEach { hr ->
+                cal.timeInMillis = hr.at
+                val hh = cal.get(java.util.Calendar.HOUR_OF_DAY)
+                val cell = LinearLayout(act)
+                cell.orientation = LinearLayout.VERTICAL
+                cell.gravity = Gravity.CENTER_HORIZONTAL
+                val label = text(false)
+                label.text = if (h24) "${hh}h" else "${if (hh % 12 == 0) 12 else hh % 12}${if (hh < 12) "am" else "pm"}"
+                label.setTextSize(TypedValue.COMPLEX_UNIT_PX, b * 0.072f)
+                label.alpha = 0.7f
+                cell.addView(label)
+                val ic = Icon(act, Weather.icon(hr.code, hr.day), 0f)
+                val g = (b * 0.1f).toInt()
+                cell.addView(ic, LinearLayout.LayoutParams(g, g).also {
+                    it.topMargin = dp(2f)
+                    it.bottomMargin = dp(1f)
+                })
+                val t = text(false)
+                t.text = "${hr.temp}°"
+                t.setTextSize(TypedValue.COMPLEX_UNIT_PX, b * 0.085f)
+                cell.addView(t)
+                strip.addView(cell, LinearLayout.LayoutParams(0, WRAP, 1f))
+            }
+            requestLayout()
         }
 
         companion object {
