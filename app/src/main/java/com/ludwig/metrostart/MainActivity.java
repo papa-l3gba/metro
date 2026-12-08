@@ -135,7 +135,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     static class Pin {
         String key;
-        char size; // 's' small 1x1, 'm' medium 2x2, 'w' wide 4x2, 'l' large 4x4 (grid cells)
+        char size; // 's' small 1x1, 'm' medium 2x2, 'w' wide 4x2, 'l' large 4x4, 'f' full row x2 (grid cells)
 
         Pin(String k, char s) {
             key = k;
@@ -331,7 +331,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     float coverGrabX;
     VelocityTracker coverVt;
     ValueAnimator coverAnim;
-    float pullStartY = -2;
+    float pullStartY = -2, pullStartX;
     boolean pulled;
     int liveTurn;
     TextView wxTemp, wxCity, wxDesc, wxHiLo;
@@ -585,36 +585,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     void buildUi() {
         // ---- Start page
-        startPage = new FrameLayout(this);
+        // swipe down at the top of Start pulls down the notification shade, like any phone.
+        // Watched on the page itself, so it works even when the tiles don't fill the screen
+        // (then the scroller never sees the drag) and when the finger starts on a tile.
+        startPage = new TouchSpyFrame(this, this::handlePull);
         startScroll = new ScrollView(this);
         startScroll.setVerticalScrollBarEnabled(false);
         startScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        // swipe down at the top of Start pulls down the notification shade, like any phone
-        startScroll.setOnTouchListener((v, ev) -> {
-            int act = ev.getActionMasked();
-            if (pullStartY == -2 && (act == MotionEvent.ACTION_DOWN || act == MotionEvent.ACTION_MOVE)) {
-                // the gesture may start on a tile: arm on the first event the scroller sees
-                pullStartY = startScroll.getScrollY() == 0 && !editMode ? ev.getRawY() : -1;
-                pulled = false;
-            }
-            switch (act) {
-                case MotionEvent.ACTION_DOWN:
-                    break;
-                case MotionEvent.ACTION_MOVE:
-                    if (pullStartY >= 0 && startScroll.getScrollY() == 0 && !pulled
-                            && ev.getRawY() - pullStartY > dp(72)) {
-                        pulled = true;
-                        openNotificationShade();
-                    } else if (startScroll.getScrollY() > 0) {
-                        pullStartY = -1;
-                    }
-                    break;
-                default:
-                    pullStartY = -2;
-                    break;
-            }
-            return false;
-        });
         canvas = new FrameLayout(this);
         canvas.setClipChildren(false);
         canvas.setOnClickListener(v -> exitEdit());
@@ -1208,6 +1185,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         return TileGrid.INSTANCE.spanW(p.size, cols);
     }
 
+    /** Wide (4x2) and full row (all columns x 2) tiles use the same wide layouts. */
+    static boolean isWide(Pin p) {
+        return p.size == 'w' || p.size == 'f';
+    }
+
     int spanH(Pin p) {
         return TileGrid.INSTANCE.spanH(p.size);
     }
@@ -1491,7 +1473,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** Windows 10 Mobile style clock: big thin time over the day, date slides in. */
     void buildClockTile(FrameLayout t, Pin pin, int tw, int th) {
-        boolean small = pin.size == 's', wide = pin.size == 'w';
+        boolean small = pin.size == 's', wide = isWide(pin);
         FrameLayout front = page();
         LinearLayout ll = new LinearLayout(this);
         ll.setOrientation(LinearLayout.VERTICAL);
@@ -1560,7 +1542,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     FrameLayout haPage(Pin pin, boolean doors, int th) {
-        boolean small = pin.size == 's', wide = pin.size == 'w';
+        boolean small = pin.size == 's', wide = isWide(pin);
         FrameLayout w = page();
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -1841,7 +1823,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     void buildMusicTile(FrameLayout t, Pin pin, int tw, int th) {
-        boolean wide = pin.size == 'w';
+        boolean wide = isWide(pin);
         int artSize = wide ? th : tw;
 
         FrameLayout tile = t;
@@ -1996,7 +1978,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** A music app's own tile: icon, then its song (cover, title, artist) slides up while it plays. */
     void buildPlayerPages(FrameLayout t, Pin pin, AppEntry e, FrameLayout front, int h) {
-        boolean small = pin.size == 's', wide = pin.size == 'w';
+        boolean small = pin.size == 's', wide = isWide(pin);
         FrameLayout song = page();
         ImageView art = new ImageView(this);
         art.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -3501,10 +3483,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         labels.add("change colour...");
         acts.add(() -> showColorPicker(titleOf(pin.key).toLowerCase(Locale.getDefault()) + " colour",
                 true, colorFor(pin.key), c -> setTileColor(pin, c)));
-        char[] codes = {'s', 'm', 'w', 'l'};
-        String[] names = {"small", "medium", "wide", "large"};
+        char[] codes = {'s', 'm', 'w', 'l', 'f'};
+        String[] names = {"small", "medium", "wide", "large", "full row"};
         int sel = -1;
-        for (int i = 0; i < (canBeLarge(pin) ? 4 : 3); i++) {
+        for (int i = 0; i < codes.length; i++) {
+            if (codes[i] == 'l' && !canBeLarge(pin)) continue;
             final char code = codes[i];
             if (pin.size == code) sel = labels.size();
             labels.add(names[i]);
@@ -3581,7 +3564,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     void buildFolderTile(FrameLayout t, Pin pin, int tw, int th) {
         List<String> keys = folderApps(pin.key);
         boolean small = pin.size == 's';
-        int colsN = pin.size == 'w' || pin.size == 'l' ? 4 : 2, rowsN = pin.size == 'l' ? 4 : 2;
+        int colsN = isWide(pin) || pin.size == 'l' ? 4 : 2, rowsN = pin.size == 'l' ? 4 : 2;
         int pad = dp(small ? 5 : 10);
         int bottom = small ? pad : dp(26);
         int cell = Math.min((tw - 2 * pad) / colsN, (th - pad - bottom) / rowsN);
@@ -3799,7 +3782,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         else customColors.put(pin.key, c);
         saveCustomColors();
         View t = tileViews.get(pin);
-        if (t != null && pin.key.equals(MUSIC) && pin.size == 'w') {
+        if (t != null && pin.key.equals(MUSIC) && isWide(pin)) {
             rebuildStart(); // the wide player paints its two halves itself
         } else if (t != null) {
             paintTile(t, colorFor(pin.key));
@@ -3847,7 +3830,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         badge(t, Icon.COLOR, Gravity.BOTTOM | Gravity.START, "shortcuts, colour, size, icon", v -> tileOptions(pin));
         badge(t, Icon.RESIZE, Gravity.BOTTOM | Gravity.END, "resize", v -> {
             pin.size = pin.size == 's' ? 'm' : pin.size == 'm' ? 'w'
-                    : pin.size == 'w' && canBeLarge(pin) ? 'l' : 's';
+                    : pin.size == 'w' ? (canBeLarge(pin) ? 'l' : 'f')
+                    : pin.size == 'l' ? 'f' : 's';
             savePins();
             rebuildStart();
         });
@@ -4138,7 +4122,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         for (Map.Entry<Pin, View> en : tileViews.entrySet()) {
             Pin pin = en.getKey();
             View v = en.getValue();
-            if (pin.key.equals(MUSIC) && pin.size == 'w') {
+            if (pin.key.equals(MUSIC) && isWide(pin)) {
                 if (musicPanel != null) paintTile(musicPanel, colorFor(pin.key));
                 coverBlack(false); // keeps black while the cover moves
             } else {
@@ -4281,6 +4265,31 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     /** Jumps to the app list with the search box ready to type in. */
     /** Pulls down Android's notification shade (EXPAND_STATUS_BAR). */
     @SuppressWarnings({"WrongConstant", "JavaReflectionMemberAccess"})
+    /** Returns true once the pull fired, so the touched tile is cancelled instead of opening. */
+    boolean handlePull(MotionEvent ev) {
+        int act = ev.getActionMasked();
+        if (act == MotionEvent.ACTION_DOWN) {
+            pullStartY = startScroll.getScrollY() == 0 && !editMode && page == 0 ? ev.getRawY() : -1;
+            pullStartX = ev.getRawX();
+            pulled = false;
+            return false;
+        }
+        if (act == MotionEvent.ACTION_MOVE) {
+            if (pullStartY >= 0 && startScroll.getScrollY() == 0 && !pulled && !editMode
+                    && ev.getRawY() - pullStartY > dp(72)
+                    && Math.abs(ev.getRawX() - pullStartX) < ev.getRawY() - pullStartY) {
+                pulled = true;
+                openNotificationShade();
+                return true;
+            }
+            if (startScroll.getScrollY() > 0) pullStartY = -1;
+            return pulled;
+        }
+        boolean was = pulled;
+        pullStartY = -2;
+        return was;
+    }
+
     void openNotificationShade() {
         try {
             Object sb = getSystemService("statusbar");

@@ -40,6 +40,7 @@ object TileGrid {
         cols, when (size) {
             's' -> 1
             'm' -> 2
+            'f' -> cols // full row
             else -> 4 // wide and large
         }
     )
