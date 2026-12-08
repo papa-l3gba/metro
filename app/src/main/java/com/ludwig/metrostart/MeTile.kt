@@ -701,28 +701,28 @@ object MeTile {
                 // no app icon on the card (Ludwig): just the app's name
                 app.setTextColor(Color.WHITE)
                 app.alpha = 0.85f
-                app.textSize = if (wide) 15f else 12f
+                app.textSize = if (wide) 14f else 12f
                 app.setSingleLine(true)
                 app.ellipsize = TextUtils.TruncateAt.END
                 app.setPadding(0, 0, 0, 0)
                 head.addView(app, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 col.addView(head)
                 title.setTextColor(Color.WHITE)
-                title.textSize = if (wide) 23f else 16f
+                title.textSize = if (wide) 19f else 15f // smaller so the message gets room
                 title.setSingleLine(true)
                 title.ellipsize = TextUtils.TruncateAt.END
                 title.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-                title.setPadding(0, dp(6), 0, 0)
+                title.setPadding(0, dp(3), 0, 0)
                 col.addView(title)
                 text.setTextColor(Color.WHITE)
                 text.alpha = 0.88f
-                text.textSize = if (wide) 18f else 14f
+                text.textSize = if (wide) 16f else 13f
                 text.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
                 text.ellipsize = TextUtils.TruncateAt.END
                 text.setPadding(0, dp(2), 0, 0)
                 // as before (Ludwig liked it): lines that fit the tile, worked out from its height,
                 // so the message always shows and never gets cut through the letters
-                text.maxLines = (if (wide) (th / d - 92f) / 23f else (th / d - 80f) / 18f).toInt().coerceIn(1, 10)
+                text.maxLines = (if (wide) (th / d - 84f) / 19f else (th / d - 74f) / 16f).toInt().coerceIn(1, 10)
                 col.addView(text)
                 addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
