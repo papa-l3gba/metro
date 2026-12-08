@@ -970,7 +970,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         getWindow().setBackgroundDrawable(new ColorDrawable(system ? Color.TRANSPARENT : Color.BLACK));
         boolean picture = "picture".equals(wall);
         GradientDrawable grad = wallGradient(wall);
-        if (grad == null && glass && !picture && !system) grad = wallGradient("glow"); // glass needs something to sit on
+        // glass sits on plain black (Ludwig), no gradient behind it
         if (grad != null) root.setBackground(grad);
         else root.setBackgroundColor(system ? Color.TRANSPARENT : Color.BLACK);
         final GradientDrawable fgrad = grad == null ? null : (GradientDrawable) grad.getConstantState().newDrawable().mutate();
@@ -5337,6 +5337,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         settingsItem(col, "tile style", glass ? "glass, frosted see-through tiles" : "classic, flat windows phone tiles", 0, () -> {
             glass = !glass;
             sp.edit().putBoolean("glass", glass).apply();
+            // choosing glass puts the background on black (Ludwig)
+            if (glass && !"black".equals(wall)) { wall = "black"; sp.edit().putString("wall", "black").apply(); }
             applyBackground();
             rebuildStart();
             animateTilesIn();
