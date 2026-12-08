@@ -134,7 +134,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     static class Pin {
         String key;
-        char size; // 's' small, 'm' medium, 'w' wide
+        char size; // 's' small 1x1, 'm' medium 2x2, 'w' wide 4x2, 'l' large 4x4 (grid cells)
 
         Pin(String k, char s) {
             key = k;
@@ -438,7 +438,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         slideSec = sp.getInt("slideSec", new int[]{20, 12, 7}[Math.max(0, Math.min(2, sp.getInt("liveSpeed", 1)))]);
         badges = sp.getBoolean("badges", true);
         weather = new Weather(sp);
-        cols = sp.getInt("cols", 4);
+        cols = TileGrid.INSTANCE.columns(sp);
         loadCustomColors();
         np = new NowPlaying(this, this);
 
@@ -1163,13 +1163,15 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     // ------------------------------------------------------------------ Start screen
 
+    // Strict Windows 10 Mobile unit grid: every tile is a whole number of square cells, so four
+    // small tiles are exactly one medium tile, a wide tile is two mediums side by side and a large
+    // tile is two wides stacked. Cells are square, so tall phones never stretch a tile.
     int spanW(Pin p) {
-        // wide tiles always fill the whole row, so their right edge lines up with the tiles below
-        return Math.min(cols, p.size == 's' ? 1 : p.size == 'm' ? 2 : cols);
+        return TileGrid.INSTANCE.spanW(p.size, cols);
     }
 
     int spanH(Pin p) {
-        return p.size == 's' ? 1 : 2;
+        return TileGrid.INSTANCE.spanH(p.size);
     }
 
     boolean valid(Pin p) {
@@ -1205,15 +1207,21 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         sysBatteryFill = null;
         musicElapsed = musicTotal = null;
         int W = getResources().getDisplayMetrics().widthPixels;
-        margin = dp(cols == 4 ? 12 : 8);
-        gap = dp(cols == 4 ? 6 : 4);
+        margin = dp(12); // LOCKED side margin
+        gap = TileGrid.INSTANCE.gapPx(density);
         unit = (W - 2 * margin - (cols - 1) * gap) / cols;
 
+        float textK = TileGrid.INSTANCE.textScale(unit, density);
         for (Pin pin : pins) {
             if (!valid(pin)) continue;
+            int haBefore = haPages.size();
             int tw = spanW(pin) * unit + (spanW(pin) - 1) * gap;
             int th = spanH(pin) * unit + (spanH(pin) - 1) * gap;
             View t = makeTile(pin, tw, th);
+            if (pin.key.equals(CLOCK) || pin.key.equals(MUSIC) || pin.key.equals(SYSTEM) || haPages.size() > haBefore) {
+                // compact info tiles on the smaller 6 and 8 column grids
+                TileGrid.INSTANCE.scaleText(t, textK);
+            }
             canvas.addView(t, new FrameLayout.LayoutParams(tw, th, Gravity.TOP | Gravity.START));
             tileViews.put(pin, t);
         }
@@ -1302,14 +1310,15 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         } else {
             AppEntry e = byKey.get(pin.key);
             int g = pin.size == 's' ? (int) (tw * 0.52f)
-                    : pin.size == 'm' ? (int) (tw * 0.38f) : (int) (th * 0.40f);
+                    : pin.size == 'm' ? (int) (tw * 0.38f)
+                    : pin.size == 'l' ? (int) (tw * 0.30f) : (int) (th * 0.40f);
             boolean player = e != null && isPlayerApp(e.pkg);
             boolean home = !player && e != null && HomeAssistant.isApp(e.pkg) && HomeAssistant.configured(this);
             FrameLayout front = player || home ? page() : t;
             addGlyph(front, e, g, Gravity.CENTER);
             if (pin.size != 's') {
                 TextView lbl = label(e.label, 12);
-                lbl.setPadding(dp(8), 0, dp(6), dp(6));
+                lbl.setPadding(dp(8), 0, dp(30), dp(6));
                 front.addView(lbl, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                         Gravity.BOTTOM | Gravity.START));
@@ -1318,13 +1327,15 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             if (home) buildHomePages(t, pin, front, th);
             TextView bdg = new TextView(this);
             bdg.setTextColor(Color.WHITE);
-            bdg.setTextSize(pin.size == 's' ? 12 : 15);
+            bdg.setTextSize(pin.size == 's' ? 11 : 14);
             bdg.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-            bdg.setPadding(dp(4), dp(2), dp(pin.size == 's' ? 5 : 8), dp(2));
+            bdg.setIncludeFontPadding(false);
+            bdg.setPadding(dp(4), dp(2), dp(pin.size == 's' ? 4 : 8), dp(pin.size == 's' ? 3 : 6));
             bdg.setVisibility(View.GONE);
+            // count in the bottom-right corner, the label keeps the bottom-left
             t.addView(bdg, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                    pin.size == 's' ? Gravity.TOP | Gravity.END : Gravity.BOTTOM | Gravity.END));
+                    Gravity.BOTTOM | Gravity.END));
             badgeViews.put(pin, bdg);
         }
 
@@ -3351,10 +3362,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         labels.add("change colour...");
         acts.add(() -> showColorPicker(titleOf(pin.key).toLowerCase(Locale.getDefault()) + " colour",
                 true, colorFor(pin.key), c -> setTileColor(pin, c)));
-        char[] codes = {'s', 'm', 'w'};
-        String[] names = {"small", "medium", "wide"};
+        char[] codes = {'s', 'm', 'w', 'l'};
+        String[] names = {"small", "medium", "wide", "large"};
         int sel = -1;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < (canBeLarge(pin) ? 4 : 3); i++) {
             final char code = codes[i];
             if (pin.size == code) sel = labels.size();
             labels.add(names[i]);
@@ -3414,7 +3425,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     void buildFolderTile(FrameLayout t, Pin pin, int tw, int th) {
         List<String> keys = folderApps(pin.key);
         boolean small = pin.size == 's';
-        int colsN = pin.size == 'w' ? 4 : 2, rowsN = 2;
+        int colsN = pin.size == 'w' || pin.size == 'l' ? 4 : 2, rowsN = pin.size == 'l' ? 4 : 2;
         int pad = dp(small ? 5 : 10);
         int bottom = small ? pad : dp(26);
         int cell = Math.min((tw - 2 * pad) / colsN, (th - pad - bottom) / rowsN);
@@ -3658,6 +3669,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
     }
 
+    /** Large (4x4) is for app tiles, photos, folders, people and widgets; the clock and music cards stay wide. */
+    boolean canBeLarge(Pin pin) {
+        return !pin.key.equals(CLOCK) && !pin.key.equals(MUSIC) && !pin.key.equals(SYSTEM);
+    }
+
     void removeBadges(FrameLayout t) {
         for (int i = t.getChildCount() - 1; i >= 0; i--) {
             if ("badge".equals(t.getChildAt(i).getTag())) t.removeViewAt(i);
@@ -3673,7 +3689,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         });
         badge(t, Icon.COLOR, Gravity.BOTTOM | Gravity.START, "colour and size", v -> tileOptions(pin));
         badge(t, Icon.RESIZE, Gravity.BOTTOM | Gravity.END, "resize", v -> {
-            pin.size = pin.size == 'w' ? 's' : pin.size == 's' ? 'm' : 'w';
+            pin.size = pin.size == 's' ? 'm' : pin.size == 'm' ? 'w'
+                    : pin.size == 'w' && canBeLarge(pin) ? 'l' : 's';
             savePins();
             rebuildStart();
         });
@@ -4963,11 +4980,24 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             showMenu("icon pack", names, acts, Math.max(0, ids.indexOf(sp.getString("iconPack", null))));
         });
 
-        settingsItem(col, "show more tiles", cols == 6 ? "on, 6 small tiles per row" : "off, 4 small tiles per row", 0, () -> {
-            cols = cols == 6 ? 4 : 6;
-            sp.edit().putInt("cols", cols).apply();
-            rebuildStart();
-            refresh.run();
+        settingsItem(col, "tiles per row", cols + " small tiles"
+                + (cols == 6 ? " (windows 10 mobile)" : cols == 4 ? " (windows phone 8)" : ""), 0, () -> {
+            List<String> labels = new ArrayList<>();
+            List<Runnable> acts = new ArrayList<>();
+            int[] opts = TileGrid.INSTANCE.getCOLUMN_CHOICES();
+            int selC = -1;
+            for (final int n : opts) {
+                if (n == cols) selC = labels.size();
+                labels.add(n + " small tiles" + (n == 4 ? ", big tiles" : n == 6 ? ", like windows 10 mobile" : ", most tiles"));
+                acts.add(() -> {
+                    cols = n;
+                    sp.edit().putInt("cols", cols).apply();
+                    rebuildStart();
+                    animateTilesIn();
+                    refresh.run();
+                });
+            }
+            showMenu("tiles per row", labels, acts, selC);
         });
 
         settingsItem(col, "live tile motion", motion ? "on, tiles slide like windows phone" : "off, tiles stay still", 0, () -> {
