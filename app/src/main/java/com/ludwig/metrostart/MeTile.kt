@@ -37,7 +37,10 @@ import kotlin.math.abs
 import kotlin.random.Random
 
 /**
- * The Windows Phone "Me" tile: your own picture (the phone's owner profile, or a person glyph),
+ * The Me tile, built like tableau launcher's banner: no front and back, no timed flipping. The
+ * newest notification is its face, a sideways swipe goes through the others and ends on your
+ * quote, which is the face when there are none. Earlier notes below:
+ * your own picture (the phone's owner profile, or a person glyph),
  * flipping on its own timing to your newest notifications from every app, one after the other,
  * like the notification banner in tableau launcher. Tap it while it shows a notification to open
  * that notification; tap it on its front to see them all in the Me hub, where a swipe clears one.
@@ -75,7 +78,7 @@ object MeTile {
         val v = findTileView(tile)
         val shown = v?.current()
         // like tableau launcher: a notification on the tile opens to read, reply, clear or open
-        if (shown != null) reader(act, shown, tile) else showHub(act, tile)
+        if (shown != null) reader(act, shown, tile) else editQuote(act) { findTileView(tile)?.refreshQuote() }
     }
 
     // ------------------------------------------------------------------ swiping on the tile
@@ -144,6 +147,97 @@ object MeTile {
             }
         }
         return false
+    }
+
+    // ------------------------------------------------------------------ the quote
+
+    /** Short lines, one a day, until you write your own. */
+    private val QUOTES = listOf(
+        "Simple is enough", "Fewer screens more stars", "Slow is smooth", "Look up more",
+        "Make it small", "One thing at a time", "Breathe then begin", "Rest is work too",
+        "Say less mean more", "Walk it off", "Keep the light on", "Done beats perfect",
+        "Root down rise up", "Water your garden", "Stay curious", "Quiet is a gift",
+        "Small steps still count", "Leave room for wonder", "Be where your feet are", "Write it down",
+        "Call someone you love", "Choose the long way", "Let it be easy", "Notice the sky",
+        "Play the record twice", "Keep your word", "Begin again", "Make tea not noise",
+        "Unplug and listen", "Good things take time", "Dance in the kitchen", "Today is the draft",
+    )
+
+    /** Your own quote if you saved one, else today's. */
+    fun quoteText(act: MainActivity): String {
+        act.sp.getString("meQuote", null)?.takeIf { it.isNotBlank() }?.let { return it }
+        val day = java.time.LocalDate.now().toEpochDay()
+        return QUOTES[Math.floorMod(day, QUOTES.size.toLong()).toInt()]
+    }
+
+    /** Write your own line, or tap random until you like one. Nothing changes until save. */
+    fun editQuote(act: MainActivity, saved: () -> Unit) {
+        val d = act.density
+        fun dp(v: Int) = (v * d).toInt()
+        val dlg = Dialog(act, android.R.style.Theme_Translucent_NoTitleBar)
+        val root = FrameLayout(act)
+        root.setBackgroundColor(0xE6000000.toInt())
+        root.setOnClickListener { dlg.dismiss() }
+        val card = LinearLayout(act)
+        card.orientation = LinearLayout.VERTICAL
+        card.setBackgroundColor(0xFF1F1F1F.toInt())
+        card.isClickable = true
+        card.setPadding(dp(20), dp(16), dp(20), dp(14))
+        val head = TextView(act)
+        head.text = "QUOTE"
+        head.setTextColor(MainActivity.DIM_TEXT)
+        head.textSize = 12f
+        card.addView(head)
+        val input = android.widget.EditText(act)
+        input.setText(quoteText(act))
+        input.setSelection(input.text.length)
+        input.hint = "write your own"
+        input.setHintTextColor(MainActivity.DIM_TEXT)
+        input.setTextColor(Color.WHITE)
+        input.textSize = 22f
+        input.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        input.setBackgroundColor(0xFF2E2E2E.toInt())
+        input.setPadding(dp(12), dp(10), dp(12), dp(10))
+        val ilp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        ilp.topMargin = dp(10)
+        card.addView(input, ilp)
+        val hint = TextView(act)
+        hint.text = "write your own line, or tap random until you like one"
+        hint.setTextColor(MainActivity.DIM_TEXT)
+        hint.textSize = 13f
+        hint.setPadding(0, dp(8), 0, 0)
+        card.addView(hint)
+        val buttons = LinearLayout(act)
+        buttons.gravity = Gravity.END
+        buttons.setPadding(0, dp(14), 0, 0)
+        val random = button(act, "random", false)
+        random.setOnClickListener {
+            val cur = input.text?.toString().orEmpty()
+            val pick = QUOTES.filter { !it.equals(cur, ignoreCase = true) }.random()
+            input.setText(pick)
+            input.setSelection(pick.length)
+        }
+        val save = button(act, "save", true)
+        save.setOnClickListener {
+            val q = input.text?.toString()?.trim().orEmpty()
+            act.sp.edit().putString("meQuote", q).apply()
+            dlg.dismiss()
+            saved()
+        }
+        buttons.addView(random)
+        val slp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        slp.leftMargin = dp(8)
+        buttons.addView(save, slp)
+        card.addView(buttons)
+        val clp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL)
+        clp.setMargins(dp(16), dp(40), dp(16), dp(40))
+        root.addView(card, clp)
+        dlg.setContentView(root)
+        dlg.show()
+        dlg.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        card.alpha = 0f
+        card.animate().alpha(1f).setDuration(200).setInterpolator(METRO).start()
     }
 
     private fun findTileView(v: View): TileView? {
@@ -246,9 +340,7 @@ object MeTile {
                 ticker.postDelayed(this, 1000L - ms + 5L)
             }
         }
-        private val photo = ImageView(act)
-        private val glyph = PersonGlyph(act)
-        private val count = TextView(act)
+        private val quote = TextView(act)
         private val ticker = Handler(Looper.getMainLooper())
         private val rnd = Random(SystemClock.uptimeMillis())
 
@@ -287,10 +379,11 @@ object MeTile {
         private fun swipe(dir: Int): Boolean {
             val list = NotifStore.feed()
             if (list.isEmpty()) return false
+            // notifications first, newest first, then the quote as the last page
             val target = when {
-                shownIdx < 0 -> if (dir > 0) 0 else return false
-                shownIdx + dir < 0 -> -1
-                shownIdx + dir >= list.size -> return false
+                shownIdx < 0 -> if (dir < 0 && list.isNotEmpty()) list.size - 1 else return false
+                shownIdx + dir < 0 -> return false
+                shownIdx + dir >= list.size -> -1
                 else -> shownIdx + dir
             }
             show(target, true, dir)
@@ -298,20 +391,17 @@ object MeTile {
         }
 
         init {
-            photo.scaleType = ImageView.ScaleType.CENTER_CROP
-            photo.visibility = View.GONE
-            front.addView(photo, match())
-            val g = (minOf(tw, th) * if (small) 0.5f else 0.38f).toInt()
-            front.addView(glyph, FrameLayout.LayoutParams(g, g, Gravity.CENTER))
-            if (!small) {
-                val lbl = label("me")
-                front.addView(lbl, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
-            }
-            count.setTextColor(Color.WHITE)
-            count.textSize = if (small) 12f else 16f
-            count.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            count.setPadding(dp(6), 0, dp(8), dp(if (small) 3 else 5))
-            front.addView(count, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END))
+            // the quote page (tableau launcher's banner): your own line, big and light, its
+            // second half a little softer. It is the face when there are no notifications.
+            quote.setTextColor(Color.WHITE)
+            quote.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            quote.textSize = if (small) 12f else if (wide) 28f else 19f
+            quote.maxLines = if (small) 4 else 3
+            quote.ellipsize = TextUtils.TruncateAt.END
+            quote.setLineSpacing(0f, 1.0f)
+            quote.setPadding(dp(if (small) 6 else 14), dp(8), dp(14), dp(8))
+            quote.gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            front.addView(quote, match())
             addView(front, match())
             for (p in pages) {
                 p.visibility = View.INVISIBLE
@@ -340,13 +430,6 @@ object MeTile {
             }
             callPage.visibility = View.INVISIBLE
             addView(callPage, match())
-            loadProfile(act) { b ->
-                if (b != null) {
-                    photo.setImageBitmap(b)
-                    photo.visibility = View.VISIBLE
-                    glyph.visibility = View.GONE
-                }
-            }
             updateCount()
         }
 
@@ -361,7 +444,9 @@ object MeTile {
             setPadding(dp(8), 0, dp(8), dp(6))
         }
 
-        /** The notification on the tile right now, or null on the front. */
+        fun refreshQuote() = updateCount()
+
+        /** The notification on the tile right now, or null on the quote. */
         fun current(): NotifStore.Item? {
             val list = NotifStore.feed()
             if (shownIdx < 0) return null // the front, or a call
@@ -373,8 +458,10 @@ object MeTile {
             super.onAttachedToWindow()
             NotifStore.watch(watcher)
             newestKey = NotifStore.feed().firstOrNull()?.key
-            schedule(firstDelay())
+            updateCount()
             if (NotifStore.call != null) showCall(false)
+            else if (NotifStore.feed().isNotEmpty()) show(0, false)
+            else show(-1, false)
         }
 
         override fun onDetachedFromWindow() {
@@ -395,9 +482,21 @@ object MeTile {
             SystemClock.uptimeMillis() >= holdUntil && act.motion && !act.sp.getBoolean("still_$KEY", false) && act.resumed && act.page == 0 &&
                 !act.editMode && isShown
 
+        /** Shows the quote of the moment (yours if you wrote one, else today's line). */
         private fun updateCount() {
-            val n = NotifStore.feed().size
-            count.text = if (n > 0) n.toString() else ""
+            val q = quoteText(act)
+            val words = q.split(' ').filter { it.isNotBlank() }
+            val half = (words.size + 1) / 2
+            val first = words.take(half).joinToString(" ")
+            val second = words.drop(half).joinToString(" ")
+            val span = android.text.SpannableStringBuilder(first)
+            if (second.isNotEmpty()) {
+                span.append(" ")
+                val at = span.length
+                span.append(second)
+                span.setSpan(android.text.style.ForegroundColorSpan(0xA6FFFFFF.toInt()), at, span.length, 0)
+            }
+            quote.text = span
         }
 
         private fun showCall(animate: Boolean) {
@@ -412,48 +511,25 @@ object MeTile {
         private fun onChanged() {
             updateCount()
             if (NotifStore.call != null) {
-                showCall(shownIdx != -2)
+                showCall(false)
                 return
             }
-            if (shownIdx == -2) {
-                // the call ended: back to the front
-                ticker.removeCallbacks(callTick)
-                show(-1, true)
-            }
+            if (shownIdx == -2) ticker.removeCallbacks(callTick)
             val list = NotifStore.feed()
             val newest = list.firstOrNull()?.key
-            if (list.isEmpty()) {
-                if (shownIdx >= 0) show(-1, true)
-                return
+            when {
+                // nothing left: the quote
+                list.isEmpty() -> if (shownIdx != -1) show(-1, false)
+                // a new notification: it becomes the face, like tableau launcher's banner
+                newest != newestKey || shownIdx == -2 -> show(0, false)
+                // the one on the tile went away: the next one takes its place
+                shownIdx >= 0 && current() == null -> show(minOf(shownIdx, list.size - 1), false)
             }
-            // the notification on the tile went away: go back to the front
-            if (shownIdx >= 0 && current() == null) show(-1, true)
-            // a new one came in: it flips onto the tile soon, like on Windows Phone
-            if (newest != null && newest != newestKey) schedule(600L + rnd.nextLong(1800L))
             newestKey = newest
         }
 
-        private fun advance() {
-            if (NotifStore.call != null) {
-                // on a call the tile stays on the caller and the timer
-                schedule(2000L)
-                return
-            }
-            if (!mayMove()) {
-                schedule(1500L)
-                return
-            }
-            val list = NotifStore.feed()
-            val next = when {
-                list.isEmpty() -> -1
-                shownIdx < 0 -> 0
-                shownIdx + 1 < minOf(list.size, 4) -> shownIdx + 1
-                else -> -1
-            }
-            if (next != shownIdx || next >= 0) show(next, true)
-            // notifications show a little shorter than the front, so a busy tile still rests
-            schedule(if (next >= 0) gap() * 2 / 3 + rnd.nextLong(gap() / 3 + 1) else gap() + rnd.nextLong(gap() / 2 + 1))
-        }
+        /** No timed flipping: the newest notification is the face, a swipe goes through the rest. */
+        private fun advance() {}
 
         private fun show(idx: Int, animate: Boolean, dir: Int = 0) {
             val list = NotifStore.feed()
