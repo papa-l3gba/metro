@@ -480,6 +480,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         super.onResume();
         resumed = true;
         PeopleTile.setActive(true);
+        WidgetTiles.INSTANCE.startListening(this);
         if (pager != null) pager.snapToRest();
         endLaunchTransition(); // back from an app: collapse the surface, restore the home screen
         // measure the bars again once Metro is fully back, so a stale value can never stick
@@ -517,6 +518,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         super.onPause();
         resumed = false;
         PeopleTile.setActive(false);
+        WidgetTiles.INSTANCE.stopListening(this);
         handler.removeCallbacks(tick);
         handler.removeCallbacks(progressTick);
         handler.removeCallbacks(liveTick);
@@ -1210,6 +1212,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     boolean valid(Pin p) {
         return p.key.equals(CLOCK) || p.key.equals(MUSIC) || p.key.equals(PEOPLE)
+                || (WidgetTiles.isWidget(p.key) && WidgetTiles.INSTANCE.exists(this, p.key))
                 || p.key.equals(PHOTOS) || p.key.equals(SYSTEM) || byKey.containsKey(p.key)
                 || (isFolder(p.key) && !folderApps(p.key).isEmpty());
     }
@@ -1341,6 +1344,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             buildSystemTile(t, pin, tw, th);
         } else if (pin.key.equals(PEOPLE)) {
             buildPeopleTile(t, pin, tw, th);
+        } else if (WidgetTiles.isWidget(pin.key)) {
+            View wv = WidgetTiles.INSTANCE.view(this, pin.key, tw, th);
+            if (wv != null) t.addView(wv, match());
         } else if (isFolder(pin.key)) {
             buildFolderTile(t, pin, tw, th);
         } else {
@@ -3468,6 +3474,24 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     void tileOptions(final Pin pin) {
         List<String> labels = new ArrayList<>();
         List<Runnable> acts = new ArrayList<>();
+        // the app's own Android shortcuts first (new message, new tab...)
+        final AppEntry sc = byKey.get(pin.key);
+        if (sc != null) {
+            for (final android.content.pm.ShortcutInfo si : AppShortcuts.INSTANCE.list(this, sc.pkg)) {
+                labels.add(AppShortcuts.INSTANCE.label(si));
+                acts.add(() -> {
+                    exitEdit();
+                    View tv = tileViews.get(pin);
+                    Rect bounds = null;
+                    if (tv != null) {
+                        int[] loc = new int[2];
+                        tv.getLocationOnScreen(loc);
+                        bounds = new Rect(loc[0], loc[1], loc[0] + tv.getWidth(), loc[1] + tv.getHeight());
+                    }
+                    AppShortcuts.INSTANCE.start(this, si, bounds);
+                });
+            }
+        }
         labels.add("change colour...");
         acts.add(() -> showColorPicker(titleOf(pin.key).toLowerCase(Locale.getDefault()) + " colour",
                 true, colorFor(pin.key), c -> setTileColor(pin, c)));
@@ -3514,6 +3538,14 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             labels.add("unpack folder");
             acts.add(() -> unpackFolder(pin));
         }
+        labels.add("unpin");
+        acts.add(() -> {
+            if (WidgetTiles.isWidget(pin.key)) WidgetTiles.INSTANCE.remove(this, pin.key);
+            pins.remove(pin);
+            editing = null;
+            savePins();
+            rebuildStart();
+        });
         showMenu(titleOf(pin.key).toLowerCase(Locale.getDefault()), labels, acts, sel);
     }
 
@@ -3800,12 +3832,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     void addBadges(FrameLayout t, final Pin pin) {
         badge(t, Icon.CLOSE, Gravity.TOP | Gravity.END, "unpin", v -> {
+            if (WidgetTiles.isWidget(pin.key)) WidgetTiles.INSTANCE.remove(this, pin.key);
             pins.remove(pin);
             editing = null;
             savePins();
             rebuildStart();
         });
-        badge(t, Icon.COLOR, Gravity.BOTTOM | Gravity.START, "colour and size", v -> tileOptions(pin));
+        badge(t, Icon.COLOR, Gravity.BOTTOM | Gravity.START, "shortcuts, colour, size, icon", v -> tileOptions(pin));
         badge(t, Icon.RESIZE, Gravity.BOTTOM | Gravity.END, "resize", v -> {
             pin.size = pin.size == 's' ? 'm' : pin.size == 'm' ? 'w'
                     : pin.size == 'w' && canBeLarge(pin) ? 'l' : 's';
@@ -3833,6 +3866,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (key.equals(PHOTOS)) return "photos";
         if (key.equals(SYSTEM)) return "battery & volume";
         if (key.equals(PEOPLE)) return "people";
+        if (WidgetTiles.isWidget(key)) return WidgetTiles.INSTANCE.title(this, key);
         if (isFolder(key)) return folderName(key);
         AppEntry e = byKey.get(key);
         return e == null ? "tile" : e.label;
@@ -3844,7 +3878,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         Integer c = customColors.get(key);
         if (c != null) return c;
         if (key.equals(CLOCK) || key.equals(MUSIC) || key.equals(WEATHER) || key.equals(PHOTOS)
-                || key.equals(SYSTEM) || key.equals(PEOPLE) || isFolder(key)) {
+                || key.equals(SYSTEM) || key.equals(PEOPLE) || WidgetTiles.isWidget(key) || isFolder(key)) {
             return accent;
         }
         return autoColor(byKey.get(key));
@@ -5328,6 +5362,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
             refresh.run();
         });
+        settingsItem(col, "widget tile", "put any android widget in a wide or large tile. tap to add", 0, () ->
+                WidgetTiles.INSTANCE.pick(this));
         settingsItem(col, "people tile", isPinned(PEOPLE)
                 ? (PeopleTile.INSTANCE.allowed(this) ? "pinned to start. tap to remove it" : "needs contacts access. tap to allow")
                 : "your contacts' photos, shuffling. tap to pin", 0, () -> {
@@ -5667,6 +5703,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (WidgetTiles.INSTANCE.onResult(this, req, res, data)) return;
         if (res != RESULT_OK || data == null || data.getData() == null) return;
         final Uri uri = data.getData();
         if (req == REQ_PICTURE) {
