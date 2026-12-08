@@ -728,6 +728,7 @@ object MeTile {
         private val counter = TextView(act)
         private val clear = Icon(act, Icon.CLOSE, 0.3f)
         private val replyBtn = TextView(act)
+        private val readBtn = TextView(act)
         private val replyBar = LinearLayout(act)
         private val input = android.widget.EditText(act)
         private val d = act.density
@@ -814,9 +815,20 @@ object MeTile {
                 replyBtn.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
                 replyBtn.setPadding(dp(10), dp(4), dp(14), dp(4))
                 replyBtn.setOnClickListener { openReply() }
+                // "mark as read" next to it, same plain word (Ludwig)
+                readBtn.text = "mark as read"
+                readBtn.setTextColor(Color.WHITE)
+                readBtn.textSize = if (wide) 15f else 12f
+                readBtn.typeface = replyBtn.typeface
+                readBtn.setPadding(dp(10), dp(4), dp(14), dp(4))
+                readBtn.setOnClickListener { markRead() }
+                val acts = LinearLayout(act)
+                acts.orientation = LinearLayout.HORIZONTAL
+                acts.addView(replyBtn)
+                acts.addView(readBtn)
                 val rlp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START)
                 rlp.setMargins(0, 0, 0, dp(2))
-                addView(replyBtn, rlp)
+                addView(acts, rlp)
 
                 replyBar.gravity = Gravity.CENTER_VERTICAL
                 replyBar.setBackgroundColor(0xE6000000.toInt())
@@ -868,6 +880,14 @@ object MeTile {
             onHold(6_000L)
         }
 
+        /** The app's own "mark as read" (WhatsApp, Messages...), else just clear it like a swipe. */
+        private fun markRead() {
+            val n = item ?: return
+            val a = n.markRead
+            val ok = a != null && runCatching { a.actionIntent.send() }.isSuccess
+            if (!ok || n.clearable) NotifStore.dismiss(n.key)
+        }
+
         /** What you wrote goes straight to the app, like replying from the shade. */
         private fun send() {
             val n = item ?: return
@@ -897,6 +917,7 @@ object MeTile {
             app.setTextColor(appTone(act, n.pkg))
             counter.text = if (total > 1) "${idx + 1}/$total" else ""
             replyBtn.visibility = if (n.reply != null) View.VISIBLE else View.GONE
+            readBtn.visibility = if (n.markRead != null || n.clearable) View.VISIBLE else View.GONE
             title.text = n.title.ifBlank { n.text }
             text.text = if (n.title.isBlank()) "" else n.text
         }

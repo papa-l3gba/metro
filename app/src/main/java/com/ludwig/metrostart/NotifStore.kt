@@ -27,6 +27,8 @@ object NotifStore {
         val clearable: Boolean = true,
         /** The notification's own Reply action (WhatsApp, Messages...), if it has one. */
         val reply: Notification.Action? = null,
+        /** The notification's own "mark as read" action, if it has one. */
+        val markRead: Notification.Action? = null,
     )
 
     private val byPkg = HashMap<String, List<Item>>()
@@ -83,7 +85,7 @@ object NotifStore {
     }
 
     private fun withMine(i: Item, answer: String, at: Long) = Item(
-        i.key, i.title, "You: $answer", maxOf(i.time, at), i.pkg, i.intent, i.autoCancel, i.clearable, i.reply,
+        i.key, i.title, "You: $answer", maxOf(i.time, at), i.pkg, i.intent, i.autoCancel, i.clearable, i.reply, i.markRead,
     )
 
     /** Clears one notification from the shade, like swiping it away. */
@@ -236,6 +238,10 @@ object NotifStore {
             s.packageName, n.contentIntent,
             (n.flags and Notification.FLAG_AUTO_CANCEL) != 0, s.isClearable,
             n.actions?.firstOrNull { a -> a.remoteInputs?.any { it.allowFreeFormInput } == true },
+            n.actions?.firstOrNull { a ->
+                (Build.VERSION.SDK_INT >= 28 && a.semanticAction == Notification.Action.SEMANTIC_ACTION_MARK_AS_READ) ||
+                    a.title?.toString()?.lowercase()?.let { t -> "read" in t || "comme lu" in t || "leído" in t || "leido" in t } == true
+            },
         )
     }
 }
