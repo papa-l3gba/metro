@@ -78,6 +78,74 @@ object MeTile {
         if (shown != null) reader(act, shown, tile) else showHub(act, tile)
     }
 
+    // ------------------------------------------------------------------ swiping on the tile
+
+    private var downX = 0f
+    private var downY = 0f
+    private var dragging = false
+    private var tracking = false
+
+    /**
+     * Called by the Start screen for every touch on the Me tile. Sideways swipes go through your
+     * notifications (like the banner in tableau launcher) instead of changing page; a vertical
+     * move hands the gesture back to scrolling. Returns true when it used the event.
+     */
+    @JvmStatic
+    fun touch(act: MainActivity, tile: View, ev: MotionEvent): Boolean {
+        val v = findTileView(tile) ?: return false
+        val slop = android.view.ViewConfiguration.get(act).scaledTouchSlop
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                tracking = NotifStore.call == null && NotifStore.feed().isNotEmpty()
+                dragging = false
+                if (!tracking) return false
+                downX = ev.rawX
+                downY = ev.rawY
+                act.musicSwipe = true // the pager leaves sideways swipes on this tile alone
+                tile.parent?.requestDisallowInterceptTouchEvent(true)
+                return false // a tap still opens what is on the tile
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!tracking) return false
+                val dx = ev.rawX - downX
+                val dy = ev.rawY - downY
+                if (!dragging) {
+                    if (abs(dy) > slop && abs(dy) > abs(dx)) {
+                        // a scroll: give it back to the page
+                        tracking = false
+                        act.musicSwipe = false
+                        tile.parent?.requestDisallowInterceptTouchEvent(false)
+                        return false
+                    }
+                    if (abs(dx) > slop) {
+                        dragging = true
+                        act.handler.removeCallbacks(act.pendingTilt)
+                        tile.cancelLongPress()
+                        tile.isPressed = false
+                        tile.animate().rotationX(0f).rotationY(0f).scaleX(1f).scaleY(1f).setDuration(120).start()
+                    }
+                }
+                if (dragging) v.drag(dx)
+                return dragging
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val was = dragging
+                if (tracking) {
+                    act.musicSwipe = false
+                    tile.parent?.requestDisallowInterceptTouchEvent(false)
+                }
+                tracking = false
+                dragging = false
+                if (was) {
+                    v.release(ev.rawX - downX, ev.actionMasked == MotionEvent.ACTION_UP)
+                    return true
+                }
+                return false
+            }
+        }
+        return false
+    }
+
     private fun findTileView(v: View): TileView? {
         if (v is TileView) return v
         if (v is ViewGroup) for (i in 0 until v.childCount) findTileView(v.getChildAt(i))?.let { return it }
@@ -162,7 +230,10 @@ object MeTile {
         private val small = size == 's'
         private val wide = size == 'w' || size == 'f' || size == 'l'
         private val front = FrameLayout(act)
-        private val pages = arrayOf(NotifPage(act, small, wide, th), NotifPage(act, small, wide, th))
+        private val pages = arrayOf(
+            NotifPage(act, small, wide, th) { ms -> hold(ms) },
+            NotifPage(act, small, wide, th) { ms -> hold(ms) },
+        )
         private val callPage = FrameLayout(act)
         private val callWho = TextView(act)
         private val callTimer = TextView(act)
@@ -189,6 +260,42 @@ object MeTile {
         private val watcher: () -> Unit = { onChanged() }
 
         private val step = Runnable { advance() }
+
+        /** After you swipe, clear or start a reply, the tile holds still for a while. */
+        private var holdUntil = 0L
+
+        fun hold(ms: Long = 20_000L) {
+            holdUntil = SystemClock.uptimeMillis() + ms
+            schedule(ms)
+        }
+
+        /** The finger drags the notification sideways. */
+        fun drag(dx: Float) {
+            hold()
+            val w = width.coerceAtLeast(1).toFloat()
+            shownView.translationX = dx.coerceIn(-w, w) * 0.6f
+        }
+
+        /** Let go: far enough goes to the next or previous notification, else it springs back. */
+        fun release(dx: Float, up: Boolean) {
+            val w = width.coerceAtLeast(1).toFloat()
+            if (up && abs(dx) > w * 0.2f && swipe(if (dx < 0) 1 else -1)) return
+            shownView.animate().translationX(0f).setDuration(220).setInterpolator(METRO).start()
+        }
+
+        /** Next (1) or previous (-1) notification; from the first one, back goes to the front. */
+        private fun swipe(dir: Int): Boolean {
+            val list = NotifStore.feed()
+            if (list.isEmpty()) return false
+            val target = when {
+                shownIdx < 0 -> if (dir > 0) 0 else return false
+                shownIdx + dir < 0 -> -1
+                shownIdx + dir >= list.size -> return false
+                else -> shownIdx + dir
+            }
+            show(target, true, dir)
+            return true
+        }
 
         init {
             photo.scaleType = ImageView.ScaleType.CENTER_CROP
@@ -285,7 +392,7 @@ object MeTile {
         }
 
         private fun mayMove(): Boolean =
-            act.motion && !act.sp.getBoolean("still_$KEY", false) && act.resumed && act.page == 0 &&
+            SystemClock.uptimeMillis() >= holdUntil && act.motion && !act.sp.getBoolean("still_$KEY", false) && act.resumed && act.page == 0 &&
                 !act.editMode && isShown
 
         private fun updateCount() {
@@ -348,13 +455,13 @@ object MeTile {
             schedule(if (next >= 0) gap() * 2 / 3 + rnd.nextLong(gap() / 3 + 1) else gap() + rnd.nextLong(gap() / 2 + 1))
         }
 
-        private fun show(idx: Int, animate: Boolean) {
+        private fun show(idx: Int, animate: Boolean, dir: Int = 0) {
             val list = NotifStore.feed()
             val nxt: View = if (idx == -2) callPage else if (idx < 0) front else {
                 val item = list.getOrNull(idx) ?: return
                 flip = 1 - flip
                 val p = pages[flip]
-                p.fill(item)
+                p.fill(item, idx, list.size)
                 p
             }
             val cur = shownView
@@ -364,14 +471,28 @@ object MeTile {
             val h = height.coerceAtLeast(1).toFloat()
             for (c in arrayOf<View>(front, pages[0], pages[1], callPage)) {
                 c.animate().cancel()
-                if (c !== cur && c !== nxt) { c.visibility = View.INVISIBLE; c.translationY = 0f }
+                if (c !== cur && c !== nxt) { c.visibility = View.INVISIBLE; c.translationY = 0f; c.translationX = 0f }
             }
             nxt.visibility = View.VISIBLE
             if (!animate) {
                 cur.visibility = View.INVISIBLE
                 nxt.translationY = 0f
+                nxt.translationX = 0f
                 return
             }
+            if (dir != 0) {
+                // your swipe: the next one slides in from the side the finger came from
+                val w = width.coerceAtLeast(1).toFloat()
+                nxt.translationY = 0f
+                nxt.translationX = dir * w
+                nxt.animate().translationX(0f).setDuration(260).setInterpolator(METRO).start()
+                cur.animate().translationX(-dir * w).setDuration(260).setInterpolator(METRO)
+                    .withEndAction {
+                        if (shownView !== cur) { cur.visibility = View.INVISIBLE; cur.translationX = 0f }
+                    }.start()
+                return
+            }
+            nxt.translationX = 0f
             // Windows Phone live tile: the next face slides up from the bottom and pushes the old one out
             nxt.translationY = h
             nxt.animate().translationY(0f).setDuration(900).setInterpolator(DecelerateInterpolator(2.2f)).start()
@@ -384,8 +505,20 @@ object MeTile {
 
     /** One notification on the tile: app icon and name, who it's from, then the message. */
     @SuppressLint("ViewConstructor")
-    private class NotifPage(val act: MainActivity, val small: Boolean, wide: Boolean, th: Int) : FrameLayout(act) {
+    private class NotifPage(
+        val act: MainActivity,
+        val small: Boolean,
+        wide: Boolean,
+        th: Int,
+        val onHold: (Long) -> Unit,
+    ) : FrameLayout(act) {
         var key: String? = null
+        private var item: NotifStore.Item? = null
+        private val counter = TextView(act)
+        private val clear = Icon(act, Icon.CLOSE, 0.3f)
+        private val replyBtn = TextView(act)
+        private val replyBar = LinearLayout(act)
+        private val input = android.widget.EditText(act)
         private val d = act.density
         private val icon = ImageView(act)
         private val app = TextView(act)
@@ -399,7 +532,7 @@ object MeTile {
             } else {
                 val col = LinearLayout(act)
                 col.orientation = LinearLayout.VERTICAL
-                col.setPadding(dp(10), dp(9), dp(10), dp(24))
+                col.setPadding(dp(10), dp(9), dp(40), dp(24))
                 val head = LinearLayout(act)
                 head.gravity = Gravity.CENTER_VERTICAL
                 head.addView(icon, LinearLayout.LayoutParams(dp(18), dp(18)))
@@ -433,16 +566,110 @@ object MeTile {
                 me.textSize = 12f
                 me.setPadding(dp(8), 0, dp(8), dp(6))
                 addView(me, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
+
+                // controls right on the tile, like tableau launcher: which one of how many,
+                // clear it, and reply without leaving Start
+                clear.setColor(Color.WHITE)
+                clear.contentDescription = "clear"
+                clear.setOnClickListener {
+                    item?.let { NotifStore.dismiss(it.key) }
+                    onHold(4_000L)
+                }
+                addView(clear, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP or Gravity.END))
+                counter.setTextColor(Color.WHITE)
+                counter.alpha = 0.8f
+                counter.textSize = 12f
+                val clp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END)
+                clp.setMargins(0, 0, dp(10), dp(6))
+                addView(counter, clp)
+
+                replyBtn.text = "reply"
+                replyBtn.setTextColor(Color.WHITE)
+                replyBtn.textSize = 13f
+                replyBtn.setPadding(dp(12), dp(5), dp(12), dp(5))
+                replyBtn.background = android.graphics.drawable.GradientDrawable().apply { setStroke(dp(1).coerceAtLeast(2), Color.WHITE) }
+                replyBtn.setOnClickListener { openReply() }
+                val rlp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END)
+                rlp.setMargins(0, 0, dp(44), dp(4))
+                addView(replyBtn, rlp)
+
+                replyBar.gravity = Gravity.CENTER_VERTICAL
+                replyBar.setBackgroundColor(0xF0101010.toInt())
+                replyBar.setPadding(dp(6), dp(4), dp(4), dp(4))
+                replyBar.isClickable = true
+                input.hint = "reply"
+                input.setHintTextColor(MainActivity.DIM_TEXT)
+                input.setTextColor(Color.WHITE)
+                input.textSize = 15f
+                input.background = null
+                input.setSingleLine(true)
+                input.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+                input.setOnEditorActionListener { _, _, _ -> send(); true }
+                replyBar.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                val sendBtn = TextView(act)
+                sendBtn.text = "send"
+                sendBtn.setTextColor(Color.WHITE)
+                sendBtn.textSize = 14f
+                sendBtn.setBackgroundColor(act.accent)
+                sendBtn.setPadding(dp(12), dp(7), dp(12), dp(7))
+                sendBtn.setOnClickListener { send() }
+                replyBar.addView(sendBtn)
+                val close = Icon(act, Icon.CLOSE, 0.3f)
+                close.setColor(Color.WHITE)
+                close.setOnClickListener { closeReply() }
+                replyBar.addView(close, LinearLayout.LayoutParams(dp(34), dp(34)))
+                replyBar.visibility = View.GONE
+                addView(replyBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
             }
         }
 
         private fun dp(v: Int) = (v * d).toInt()
 
-        fun fill(n: NotifStore.Item) {
+        private fun openReply() {
+            onHold(90_000L) // the tile stays on this message while you type
+            replyBar.visibility = View.VISIBLE
+            input.requestFocus()
+            val imm = act.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            imm?.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        }
+
+        private fun closeReply() {
+            val imm = act.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            imm?.hideSoftInputFromWindow(input.windowToken, 0)
+            input.setText("")
+            input.clearFocus()
+            replyBar.visibility = View.GONE
+            onHold(6_000L)
+        }
+
+        /** What you wrote goes straight to the app, like replying from the shade. */
+        private fun send() {
+            val n = item ?: return
+            val reply = n.reply ?: return
+            val answer = input.text?.toString()?.trim().orEmpty()
+            if (answer.isEmpty()) return
+            val ok = runCatching {
+                val inputs: Array<android.app.RemoteInput> = reply.remoteInputs ?: emptyArray()
+                val data = android.os.Bundle()
+                inputs.forEach { data.putCharSequence(it.resultKey, answer) }
+                val fill = android.content.Intent()
+                android.app.RemoteInput.addResultsToIntent(inputs, fill, data)
+                reply.actionIntent.send(act, 0, fill)
+            }.isSuccess
+            android.widget.Toast.makeText(act, if (ok) "sent" else "couldn't send the reply", android.widget.Toast.LENGTH_SHORT).show()
+            if (ok) closeReply()
+        }
+
+        fun fill(n: NotifStore.Item, idx: Int = 0, total: Int = 1) {
+            if (key != n.key && replyBar.visibility == View.VISIBLE) closeReply()
+            item = n
             key = n.key
             icon.setImageDrawable(appIcon(act, n.pkg))
             if (small) return
             app.text = appLabel(act, n.pkg).lowercase()
+            counter.text = if (total > 1) "${idx + 1}/$total" else ""
+            clear.visibility = if (n.clearable) View.VISIBLE else View.GONE
+            replyBtn.visibility = if (n.reply != null) View.VISIBLE else View.GONE
             title.text = n.title.ifBlank { n.text }
             text.text = if (n.title.isBlank()) "" else n.text
         }
