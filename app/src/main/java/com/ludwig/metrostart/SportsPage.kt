@@ -96,13 +96,15 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
 
     private val d = act.density
     private val zone: ZoneId get() = ZoneId.systemDefault()
-    private val io = Executors.newFixedThreadPool(3)
+    private val io = Executors.newFixedThreadPool(5)
     private val main = Handler(Looper.getMainLooper())
 
     private var matches: List<Match> = emptyList()
     private var loadedAt = 0L
     private var loading = false
     private var failed = false
+    /** What went wrong on the last load, shown small under the status so problems can be reported. */
+    @Volatile private var lastError: String? = null
     private var loadGen = 0
 
     private val scroll = ScrollView(act)
@@ -139,10 +141,10 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         val tabs = LinearLayout(act)
         tabs.gravity = Gravity.BOTTOM
         for (t in listOf(tabAll, tabMine)) {
-            t.textSize = 36f
+            t.textSize = 30f
             t.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
             t.setSingleLine(true)
-            t.setPadding(0, 0, dp(22), 0)
+            t.setPadding(0, 0, dp(18), 0)
             tabs.addView(t)
         }
         tabAll.text = "matches"
@@ -279,13 +281,16 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         }
         val fmt = DateTimeFormatter.BASIC_ISO_DATE
         val today = LocalDate.now()
-        val range = today.minusDays(DAYS_BACK).format(fmt) + "-" + today.plusDays(DAYS_AHEAD).format(fmt)
+        val days = (-DAYS_BACK..DAYS_AHEAD).map { today.plusDays(it).format(fmt) }
+        lastError = null
         val results = arrayOfNulls<List<Match>>(leagues.size)
         var left = leagues.size
         var anyOk = false
         leagues.forEachIndexed { i, lg ->
             io.execute {
-                val got = runCatching { fetch(lg, range) }.getOrNull()
+                val got = runCatching { fetchAll(lg, days) }
+                    .onFailure { lastError = "${lg.name}: ${it.javaClass.simpleName} ${it.message.orEmpty()}".take(140) }
+                    .getOrNull()
                 main.post {
                     if (gen != loadGen) return@post
                     results[i] = got
@@ -309,7 +314,8 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 10_000
         c.readTimeout = 15_000
-        c.setRequestProperty("User-Agent", "Fenetres")
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36")
+        c.setRequestProperty("Accept", "application/json")
         try {
             if (c.responseCode != 200) throw IllegalStateException("http ${c.responseCode}")
             return c.inputStream.bufferedReader().use { it.readText() }
@@ -318,9 +324,34 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         }
     }
 
-    private fun fetch(lg: League, range: String): List<Match> {
-        val url = "https://site.api.espn.com/apis/site/v2/sports/${lg.sport}/${lg.slug}/scoreboard?dates=$range&limit=300"
-        val root = JSONObject(get(url))
+    /**
+     * The whole week in one call when ESPN takes a date range; when it refuses one (it answers
+     * 400 for ranges on some leagues), day by day. Plus the plain scoreboard, which always
+     * has what is live right now.
+     */
+    private fun fetchAll(lg: League, days: List<String>): List<Match> {
+        val base = "https://site.api.espn.com/apis/site/v2/sports/${lg.sport}/${lg.slug}/scoreboard"
+        val out = ArrayList<Match>()
+        var ok = false
+        var err: Throwable? = null
+        runCatching { parse(lg, get(base)) }.onSuccess { out.addAll(it); ok = true }.onFailure { err = it }
+        val range = runCatching { parse(lg, get("$base?dates=${days.first()}-${days.last()}")) }.getOrNull()
+        if (range != null) {
+            out.addAll(range)
+            ok = true
+        } else {
+            for (day in days) {
+                runCatching { parse(lg, get("$base?dates=$day")) }
+                    .onSuccess { out.addAll(it); ok = true }
+                    .onFailure { err = it }
+            }
+        }
+        if (!ok) throw err ?: IllegalStateException("no data")
+        return out
+    }
+
+    private fun parse(lg: League, body: String): List<Match> {
+        val root = JSONObject(body)
         val evs = root.optJSONArray("events") ?: return emptyList()
         val out = ArrayList<Match>()
         for (i in 0 until evs.length()) {
@@ -386,7 +417,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
 
         status.text = when {
             loading && matches.isEmpty() -> "loading matches…"
-            failed && matches.isEmpty() -> "no connection, tap to try again"
+            failed && matches.isEmpty() -> "couldn't load matches, tap to try again" + (lastError?.let { "\n$it" } ?: "")
             chosenLeagues().isEmpty() -> "pick your leagues below"
             mine && teams.isEmpty() -> "long press a match to follow a team"
             failed -> "couldn't update, tap to try again"
