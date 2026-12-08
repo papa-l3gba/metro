@@ -121,20 +121,18 @@ object YtSubs {
         if (feed.isEmpty() && loadedAt == 0L) readCache(app)
         if (!force && SystemClock.elapsedRealtime() - loadedAt < 30 * 60_000L && loadedAt != 0L) return
         val subs = channels(app)
-        if (subs.isEmpty()) {
-            feed = emptyList()
-            notifyViews()
-            return
-        }
         loading = true
         Thread {
             val all = ArrayList<Video>()
             val parts = subs.map { ch -> io.submit<List<Video>> { runCatching { readChannel(ch) }.getOrDefault(emptyList()) } }
             for (p in parts) all.addAll(runCatching { p.get(20, java.util.concurrent.TimeUnit.SECONDS) }.getOrDefault(emptyList()))
-            val newest = all.sortedByDescending { it.at }.distinctBy { it.id }.take(24)
+            val mine = all.sortedByDescending { it.at }.distinctBy { it.id }.take(12)
+            // the top videos right now (Ludwig: no setup), after your own channels' newest
+            val top = runCatching { readTrending() }.getOrDefault(emptyList())
+            val newest = (mine + top).distinctBy { it.id }.take(24)
             main.post {
                 loading = false
-                if (newest.isNotEmpty() || subs.isEmpty()) {
+                if (newest.isNotEmpty()) {
                     feed = newest
                     loadedAt = SystemClock.elapsedRealtime()
                     writeCache(app, newest)
@@ -142,6 +140,47 @@ object YtSubs {
                 notifyViews()
             }
         }.start()
+    }
+
+    /**
+     * What's popular on YouTube right now, with no account and no key: a public Piped or
+     * Invidious mirror first (they follow YouTube's trending list for your country), then
+     * YouTube's own "Popular Right Now" playlist feed.
+     */
+    private fun readTrending(): List<Video> {
+        val region = Locale.getDefault().country.ifBlank { "US" }
+        for (base in listOf("https://pipedapi.kavin.rocks", "https://api.piped.private.coffee")) {
+            val list = runCatching {
+                val a = JSONArray(get("$base/trending?region=$region"))
+                (0 until a.length()).mapNotNull { i ->
+                    val o = a.getJSONObject(i)
+                    if (o.optBoolean("isShort")) return@mapNotNull null
+                    val id = Regex("v=([\\w-]{11})").find(o.optString("url"))?.groupValues?.get(1) ?: return@mapNotNull null
+                    Video(id, o.optString("title"), o.optString("uploaderName"), o.optLong("uploaded", 0L).coerceAtLeast(0L))
+                }
+            }.getOrNull()
+            if (!list.isNullOrEmpty()) return list.take(15)
+        }
+        for (base in listOf("https://inv.nadeko.net", "https://yewtu.be", "https://invidious.nerdvpn.de")) {
+            val list = runCatching {
+                val a = JSONArray(get("$base/api/v1/trending?region=$region"))
+                (0 until a.length()).mapNotNull { i ->
+                    val o = a.getJSONObject(i)
+                    val id = o.optString("videoId").takeIf { it.length == 11 } ?: return@mapNotNull null
+                    Video(id, o.optString("title"), o.optString("author"), o.optLong("published", 0L) * 1000L)
+                }
+            }.getOrNull()
+            if (!list.isNullOrEmpty()) return list.take(15)
+        }
+        return runCatching {
+            val xml = get("https://www.youtube.com/feeds/videos.xml?playlist_id=PLrEnWoR732-BHrPp_Pm8_VleD68f9s14-")
+            xml.split("<entry>").drop(1).mapNotNull { e ->
+                val id = Regex("<yt:videoId>([\\w-]{11})</yt:videoId>").find(e)?.groupValues?.get(1) ?: return@mapNotNull null
+                val title = Regex("<title>(.*?)</title>", RegexOption.DOT_MATCHES_ALL).find(e)?.groupValues?.get(1)?.let { unescape(it) } ?: return@mapNotNull null
+                val who = Regex("<name>(.*?)</name>").find(e)?.groupValues?.get(1)?.let { unescape(it) } ?: ""
+                Video(id, title, who, 0L)
+            }.take(15)
+        }.getOrDefault(emptyList())
     }
 
     private fun notifyViews() {

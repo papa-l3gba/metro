@@ -169,8 +169,8 @@ object ClockFace {
                 sunLine.gravity = Gravity.CENTER_VERTICAL
                 sunLine.alpha = 0.8f
                 sunLine.setPadding(0, dp(5f), 0, 0)
-                val gw = (sz * 1.7f).toInt()
-                val gh = (sz * 1.25f).toInt()
+                val gw = (sz * 1.6f).toInt()
+                val gh = (sz * 1.5f).toInt()
                 for ((up, tv) in listOf(true to riseText, false to setText)) {
                     sunLine.addView(SunGlyph(act, up), LinearLayout.LayoutParams(gw, gh).also {
                         it.setMargins(if (up) 0 else dp(12f), 0, dp(5f), 0)
@@ -263,8 +263,8 @@ object ClockFace {
     }
 
     /**
-     * Sunrise or sunset in thin white lines, like the weather icons: a half sun sitting on the
-     * horizon with three short rays, and a small chevron above it pointing up (rise) or down (set).
+     * Sunrise or sunset in thin white lines, like the weather icons: a whole sun with rays over
+     * the horizon, and a small mark in the horizon pointing up (rise) or down (set).
      */
     @SuppressLint("ViewConstructor")
     private class SunGlyph(ctx: android.content.Context, val up: Boolean) : View(ctx) {
@@ -280,37 +280,35 @@ object ClockFace {
         override fun onDraw(c: android.graphics.Canvas) {
             val w = width.toFloat()
             val h = height.toFloat()
-            p.strokeWidth = (h * 0.085f).coerceAtLeast(1.5f)
-            val base = h * 0.86f
+            p.strokeWidth = (h * 0.075f).coerceAtLeast(1.5f)
+            // a whole sun with eight rays (Ludwig: a full sun, not half)
             val cx = w / 2f
-            val r = h * 0.30f
-            // horizon
-            c.drawLine(w * 0.06f, base, w * 0.94f, base, p)
-            // half sun
-            oval.set(cx - r, base - r, cx + r, base + r)
-            c.drawArc(oval, 180f, 180f, false, p)
-            // rays: left, right and two diagonals
-            val r1 = r * 1.45f
-            val r2 = r * 1.9f
-            for (deg in floatArrayOf(180f, 225f, 315f, 360f)) {
-                val a = Math.toRadians(deg.toDouble())
+            val cy = h * 0.40f
+            val r = h * 0.15f
+            c.drawCircle(cx, cy, r, p)
+            val r1 = r * 1.55f
+            val r2 = r * 2.15f
+            for (k in 0 until 8) {
+                val a = Math.toRadians(k * 45.0)
                 val cs = kotlin.math.cos(a).toFloat()
                 val sn = kotlin.math.sin(a).toFloat()
-                c.drawLine(cx + cs * r1, base + sn * r1 - if (deg == 180f || deg == 360f) p.strokeWidth else 0f,
-                    cx + cs * r2, base + sn * r2 - if (deg == 180f || deg == 360f) p.strokeWidth else 0f, p)
+                c.drawLine(cx + cs * r1, cy + sn * r1, cx + cs * r2, cy + sn * r2, p)
             }
-            // chevron over the sun: up for sunrise, down for sunset
-            val ch = h * 0.13f
-            val cy = h * 0.14f + ch / 2f
+            // the horizon under it, with a small mark in the middle: up for sunrise, down for sunset
+            val base = h * 0.92f
+            val ch = h * 0.09f
+            val gap = ch * 2.2f
+            c.drawLine(w * 0.08f, base, cx - gap, base, p)
+            c.drawLine(cx + gap, base, w * 0.92f, base, p)
             path.reset()
             if (up) {
-                path.moveTo(cx - ch * 1.3f, cy + ch / 2f)
-                path.lineTo(cx, cy - ch / 2f)
-                path.lineTo(cx + ch * 1.3f, cy + ch / 2f)
+                path.moveTo(cx - ch * 1.4f, base + ch * 0.5f)
+                path.lineTo(cx, base - ch * 0.7f)
+                path.lineTo(cx + ch * 1.4f, base + ch * 0.5f)
             } else {
-                path.moveTo(cx - ch * 1.3f, cy - ch / 2f)
-                path.lineTo(cx, cy + ch / 2f)
-                path.lineTo(cx + ch * 1.3f, cy - ch / 2f)
+                path.moveTo(cx - ch * 1.4f, base - ch * 0.7f)
+                path.lineTo(cx, base + ch * 0.5f)
+                path.lineTo(cx + ch * 1.4f, base - ch * 0.7f)
             }
             c.drawPath(path, p)
         }
