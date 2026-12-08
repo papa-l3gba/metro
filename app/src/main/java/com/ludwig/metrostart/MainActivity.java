@@ -299,6 +299,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     /** Music apps: the known ones plus any app offering a media browser service. */
     boolean isPlayerApp(String pkg) {
         if (pkg == null) return false;
+        // a video in a browser isn't music: its tile stays a plain app tile (Ludwig: Firefox bug)
+        if (Browsers.isBrowser(this, pkg)) return false;
         if (PLAYERS.contains(pkg)) return true;
         if (sp.getStringSet("players", Collections.emptySet()).contains(pkg)) return true;
         if (mediaApps == null) {
@@ -2240,7 +2242,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     void applyPlayerTiles() {
         // any app seen playing music becomes a music tile, even if it isn't on the known list
         String now = np != null && np.hasSession() && np.title() != null ? np.pkg() : null;
-        if (now != null && !isPlayerApp(now)) {
+        if (now != null && !isPlayerApp(now) && !Browsers.isBrowser(this, now)) {
             Set<String> seen = new HashSet<>(sp.getStringSet("players", Collections.emptySet()));
             seen.add(now);
             sp.edit().putStringSet("players", seen).apply();
@@ -3498,7 +3500,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 }
             }
             if (ClockFace.weatherTapped()) {
-                Forecast.show(this); // tap the weather: the forecast; tap the time: alarms
+                // tap the weather: the phone's weather app (Samsung Weather, Ludwig), else our forecast
+                Intent wx = WeatherApp.launchIntent(this);
+                if (wx != null && startFrom(wx, tile, null)) return;
+                Forecast.show(this);
                 return;
             }
             // open the clock app like any app tile (the alarms intent made it slide in sideways)

@@ -142,7 +142,8 @@ object ClockFace {
                 val pad = dp(18f)
                 val padV = (th * 0.1f).toInt()
                 val leftW = (tw * 0.56f).toInt() - pad
-                val rightW = (tw * 0.48f).toInt() - pad
+                // the sun line may reach further left than the weather, so it stays big (Ludwig: too small)
+                val sunW = (tw * 0.56f).toInt() - pad
 
                 bx(time, if (full) 0.54f else 0.5f)
                 // modern: a solid regular-weight time, not hairline thin
@@ -179,23 +180,23 @@ object ClockFace {
                 temp.setPadding(dp(6f), 0, 0, 0)
                 row.addView(temp)
                 col.addView(row, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
-                bx(desc, if (full) 0.11f else 0.1f)
-                desc.alpha = 0.8f
+                bx(desc, if (full) 0.135f else 0.125f) // bigger (Ludwig: weather too small)
+                desc.alpha = 0.9f
                 desc.gravity = Gravity.END
                 desc.setSingleLine(true)
                 desc.ellipsize = android.text.TextUtils.TruncateAt.END
-                desc.maxWidth = rightW
+                desc.maxWidth = sunW
                 desc.setPadding(0, dp(6f), 0, 0)
                 col.addView(desc, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
                 // sunrise and sunset right under the weather line, as Ludwig had it, never cut:
                 // the whole line always shows, a little smaller if it has to
-                val sMax = (base * (if (full) 0.095f else 0.088f)).toInt().coerceAtLeast(2)
-                sunLine.alpha = 0.65f
+                val sMax = (base * (if (full) 0.12f else 0.11f)).toInt().coerceAtLeast(2)
+                sunLine.alpha = 0.8f
                 sunLine.gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 sunLine.setSingleLine(true)
                 sunLine.setAutoSizeTextTypeUniformWithConfiguration((sMax * 0.6f).toInt().coerceAtLeast(1), sMax, 1, TypedValue.COMPLEX_UNIT_PX)
                 sunLine.setPadding(0, 0, 0, 0)
-                col.addView(sunLine, LinearLayout.LayoutParams(rightW, (sMax * 1.35f).toInt()).also {
+                col.addView(sunLine, LinearLayout.LayoutParams(sunW, (sMax * 1.35f).toInt()).also {
                     it.gravity = Gravity.END
                     it.topMargin = dp(4f)
                 })

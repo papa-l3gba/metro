@@ -456,25 +456,26 @@ object YtSubs {
             img.scaleType = ImageView.ScaleType.CENTER_CROP
             addView(img, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
             val fade = View(ctx)
-            fade.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x00000000, 0x00000000, 0x33000000, 0x99000000.toInt()))
+            fade.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x00000000, 0x00000000, 0x1A000000, 0x55000000))
             addView(fade, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
             val col = LinearLayout(ctx)
             col.orientation = LinearLayout.VERTICAL
             col.setPadding(dp(10), dp(6), dp(10), dp(7))
             // a solid dark band under the words, so they read on any thumbnail
-            col.setBackgroundColor(0x66000000) // lighter, the picture shows through (Ludwig)
+            col.setBackgroundColor(0x2E000000) // very light, the picture shows through (Ludwig: more transparent)
             val big = size == 'w' || size == 'l' || size == 'f'
             title.setTextColor(Color.WHITE)
             title.textSize = if (big) 14f else 12f
             title.ellipsize = TextUtils.TruncateAt.END
             title.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-            title.setShadowLayer(4f, 0f, 1f, 0xAA000000.toInt())
+            title.setShadowLayer(6f, 0f, 1f, 0xCC000000.toInt())
             title.maxLines = 2
             col.addView(title)
             sub.setTextColor(0xCCFFFFFF.toInt())
             sub.textSize = if (big) 12f else 10f
             sub.setSingleLine(true)
             sub.ellipsize = TextUtils.TruncateAt.END
+            sub.setShadowLayer(5f, 0f, 1f, 0xCC000000.toInt())
             col.addView(sub)
             addView(col, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
             if (size == 's') {
