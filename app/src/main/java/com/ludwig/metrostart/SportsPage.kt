@@ -1,0 +1,619 @@
+package com.ludwig.metrostart
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.text.TextUtils
+import android.text.format.DateFormat
+import android.util.LruCache
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
+
+/**
+ * The page left of the calendar (swipe right twice from Start): sports, mostly football.
+ * Live matches first, then today and the coming week, then the last few days' results,
+ * for the leagues Ludwig picks. Long press a match to follow a team; "my teams" shows only
+ * those. Data is ESPN's public scoreboard (no key, nothing baked into the APK). Times are the
+ * phone's own time zone.
+ */
+@SuppressLint("ViewConstructor")
+class SportsPage(private val act: MainActivity) : FrameLayout(act) {
+
+    class League(val sport: String, val slug: String, val name: String)
+
+    class Side(val id: String, val name: String, val score: String?, val logo: String?, val winner: Boolean)
+
+    class Match(
+        val id: String,
+        val league: League,
+        val start: Long,
+        /** pre, in or post */
+        val state: String,
+        val detail: String,
+        val clock: String,
+        val home: Side,
+        val away: Side,
+        val link: String?,
+    )
+
+    companion object {
+        val LEAGUES = listOf(
+            League("soccer", "esp.1", "LaLiga"),
+            League("soccer", "eng.1", "Premier League"),
+            League("soccer", "uefa.champions", "Champions League"),
+            League("soccer", "uefa.europa", "Europa League"),
+            League("soccer", "fra.1", "Ligue 1"),
+            League("soccer", "ita.1", "Serie A"),
+            League("soccer", "ger.1", "Bundesliga"),
+            League("soccer", "por.1", "Liga Portugal"),
+            League("soccer", "ned.1", "Eredivisie"),
+            League("soccer", "usa.1", "MLS"),
+            League("soccer", "mex.1", "Liga MX"),
+            League("soccer", "esp.copa_del_rey", "Copa del Rey"),
+            League("soccer", "eng.fa", "FA Cup"),
+            League("soccer", "concacaf.champions", "Concacaf Champions Cup"),
+            League("soccer", "fifa.friendly", "International friendlies"),
+            League("hockey", "nhl", "NHL"),
+            League("basketball", "nba", "NBA"),
+            League("football", "nfl", "NFL"),
+            League("baseball", "mlb", "MLB"),
+        )
+        private const val DEFAULT_LEAGUES = "esp.1,eng.1,uefa.champions,fra.1,usa.1"
+        private const val PREF_LEAGUES = "sportLeagues"
+        /** Followed teams: "slug|teamId|name" joined by newlines. */
+        private const val PREF_TEAMS = "sportTeams"
+        private const val PREF_MINE = "sportMineOnly"
+        private const val DAYS_BACK = 3L
+        private const val DAYS_AHEAD = 7L
+        private const val LIVE_REFRESH_MS = 45_000L
+        private const val IDLE_REFRESH_MS = 10 * 60_000L
+        private val crests = LruCache<String, Bitmap>(80)
+    }
+
+    private val d = act.density
+    private val zone: ZoneId get() = ZoneId.systemDefault()
+    private val io = Executors.newFixedThreadPool(3)
+    private val main = Handler(Looper.getMainLooper())
+
+    private var matches: List<Match> = emptyList()
+    private var loadedAt = 0L
+    private var loading = false
+    private var failed = false
+    private var loadGen = 0
+
+    private val scroll = ScrollView(act)
+    private val col = LinearLayout(act)
+    private val tabAll = TextView(act)
+    private val tabMine = TextView(act)
+    private val list = LinearLayout(act)
+    private val status = TextView(act)
+
+    private val tick = object : Runnable {
+        override fun run() {
+            main.removeCallbacks(this)
+            if (!showing()) return
+            val age = SystemClock.elapsedRealtime() - loadedAt
+            val live = matches.any { it.state == "in" }
+            if (age > if (live) LIVE_REFRESH_MS else IDLE_REFRESH_MS) load()
+            main.postDelayed(this, 15_000L)
+        }
+    }
+
+    init {
+        scroll.isVerticalScrollBarEnabled = false
+        scroll.overScrollMode = View.OVER_SCROLL_NEVER
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(16), dp(12), dp(16), dp(40))
+
+        val small = TextView(act)
+        small.text = "SPORTS"
+        small.setTextColor(MainActivity.DIM_TEXT)
+        small.textSize = 14f
+        col.addView(small)
+
+        // Windows Phone pivot headers: the one showing is white, the other dim
+        val tabs = LinearLayout(act)
+        tabs.gravity = Gravity.BOTTOM
+        for (t in listOf(tabAll, tabMine)) {
+            t.textSize = 36f
+            t.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            t.setSingleLine(true)
+            t.setPadding(0, 0, dp(22), 0)
+            tabs.addView(t)
+        }
+        tabAll.text = "matches"
+        tabMine.text = "my teams"
+        tabAll.setOnClickListener { setMine(false) }
+        tabMine.setOnClickListener { setMine(true) }
+        col.addView(tabs)
+
+        status.setTextColor(MainActivity.DIM_TEXT)
+        status.textSize = 15f
+        status.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        status.setPadding(0, dp(6), 0, 0)
+        status.setOnClickListener { load() }
+        col.addView(status)
+
+        list.orientation = LinearLayout.VERTICAL
+        col.addView(list)
+
+        val edit = TextView(act)
+        edit.text = "+ leagues"
+        edit.setTextColor(Color.WHITE)
+        edit.textSize = 18f
+        edit.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        edit.setPadding(0, dp(18), 0, dp(8))
+        edit.setOnClickListener { pickLeagues() }
+        col.addView(edit)
+
+        scroll.addView(col)
+        addView(scroll, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        render()
+    }
+
+    private fun dp(v: Int) = (v * d).toInt()
+
+    private fun showing() = act.resumed && act.page == -2
+
+    private fun mineOnly() = act.sp.getBoolean(PREF_MINE, false)
+
+    private fun setMine(on: Boolean) {
+        act.sp.edit().putBoolean(PREF_MINE, on).apply()
+        render()
+        list.alpha = 0f
+        list.translationX = dp(if (on) 40 else -40).toFloat()
+        list.animate().alpha(1f).translationX(0f).setDuration(220).start()
+    }
+
+    /** Called when the page comes into view and when Fenêtres comes back. */
+    fun refresh() {
+        render()
+        if (SystemClock.elapsedRealtime() - loadedAt > 60_000L || matches.isEmpty()) load()
+        main.removeCallbacks(tick)
+        main.postDelayed(tick, 15_000L)
+    }
+
+    // ------------------------------------------------------------------ settings
+
+    private fun chosenLeagues(): List<League> {
+        val on = (act.sp.getString(PREF_LEAGUES, DEFAULT_LEAGUES) ?: DEFAULT_LEAGUES)
+            .split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        val followed = followed().map { it.first }.toSet()
+        return LEAGUES.filter { it.slug in on || it.slug in followed }
+    }
+
+    /** (league slug, team id, team name) of every followed team. */
+    private fun followed(): List<Triple<String, String, String>> =
+        (act.sp.getString(PREF_TEAMS, "") ?: "").split("\n").mapNotNull { line ->
+            val p = line.split("|")
+            if (p.size >= 3 && p[1].isNotEmpty()) Triple(p[0], p[1], p.drop(2).joinToString("|")) else null
+        }
+
+    private fun isFollowed(teamId: String) = followed().any { it.second == teamId }
+
+    private fun toggleFollow(league: League, side: Side) {
+        val now = followed()
+        val next = if (now.any { it.second == side.id }) {
+            now.filter { it.second != side.id }
+        } else {
+            now + Triple(league.slug, side.id, side.name)
+        }
+        act.sp.edit().putString(PREF_TEAMS, next.joinToString("\n") { "${it.first}|${it.second}|${it.third}" }).apply()
+        render()
+    }
+
+    private fun pickLeagues() {
+        val on = (act.sp.getString(PREF_LEAGUES, DEFAULT_LEAGUES) ?: DEFAULT_LEAGUES)
+            .split(",").filter { it.isNotBlank() }.toMutableSet()
+        val labels = ArrayList<String>()
+        val acts = ArrayList<Runnable>()
+        for (lg in LEAGUES) {
+            labels.add((if (lg.slug in on) "✓ " else "    ") + lg.name)
+            acts.add(Runnable {
+                if (!on.remove(lg.slug)) on.add(lg.slug)
+                act.sp.edit().putString(PREF_LEAGUES, LEAGUES.filter { it.slug in on }.joinToString(",") { it.slug }).apply()
+                load()
+                pickLeagues() // stays open so several can be ticked
+            })
+        }
+        val teams = followed()
+        if (teams.isNotEmpty()) {
+            labels.add("stop following a team")
+            acts.add(Runnable { unfollowMenu() })
+        }
+        act.showMenu("leagues", labels, acts, -1)
+    }
+
+    private fun unfollowMenu() {
+        val teams = followed()
+        val labels = teams.map { "★ ${it.third}" }
+        val acts = teams.map { t ->
+            Runnable {
+                act.sp.edit().putString(
+                    PREF_TEAMS,
+                    teams.filter { it != t }.joinToString("\n") { "${it.first}|${it.second}|${it.third}" },
+                ).apply()
+                render()
+            }
+        }
+        act.showMenu("my teams", labels, acts, -1)
+    }
+
+    // ------------------------------------------------------------------ data
+
+    private fun load() {
+        val leagues = chosenLeagues()
+        val gen = ++loadGen
+        loading = true
+        failed = false
+        render()
+        if (leagues.isEmpty()) {
+            loading = false
+            matches = emptyList()
+            render()
+            return
+        }
+        val fmt = DateTimeFormatter.BASIC_ISO_DATE
+        val today = LocalDate.now()
+        val range = today.minusDays(DAYS_BACK).format(fmt) + "-" + today.plusDays(DAYS_AHEAD).format(fmt)
+        val results = arrayOfNulls<List<Match>>(leagues.size)
+        var left = leagues.size
+        var anyOk = false
+        leagues.forEachIndexed { i, lg ->
+            io.execute {
+                val got = runCatching { fetch(lg, range) }.getOrNull()
+                main.post {
+                    if (gen != loadGen) return@post
+                    results[i] = got
+                    if (got != null) anyOk = true
+                    left--
+                    if (left == 0) {
+                        loading = false
+                        failed = !anyOk
+                        if (anyOk) {
+                            matches = results.filterNotNull().flatten().distinctBy { it.id }.sortedBy { it.start }
+                            loadedAt = SystemClock.elapsedRealtime()
+                        }
+                        render()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun get(url: String): String {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 10_000
+        c.readTimeout = 15_000
+        c.setRequestProperty("User-Agent", "Fenetres")
+        try {
+            if (c.responseCode != 200) throw IllegalStateException("http ${c.responseCode}")
+            return c.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    private fun fetch(lg: League, range: String): List<Match> {
+        val url = "https://site.api.espn.com/apis/site/v2/sports/${lg.sport}/${lg.slug}/scoreboard?dates=$range&limit=300"
+        val root = JSONObject(get(url))
+        val evs = root.optJSONArray("events") ?: return emptyList()
+        val out = ArrayList<Match>()
+        for (i in 0 until evs.length()) {
+            val e = evs.optJSONObject(i) ?: continue
+            val comp = e.optJSONArray("competitions")?.optJSONObject(0) ?: continue
+            val cs = comp.optJSONArray("competitors") ?: continue
+            var home: Side? = null
+            var away: Side? = null
+            for (k in 0 until cs.length()) {
+                val c = cs.optJSONObject(k) ?: continue
+                val t = c.optJSONObject("team") ?: continue
+                val logo = t.optString("logo").takeIf { it.startsWith("http") }
+                    ?: t.optJSONArray("logos")?.optJSONObject(0)?.optString("href")?.takeIf { it.startsWith("http") }
+                val side = Side(
+                    t.optString("id"),
+                    t.optString("shortDisplayName").ifBlank { t.optString("displayName") },
+                    c.optString("score").takeIf { it.isNotBlank() },
+                    logo,
+                    c.optBoolean("winner", false),
+                )
+                if (c.optString("homeAway") == "away") away = side else home = side
+            }
+            val h = home ?: continue
+            val a = away ?: continue
+            val st = (comp.optJSONObject("status") ?: e.optJSONObject("status"))
+            val type = st?.optJSONObject("type")
+            val start = runCatching { Instant.parse(fixIso(e.optString("date"))).toEpochMilli() }.getOrNull() ?: continue
+            val links = e.optJSONArray("links")
+            var link: String? = null
+            if (links != null) {
+                for (k in 0 until links.length()) {
+                    val href = links.optJSONObject(k)?.optString("href").orEmpty()
+                    if (href.startsWith("http")) { link = href; break }
+                }
+            }
+            out.add(
+                Match(
+                    e.optString("id"), lg, start,
+                    type?.optString("state").orEmpty().ifBlank { "pre" },
+                    type?.optString("shortDetail").orEmpty(),
+                    st?.optString("displayClock").orEmpty(),
+                    h, a, link,
+                ),
+            )
+        }
+        return out
+    }
+
+    /** ESPN writes "2026-12-06T13:00Z" without seconds, which Instant.parse refuses. */
+    private fun fixIso(s: String): String =
+        if (Regex("T\\d\\d:\\d\\dZ$").containsMatchIn(s)) s.dropLast(1) + ":00Z" else s
+
+    // ------------------------------------------------------------------ drawing
+
+    private fun render() {
+        val mine = mineOnly()
+        tabAll.setTextColor(if (mine) 0xFF5A5A5A.toInt() else Color.WHITE)
+        tabMine.setTextColor(if (mine) Color.WHITE else 0xFF5A5A5A.toInt())
+        list.removeAllViews()
+
+        val teams = followed().map { it.second }.toSet()
+        val shown = if (mine) matches.filter { it.home.id in teams || it.away.id in teams } else matches
+
+        status.text = when {
+            loading && matches.isEmpty() -> "loading matches…"
+            failed && matches.isEmpty() -> "no connection, tap to try again"
+            chosenLeagues().isEmpty() -> "pick your leagues below"
+            mine && teams.isEmpty() -> "long press a match to follow a team"
+            failed -> "couldn't update, tap to try again"
+            else -> ""
+        }
+        status.visibility = if (status.text.isNullOrEmpty()) View.GONE else View.VISIBLE
+        if (matches.isEmpty()) return
+
+        val today = LocalDate.now()
+        val live = shown.filter { it.state == "in" }
+        if (live.isNotEmpty()) {
+            list.addView(header("live now", act.accent))
+            for (m in live) list.addView(row(m))
+        }
+        // today and the coming days: everything not finished, plus today's finished games
+        val ahead = shown.filter { it.state == "pre" || (it.state == "post" && day(it) == today) }
+        var lastDay: LocalDate? = null
+        for (m in ahead) {
+            val dd = day(m)
+            if (dd != lastDay) {
+                list.addView(header(dayName(dd), act.accent))
+                lastDay = dd
+            }
+            list.addView(row(m))
+        }
+        if (ahead.isEmpty() && live.isEmpty()) list.addView(nothing("no matches this week"))
+
+        val results = shown.filter { it.state == "post" && day(it).isBefore(today) }.sortedByDescending { it.start }
+        if (results.isNotEmpty()) {
+            list.addView(header("results", Color.WHITE).apply { textSize = 24f; setPadding(0, dp(28), 0, 0) })
+            lastDay = null
+            for (m in results) {
+                val dd = day(m)
+                if (dd != lastDay) {
+                    list.addView(header(dayName(dd), act.accent))
+                    lastDay = dd
+                }
+                list.addView(row(m))
+            }
+        }
+    }
+
+    private fun day(m: Match): LocalDate = Instant.ofEpochMilli(m.start).atZone(zone).toLocalDate()
+
+    private fun dayName(day: LocalDate): String {
+        val lc = Locale.getDefault()
+        val today = LocalDate.now()
+        return when (day) {
+            today -> "today"
+            today.plusDays(1) -> "tomorrow"
+            today.minusDays(1) -> "yesterday"
+            else -> {
+                val dow = day.dayOfWeek.getDisplayName(TextStyle.FULL, lc).lowercase(lc)
+                val mon = day.month.getDisplayName(TextStyle.FULL, lc).lowercase(lc)
+                "$dow ${day.dayOfMonth} $mon"
+            }
+        }
+    }
+
+    private fun header(s: String, color: Int) = TextView(act).apply {
+        text = s
+        setTextColor(color)
+        textSize = 16f
+        setPadding(0, dp(16), 0, dp(2))
+    }
+
+    private fun nothing(s: String) = TextView(act).apply {
+        text = s
+        setTextColor(MainActivity.DIM_TEXT)
+        textSize = 16f
+        typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        setPadding(0, dp(10), 0, dp(4))
+    }
+
+    /**
+     * One match: a thin bar (accent for a team you follow), the time or live minute on the left,
+     * both teams with their crest and score, the league in small dim text under them.
+     */
+    private fun row(m: Match): View {
+        val fav = isFollowed(m.home.id) || isFollowed(m.away.id)
+        val row = LinearLayout(act)
+        row.setPadding(0, dp(7), 0, dp(7))
+        val bar = View(act)
+        bar.setBackgroundColor(if (fav) act.accent else 0xFF2A2A2A.toInt())
+        row.addView(bar, LinearLayout.LayoutParams(dp(4), ViewGroup.LayoutParams.MATCH_PARENT))
+
+        val left = TextView(act)
+        left.textSize = 15f
+        left.gravity = Gravity.CENTER_VERTICAL
+        left.setPadding(dp(12), 0, 0, 0)
+        when (m.state) {
+            "in" -> {
+                left.text = liveText(m)
+                left.setTextColor(act.accent)
+                left.typeface = Typeface.DEFAULT_BOLD
+            }
+            "post" -> {
+                left.text = m.detail.ifBlank { "FT" }.lowercase(Locale.getDefault()).let { if (it == "ft") "final" else it }
+                left.setTextColor(MainActivity.DIM_TEXT)
+            }
+            else -> {
+                val postponed = m.detail.contains("postp", true) || m.detail.contains("canc", true)
+                left.text = if (postponed) m.detail.lowercase(Locale.getDefault()) else DateFormat.getTimeFormat(act).format(Date(m.start))
+                left.setTextColor(Color.WHITE)
+                left.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            }
+        }
+        left.setSingleLine(true)
+        row.addView(left, LinearLayout.LayoutParams(dp(84), ViewGroup.LayoutParams.MATCH_PARENT))
+
+        val mid = LinearLayout(act)
+        mid.orientation = LinearLayout.VERTICAL
+        mid.addView(teamLine(m, m.home))
+        mid.addView(teamLine(m, m.away))
+        val lg = TextView(act)
+        lg.text = m.league.name.lowercase(Locale.getDefault())
+        lg.setTextColor(MainActivity.DIM_TEXT)
+        lg.textSize = 12f
+        lg.setPadding(dp(28), dp(1), 0, 0)
+        mid.addView(lg)
+        row.addView(mid, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        row.setOnClickListener { v -> open(m, v) }
+        row.setOnLongClickListener { matchMenu(m); true }
+        return row
+    }
+
+    private fun liveText(m: Match): String {
+        val det = m.detail.lowercase(Locale.getDefault())
+        return when {
+            det.contains("half") || det == "ht" -> "half time"
+            m.league.sport == "soccer" && m.clock.isNotBlank() -> m.clock
+            det.isNotBlank() -> det
+            else -> "live"
+        }
+    }
+
+    private fun teamLine(m: Match, s: Side): View {
+        val line = LinearLayout(act)
+        line.gravity = Gravity.CENTER_VERTICAL
+        line.setPadding(0, dp(1), 0, dp(1))
+        val crest = ImageView(act)
+        crest.scaleType = ImageView.ScaleType.FIT_CENTER
+        line.addView(crest, LinearLayout.LayoutParams(dp(20), dp(20)).apply { rightMargin = dp(8) })
+        s.logo?.let { loadCrest(it, crest) }
+
+        val done = m.state == "post"
+        val lost = done && !s.winner && (if (s === m.home) m.away.winner else m.home.winner)
+        val name = TextView(act)
+        name.text = s.name
+        name.textSize = 19f
+        name.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        name.setTextColor(if (lost) 0xFF9A9A9A.toInt() else Color.WHITE)
+        name.setSingleLine(true)
+        name.ellipsize = TextUtils.TruncateAt.END
+        line.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (isFollowed(s.id)) {
+            val star = TextView(act)
+            star.text = "★"
+            star.setTextColor(act.accent)
+            star.textSize = 13f
+            star.setPadding(dp(6), 0, dp(6), 0)
+            line.addView(star)
+        }
+
+        if (m.state != "pre") {
+            val sc = TextView(act)
+            sc.text = s.score ?: ""
+            sc.textSize = 20f
+            sc.typeface = if (lost) Typeface.create("sans-serif-light", Typeface.NORMAL) else Typeface.DEFAULT
+            sc.setTextColor(if (lost) 0xFF9A9A9A.toInt() else if (m.state == "in") act.accent else Color.WHITE)
+            sc.gravity = Gravity.END
+            sc.minWidth = dp(28)
+            line.addView(sc)
+        }
+        return line
+    }
+
+    private fun loadCrest(url: String, into: ImageView) {
+        val have = crests.get(url)
+        if (have != null) {
+            into.setImageBitmap(have)
+            return
+        }
+        into.tag = url
+        io.execute {
+            val bmp = runCatching {
+                val c = URL(url).openConnection() as HttpURLConnection
+                c.connectTimeout = 8_000
+                c.readTimeout = 10_000
+                try {
+                    val bytes = c.inputStream.use { it.readBytes() }
+                    val o = BitmapFactory.Options().apply { inSampleSize = 4 }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+                } finally {
+                    c.disconnect()
+                }
+            }.getOrNull() ?: return@execute
+            main.post {
+                crests.put(url, bmp)
+                if (into.tag == url) into.setImageBitmap(bmp)
+            }
+        }
+    }
+
+    private fun matchMenu(m: Match) {
+        val labels = ArrayList<String>()
+        val acts = ArrayList<Runnable>()
+        for (s in listOf(m.home, m.away)) {
+            labels.add(if (isFollowed(s.id)) "stop following ${s.name}" else "follow ${s.name}")
+            acts.add(Runnable { toggleFollow(m.league, s) })
+        }
+        labels.add("search on google")
+        acts.add(Runnable { open(m, null) })
+        m.link?.let { link ->
+            labels.add("open on espn")
+            acts.add(Runnable { browse(link, null) })
+        }
+        act.showMenu("${m.home.name} vs ${m.away.name}", labels, acts, -1)
+    }
+
+    /** Tap: Google's own match card (line-ups, stats, highlights). */
+    private fun open(m: Match, from: View?) =
+        browse("https://www.google.com/search?q=" + Uri.encode("${m.home.name} vs ${m.away.name}"), from)
+
+    private fun browse(url: String, from: View?) {
+        val i = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        act.startFrom(i, from, "no browser found")
+    }
+}

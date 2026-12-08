@@ -172,6 +172,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     Pager pager;
     FrameLayout startPage, appsPage;
     CalendarPage calPage;
+    SportsPage sportPage;
     ScrollView startScroll;
     FrameLayout canvas;
     ScrollView allScroll;
@@ -519,6 +520,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         updateAgenda(true);
         updateHome(true);
         if (page == -1 && calPage != null) calPage.refresh(); // new events, or calendar access just allowed
+        if (page == -2 && sportPage != null) sportPage.refresh();
         handler.postDelayed(this::askCalendarOnce, 800);
     }
 
@@ -704,6 +706,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         // swipe right from Start: the Windows style calendar (Google Calendar through the phone)
         calPage = new CalendarPage(this);
         pager.addView(calPage, match());
+        // one more swipe right: sports scores and fixtures
+        sportPage = new SportsPage(this);
+        pager.addView(sportPage, match());
 
         root = new FrameLayout(this);
         bgImage = new ImageView(this);
@@ -758,6 +763,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         startScroll.setPadding(0, top, 0, 0);
         appsPage.setPadding(0, top, 0, bottom);
         if (calPage != null) calPage.setPadding(0, top, 0, bottom);
+        if (sportPage != null) sportPage.setPadding(0, top, 0, bottom);
         paletteBar.setPadding(0, 0, 0, bottom);
         FrameLayout.LayoutParams dlp = (FrameLayout.LayoutParams) dock.getLayoutParams();
         if (dlp != null) {
@@ -6225,14 +6231,20 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             list.setTranslationX(offset + w + (1f - fr) * w * 0.12f);
             if (calPage != null) {
                 float fl = Math.max(0f, Math.min(1f, -f));
-                calPage.setAlpha(0.5f + 0.5f * fl);
+                float fs = Math.max(0f, Math.min(1f, -f - 1f)); // on towards the sports page
+                calPage.setAlpha(0.5f + 0.5f * fl - 0.5f * fs);
                 calPage.setTranslationX(offset - w - (1f - fl) * w * 0.12f);
+                if (sportPage != null) {
+                    sportPage.setAlpha(0.5f + 0.5f * fs);
+                    sportPage.setTranslationX(offset - 2 * w - (1f - fs) * w * 0.12f);
+                }
             }
         }
 
-        /** The calendar page (left of Start) is page -1. */
+        /** The calendar page (left of Start) is page -1, sports left of it is -2. */
         int minPage() {
-            return calPage != null ? -1 : 0;
+            if (calPage == null) return 0;
+            return sportPage != null ? -2 : -1;
         }
 
         @Override
@@ -6271,6 +6283,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             boolean changed = p != page;
             page = p;
             if (changed && p == -1 && calPage != null) calPage.refresh();
+            if (changed && p == -2 && sportPage != null) sportPage.refresh();
             if (changed) applyPlayerTiles(); // bars only dance while Start is showing
             final float to = -p * (float) getWidth();
             if (anim != null) {
@@ -6436,7 +6449,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                     if (paging) {
                         // the pages stay glued to the finger
                         float x = ev.getX(idx);
-                        offset = Math.max(-getWidth(), Math.min(minPage() < 0 ? getWidth() : 0, offset + (x - lastX)));
+                        offset = Math.max(-getWidth(), Math.min(-minPage() * getWidth(), offset + (x - lastX)));
                         lastX = x;
                         applyOffset();
                     }
