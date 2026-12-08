@@ -1315,11 +1315,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     /**
-     * Extra height for the clock. Ludwig (8 Dec) wants it the same height as the notification
-     * tile again, with bigger text inside, so it is 0. Kept so the layout code stays in one place.
+     * Ludwig: the clock is a little taller than the other wide tiles (NOT the same size). Only when
+     * it spans the whole row, so everything under it just moves down and no hole opens beside it.
      */
     int clockExtra(Pin pin) {
-        return 0;
+        return pin.key.equals(CLOCK) && spanW(pin) >= cols ? Math.round(unit * 0.5f) : 0;
     }
 
     /** Places tiles on the grid in pin order. Tiles sit at translationX/Y so moves can animate. */
