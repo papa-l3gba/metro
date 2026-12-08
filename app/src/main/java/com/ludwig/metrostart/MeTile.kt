@@ -353,6 +353,7 @@ object MeTile {
         private val callPage = FrameLayout(act)
         private val callWho = TextView(act)
         private val callTimer = TextView(act)
+        private val callEnd = android.widget.ImageView(act)
         private val callTick = object : Runnable {
             override fun run() {
                 val c = NotifStore.call ?: return
@@ -474,27 +475,65 @@ object MeTile {
                 p.visibility = View.INVISIBLE
                 addView(p, match())
             }
-            // on a call: who you're talking to and how long, tableau launcher style
-            val cc = LinearLayout(act)
-            cc.orientation = LinearLayout.VERTICAL
-            cc.gravity = if (small) Gravity.CENTER else Gravity.CENTER_VERTICAL or Gravity.START
-            cc.setPadding(dp(if (small) 4 else 12), dp(4), dp(12), dp(if (small) 4 else 18))
-            callWho.setTextColor(Color.WHITE)
-            callWho.textSize = if (wide) 24f else 16f
-            callWho.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            callWho.setSingleLine(true)
-            callWho.ellipsize = TextUtils.TruncateAt.END
-            if (!small) cc.addView(callWho)
-            callTimer.setTextColor(Color.WHITE)
-            callTimer.textSize = if (small) 15f else if (wide) 52f else 34f
-            callTimer.includeFontPadding = false
-            callTimer.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            callTimer.setSingleLine(true)
-            cc.addView(callTimer)
-            callPage.addView(cc, match())
-            if (!small) {
-                val lbl = label("on call")
-                callPage.addView(lbl, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
+            // on a call: modern card, nothing touching (Ludwig: no wasted space).
+            // wide: "on call" top-left, big timer top-right, big name bottom-left, red end button bottom-right
+            if (small) {
+                callTimer.setTextColor(Color.WHITE)
+                callTimer.textSize = 15f
+                callTimer.gravity = Gravity.CENTER
+                callTimer.includeFontPadding = false
+                callTimer.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                callTimer.setSingleLine(true)
+                callPage.addView(callTimer, match())
+            } else {
+                val padH = dp(if (wide) 18 else 12)
+                val padV = dp(if (wide) 14 else 10)
+                val tag = TextView(act)
+                tag.text = "●  on call"
+                tag.setTextColor(Color.WHITE)
+                tag.alpha = 0.8f
+                tag.textSize = if (wide) 13f else 11f
+                tag.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                tag.setSingleLine(true)
+                callPage.addView(tag, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START)
+                    .apply { setMargins(padH, padV, padH, 0) })
+
+                callTimer.setTextColor(Color.WHITE)
+                callTimer.textSize = if (wide) 44f else 30f
+                callTimer.includeFontPadding = false
+                callTimer.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+                callTimer.letterSpacing = -0.02f
+                callTimer.setSingleLine(true)
+                callPage.addView(callTimer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    if (wide) Gravity.TOP or Gravity.END else Gravity.CENTER_VERTICAL or Gravity.START)
+                    .apply { setMargins(padH, if (wide) padV else 0, padH, 0) })
+
+                val btn = (th * (if (wide) 0.3f else 0.24f)).toInt().coerceIn(dp(34), dp(56))
+                callWho.setTextColor(Color.WHITE)
+                callWho.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                callWho.setSingleLine(true)
+                callWho.ellipsize = TextUtils.TruncateAt.END
+                callWho.includeFontPadding = false
+                callWho.textSize = if (wide) 32f else 18f
+                callPage.addView(callWho, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START)
+                    .apply { setMargins(padH, 0, padH + btn + dp(10), padV + dp(4)) })
+
+                callEnd.background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(0xFFE5393B.toInt())
+                }
+                callEnd.setImageDrawable(HangUpGlyph())
+                callEnd.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                val ip = (btn * 0.24f).toInt()
+                callEnd.setPadding(ip, ip, ip, ip)
+                callEnd.contentDescription = "end call"
+                callEnd.setOnClickListener {
+                    val pi = NotifStore.call?.hangUp
+                    if (pi != null) runCatching { pi.send() }
+                }
+                callEnd.visibility = View.GONE
+                callPage.addView(callEnd, FrameLayout.LayoutParams(btn, btn, Gravity.BOTTOM or Gravity.END)
+                    .apply { setMargins(0, 0, padH, padV) })
             }
             callPage.visibility = View.INVISIBLE
             addView(callPage, match())
@@ -571,6 +610,7 @@ object MeTile {
             val c = NotifStore.call ?: return
             callWho.text = c.who ?: "on call"
             callTimer.text = callTime(c.start)
+            callEnd.visibility = if (c.hangUp != null && !small) View.VISIBLE else View.GONE
             ticker.removeCallbacks(callTick)
             ticker.post(callTick)
             show(-2, animate)
@@ -1179,4 +1219,34 @@ object MeTile {
         }
         return row
     }
+}
+
+/** A white phone handset lying flat (the hang-up sign), drawn so it stays sharp at any size. */
+private class HangUpGlyph : Drawable() {
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = android.graphics.Paint.Style.STROKE
+        strokeCap = android.graphics.Paint.Cap.ROUND
+    }
+
+    override fun draw(canvas: android.graphics.Canvas) {
+        val b = bounds
+        val w = b.width().toFloat()
+        val h = b.height().toFloat()
+        paint.strokeWidth = w * 0.13f
+
+        val cy = b.top + h * 0.56f
+        // the handset's arch
+        val arc = android.graphics.RectF(b.left + w * 0.12f, cy - h * 0.22f, b.right - w * 0.12f, cy + h * 0.3f)
+        canvas.drawArc(arc, 200f, 140f, false, paint)
+        // its two ear pieces
+        paint.strokeWidth = w * 0.17f
+        canvas.drawLine(b.left + w * 0.17f, cy + h * 0.02f, b.left + w * 0.27f, cy + h * 0.1f, paint)
+        canvas.drawLine(b.right - w * 0.17f, cy + h * 0.02f, b.right - w * 0.27f, cy + h * 0.1f, paint)
+    }
+
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+    override fun setColorFilter(cf: android.graphics.ColorFilter?) { paint.colorFilter = cf }
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
 }
