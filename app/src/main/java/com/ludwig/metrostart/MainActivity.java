@@ -1619,27 +1619,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     FrameLayout haPage(Pin pin, boolean doors, int th) {
-        boolean small = pin.size == 's', wide = isWide(pin);
-        FrameLayout w = page();
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setGravity(small ? Gravity.CENTER : Gravity.BOTTOM | Gravity.START);
-        col.setPadding(dp(small ? 4 : 12), dp(6), dp(small ? 4 : 10), dp(small ? 4 : 8));
         HaPage hp = new HaPage();
-        hp.doors = doors;
-        hp.count = text(small ? 30 : wide ? 52 : 46, true);
-        hp.what = text(small ? 12 : wide ? 20 : 18, false); // Ludwig: was too small
-        col.addView(hp.count);
-        col.addView(hp.what);
-        if (!small) {
-            hp.names = text(wide ? 17 : 15, true);
-            hp.names.setSingleLine(false);
-            hp.names.setMaxLines(2);
-            hp.names.setAlpha(0.85f);
-            hp.names.setPadding(0, dp(3), 0, 0);
-            col.addView(hp.names);
-        }
-        w.addView(col, match());
+        FrameLayout w = HaFace.INSTANCE.page(this, hp, doors, pin.size == 's', isWide(pin));
         haPages.add(hp);
         return w;
     }
