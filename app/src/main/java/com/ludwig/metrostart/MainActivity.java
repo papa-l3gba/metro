@@ -361,8 +361,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     Bitmap frost;      // small blurred copy of the background that glass tiles show through
     final ArrayList<View> frosted = new ArrayList<>();
     final int[] rootLoc = new int[2], viewLoc = new int[2];
-    static final String[] WALL_KEYS = {"black", "glow", "ocean", "sunset", "aurora", "graphite", "picture", "system"};
-    static final String[] WALL_NAMES = {"black", "accent glow", "ocean", "sunset", "aurora", "graphite", "my picture", "phone wallpaper"};
+    static final String[] WALL_KEYS = {"black", "glow", "ocean", "sunset", "aurora", "graphite", "picture"};
+    static final String[] WALL_NAMES = {"black", "accent glow", "ocean", "sunset", "aurora", "graphite", "my picture"};
     boolean dockOn; // bottom dock with search
     FrameLayout dock;
     int slideSec;   // seconds between slides of the same tile
@@ -446,6 +446,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (sp.contains("bgMode")) sp.edit().remove("bgMode").remove("tileAlpha").remove("wallpaper").apply();
         tileAlpha = sp.getInt("tileSee", 100);
         wall = sp.getString("wall", "black");
+        // "phone wallpaper" was removed (buggy, Ludwig): anyone who had it gets black
+        if ("system".equals(wall)) {
+            wall = "black";
+            sp.edit().putString("wall", "black").apply();
+        }
         motion = sp.getBoolean("motion", true);
         covers = sp.getBoolean("covers", true);
         glass = sp.getBoolean("glass", false);
@@ -5479,7 +5484,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         settingsItem(col, "amoled black", amoled ? "on, pure black with solid tiles (windows phone 8)"
                 : "off. tap for pure black with solid tiles", 0, () -> {
             if (amoled) {
-                String back = sp.getString("wallBeforeAmoled", "system");
+                String back = sp.getString("wallBeforeAmoled", "black");
+                if ("system".equals(back)) back = "black";
                 tileAlpha = sp.getInt("tileSeeBeforeAmoled", 70);
                 sp.edit().putInt("tileSee", tileAlpha).apply();
                 setWall(back);
