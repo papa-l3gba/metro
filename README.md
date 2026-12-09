@@ -2,8 +2,6 @@
 
 Windows Phone style launcher for any Android phone (Android 8+), built for tall screens like the Galaxy S25 Edge.
 
-Made by Ludwig Stephan Toussaint.
-
 ## Start screen
 - Live tiles with flat white glyphs (or original icons), notification counts on app tiles
 - **Clock tile** in Windows 10 Mobile style: big time over the day, the date slides in
