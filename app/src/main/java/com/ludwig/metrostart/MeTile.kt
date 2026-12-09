@@ -78,8 +78,9 @@ object MeTile {
         }
         val v = findTileView(tile)
         val shown = v?.current()
-        // like tableau launcher: a notification on the tile opens to read, reply, clear or open
-        if (shown != null) reader(act, shown, tile) else editQuote(act) { findTileView(tile)?.refreshQuote() }
+        // a tap opens the notification straight away, like the shade (Ludwig): the reader popup
+        // only comes up from "reply" on a text message
+        if (shown != null) open(act, shown, tile) else editQuote(act) { findTileView(tile)?.refreshQuote() }
     }
 
     // ------------------------------------------------------------------ swiping on the tile
@@ -882,12 +883,11 @@ object MeTile {
         private fun dp(v: Int) = (v * d).toInt()
 
         private fun openReply() {
+            val n = item ?: return
             onHold(90_000L) // the tile stays on this message while you type
-            // Ludwig: type right on the tile, no popup
-            replyBar.visibility = View.VISIBLE
-            input.requestFocus()
-            val imm = act.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
-            imm?.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            // Ludwig (Dec 9): "reply" on a text message is the one way into the reader popup,
+            // keyboard up and ready; a plain tap on the tile opens the app instead
+            reader(act, n, this, typing = true)
         }
 
         private fun closeReply() {
