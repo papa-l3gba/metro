@@ -27,6 +27,19 @@ object Tilt {
 
     private val IN = PathInterpolator(0.2f, 0f, 0f, 1f)
 
+    /** How long a quick tap holds the lean before it springs back. */
+    const val TAP_HOLD_MS = 110L
+
+    /** How long the open waits after a quick tap, so the lean shows before the app grows out. */
+    private const val TAP_OPEN_MS = 90L
+
+    /** Delay before opening a tile tapped at [tappedAt] (uptime ms, 0 = no quick tap). */
+    fun clickDelay(tappedAt: Long): Long {
+        if (tappedAt <= 0L) return 0L
+        val left = TAP_OPEN_MS - (android.os.SystemClock.uptimeMillis() - tappedAt)
+        return if (left > 0L) left else 0L
+    }
+
     /** Leans [v] toward the touch point ([x], [y] in the view's own coordinates). */
     fun press(v: View, x: Float, y: Float, density: Float) {
         val w = max(1, v.width).toFloat()
