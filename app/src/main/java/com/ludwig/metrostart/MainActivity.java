@@ -372,6 +372,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     int bgGen;
     Runnable pendingTilt = () -> { };
     boolean tiltShown, tiltMoved;
+    long tapTiltAt; // when a quick tap last leaned a tile, so the open waits for the lean
     boolean cameBack; // Fenêtres was hidden (an app, the lock screen): tiles swing in on return
     float tiltX, tiltY;
 
@@ -1530,7 +1531,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
 
         t.setOnTouchListener((v, ev) -> onTileTouch(pin, v, ev));
-        t.setOnClickListener(v -> onTileClick(pin));
+        t.setOnClickListener(v -> {
+            // a quick tap: let the tile lean in first (Windows Phone), then open
+            long wait = Tilt.INSTANCE.clickDelay(tapTiltAt);
+            tapTiltAt = 0;
+            if (wait > 0) handler.postDelayed(() -> onTileClick(pin), wait);
+            else onTileClick(pin);
+        });
         t.setOnLongClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
             if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
@@ -3496,7 +3503,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                     if (a == MotionEvent.ACTION_UP && !tiltShown && !tiltMoved) {
                         // a quick tap still tilts, Windows Phone style: lean in, then spring back
                         Tilt.INSTANCE.press(v, tiltX, tiltY, density);
-                        handler.postDelayed(release, 100);
+                        tapTiltAt = android.os.SystemClock.uptimeMillis();
+                        handler.postDelayed(release, Tilt.TAP_HOLD_MS);
                     } else {
                         release.run();
                     }
@@ -4752,20 +4760,22 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     View letterRow(char ch) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(12), 0, dp(4));
+        row.setPadding(0, dp(18), 0, dp(6));
         TextView box = new TextView(this);
         box.setText(String.valueOf(ch).toLowerCase(Locale.ROOT));
         box.setTextColor(accent); // follows the live accent (album cover too), like the tiles
-        box.setTextSize(26);
+        // big Windows Phone letter: fills the square, sits on its bottom-left corner
+        box.setTextSize(42);
+        box.setIncludeFontPadding(false);
         box.setGravity(Gravity.BOTTOM | Gravity.START);
-        box.setPadding(dp(6), 0, 0, dp(2));
+        box.setPadding(dp(7), 0, 0, dp(4));
         box.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         GradientDrawable border = new GradientDrawable();
         border.setStroke(dp(2), accent);
         box.setBackground(border);
         box.setTag("letter");
         box.setOnClickListener(v -> showJumpGrid());
-        row.addView(box, new LinearLayout.LayoutParams(dp(50), dp(50)));
+        row.addView(box, new LinearLayout.LayoutParams(dp(62), dp(62)));
         return row;
     }
 
