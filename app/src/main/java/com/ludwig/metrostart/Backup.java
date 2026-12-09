@@ -18,7 +18,7 @@ import java.util.Map;
 
 /**
  * Saves every Metro setting (tile positions, sizes, colours, layout, weather city...) and the
- * background picture to a JSON file and back. The GitHub token lives in the separate "secret"
+ * background picture to a JSON file and back. The Home Assistant token lives in the separate "secret"
  * prefs file and is never read here; any key that looks like a secret is skipped both ways.
  */
 final class Backup {
