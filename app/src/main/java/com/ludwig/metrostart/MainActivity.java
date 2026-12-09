@@ -218,6 +218,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         String appLabel;
         PlayBars eq;
         String notif;       // app tile that flips to its newest notification (NotifStore)
+        boolean home;       // Home Assistant tile: flips through HaFacts
+        int haShown;        // facts shown since the icon was last up
     }
 
     /** Little white equalizer bars that dance on the tile of the app that's playing. */
@@ -1658,40 +1660,69 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** One info page of the Home Assistant tile: a big count, what it counts, and the names. */
     static final class HaPage {
-        boolean doors;
+        View page;
+        String key;         // which HaFacts fact this face shows
         TextView count, what, names;
     }
 
     final List<HaPage> haPages = new ArrayList<>();
-    HomeAssistant.State haState;
+    HaFacts.Snapshot haState;
+    int haCursor;           // next fact to show; survives tile rebuilds so it never restarts on doors
     long haAt;
     boolean haBusy;
 
-    /** The Home Assistant tile slides between its icon, open doors and lights that are on. */
+    /**
+     * The Home Assistant tile flips from its icon through every fact (alerts, doors, lights,
+     * inside, outside, locks, people...), using two faces that take turns, then back to the icon.
+     */
     void buildHomePages(FrameLayout t, Pin pin, FrameLayout front, int th) {
-        View doors = haPage(pin, true, th), lights = haPage(pin, false, th);
+        View a = haPage(pin, th), b = haPage(pin, th);
         t.addView(front, 0, match());
-        t.addView(doors, 1, match());
-        t.addView(lights, 2, match());
-        doors.setVisibility(View.INVISIBLE);
-        lights.setVisibility(View.INVISIBLE);
+        t.addView(a, 1, match());
+        t.addView(b, 2, match());
+        a.setVisibility(View.INVISIBLE);
+        b.setVisibility(View.INVISIBLE);
         Live l = new Live();
         l.pin = pin;
         l.tile = t;
-        l.pages = new View[]{front, doors, lights};
+        l.home = true;
+        l.pages = new View[]{front, a, b};
         l.nextAt = firstSlide();
         lives.add(l);
     }
 
-    FrameLayout haPage(Pin pin, boolean doors, int th) {
-        HaFace.Views v = HaFace.INSTANCE.page(this, doors, pin.size == 's', isWide(pin));
+    FrameLayout haPage(Pin pin, int th) {
+        HaFace.Views v = HaFace.INSTANCE.page(this, false, pin.size == 's', isWide(pin));
         HaPage hp = new HaPage();
-        hp.doors = doors;
+        hp.page = v.getPage();
         hp.count = v.getCount();
         hp.what = v.getWhat();
         hp.names = v.getNames();
         haPages.add(hp);
         return v.getPage();
+    }
+
+    /** Next face of a Home Assistant tile: the next fact, or the icon after a full round. */
+    void advanceHome(Live l) {
+        List<HaFacts.Fact> fs = HaFacts.display(haState);
+        if (l.idx != 0 && l.haShown >= fs.size()) {
+            l.haShown = 0;
+            showPage(l, 0, true);
+            return;
+        }
+        int next = l.idx == 1 ? 2 : 1;
+        HaFacts.Fact f = fs.get(Math.floorMod(haCursor, fs.size()));
+        haCursor = (haCursor + 1) % Math.max(1, fs.size());
+        for (HaPage hp : haPages) if (hp.page == l.pages[next]) fillHaPage(hp, f);
+        l.haShown++;
+        showPage(l, next, true);
+    }
+
+    void fillHaPage(HaPage hp, HaFacts.Fact f) {
+        hp.key = f.getKey();
+        hp.count.setText(f.getCount());
+        hp.what.setText(f.getWhat());
+        if (hp.names != null) hp.names.setText(f.getNames());
     }
 
     void updateHome(boolean force) {
@@ -1702,38 +1733,23 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         haBusy = true;
         final Context app = getApplicationContext();
         bg.execute(() -> {
-            final HomeAssistant.State st = HomeAssistant.fetch(app);
+            final HaFacts.Snapshot st = HaFacts.fetch(app);
             handler.post(() -> {
                 haBusy = false;
                 // keep showing the last good reading if the server can't be reached for a moment
-                if (st.error == null || haState == null || haState.error != null) haState = st;
+                if (st.getError() == null || haState == null || haState.getError() != null) haState = st;
                 fillHome();
             });
         });
     }
 
+    /** Fresh numbers on the faces: each keeps its fact, or gets the first one if it is gone. */
     void fillHome() {
-        HomeAssistant.State st = haState;
+        List<HaFacts.Fact> fs = HaFacts.display(haState);
         for (HaPage hp : haPages) {
-            if (st == null) {
-                hp.count.setText("…");
-                hp.what.setText(hp.doors ? "doors" : "lights");
-                if (hp.names != null) hp.names.setText("");
-                continue;
-            }
-            if (st.error != null) {
-                hp.count.setText("!");
-                hp.what.setText("home assistant");
-                if (hp.names != null) hp.names.setText(st.error);
-                continue;
-            }
-            List<String> l = hp.doors ? st.doors : st.lights;
-            hp.count.setText(String.valueOf(l.size()));
-            hp.what.setText(hp.doors ? (l.size() == 1 ? "door open" : "doors open")
-                    : (l.size() == 1 ? "light on" : "lights on"));
-            if (hp.names != null) {
-                hp.names.setText(l.isEmpty() ? (hp.doors ? "all closed" : "all off") : TextUtils.join(", ", l));
-            }
+            HaFacts.Fact f = fs.get(0);
+            for (HaFacts.Fact x : fs) if (x.getKey().equals(hp.key)) f = x;
+            fillHaPage(hp, f);
         }
     }
 
@@ -2578,6 +2594,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 l.nextAt = SystemClock.uptimeMillis() + slideGap() + rnd.nextInt(Math.max(500, slideGap() / 2));
                 if (l.idx == 0) NotifTile.INSTANCE.fill(l.pages[1], it);
                 showPage(l, l.idx == 0 ? 1 : 0, true);
+                return;
+            }
+            if (l.home) {
+                liveTurn = (liveTurn + k + 1) % lives.size();
+                l.nextAt = SystemClock.uptimeMillis() + slideGap() + rnd.nextInt(Math.max(500, slideGap() / 6));
+                advanceHome(l);
                 return;
             }
             boolean music = l.pin.key.equals(MUSIC);
