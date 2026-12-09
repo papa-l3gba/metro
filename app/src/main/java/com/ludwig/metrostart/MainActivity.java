@@ -353,6 +353,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     boolean musicIdle = true;
     boolean covers;
     boolean glass;  // modern glass tile style
+    boolean windowTiles; // "wallpaper in tiles": black page, the picture only shows through the tiles
+    Bitmap windowPic;    // the screen-sized picture those tiles show
     boolean modern; // rounded dark cards with a thin coloured contour (new Samsung look)
     String wall;    // background: black, glow, ocean, sunset, aurora, graphite or picture
     Bitmap wallBitmap; // the picture, decoded once at screen size
@@ -448,6 +450,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         covers = sp.getBoolean("covers", true);
         glass = sp.getBoolean("glass", false);
         modern = !glass && sp.getBoolean("modern", false);
+        windowTiles = !glass && !modern && sp.getBoolean("windowTiles", false);
         dockOn = sp.getBoolean("dock", true);
         slideSec = sp.getInt("slideSec", new int[]{20, 12, 7}[Math.max(0, Math.min(2, sp.getInt("liveSpeed", 1)))]);
         badges = sp.getBoolean("badges", true);
@@ -792,7 +795,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     /** Glass tiles redraw the blurred bit of it that is now behind them. */
     void parallax() {
         Parallax.apply(this); // the background drifts slowly behind the tiles
-        if (!glass) return;
+        if (!glass && !windowTiles) return;
         for (int i = 0; i < frosted.size(); i++) frosted.get(i).invalidate();
     }
 
@@ -984,6 +987,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER);
         getWindow().setBackgroundDrawable(new ColorDrawable(system ? Color.TRANSPARENT : Color.BLACK));
         boolean picture = "picture".equals(wall);
+        if (windowTiles && !system) {
+            applyWindowTiles(gen, picture);
+            return;
+        }
+        windowPic = null;
         GradientDrawable grad = wallGradient(wall);
         // glass is see-through like Apple's (Ludwig): on plain black it gets a soft glow to show through
         if (grad == null && glass && !picture && !system) grad = wallGradient("glow");
@@ -1030,6 +1038,40 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         pager.setBackgroundColor(Color.TRANSPARENT);
         startPage.setBackgroundColor(Color.TRANSPARENT);
         appsPage.setBackgroundColor(shows ? 0xE0000000 : Color.TRANSPARENT);
+    }
+
+    /** Wallpaper in tiles: the page stays black and only the tiles show the picture (or gradient). */
+    void applyWindowTiles(final int gen, boolean picture) {
+        frost = null;
+        root.setBackgroundColor(Color.BLACK);
+        bgImage.animate().cancel();
+        bgImage.setImageBitmap(null);
+        bgImage.setVisibility(View.GONE);
+        getWindow().setStatusBarColor(Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        pager.setBackgroundColor(Color.TRANSPARENT);
+        startPage.setBackgroundColor(Color.TRANSPARENT);
+        appsPage.setBackgroundColor(Color.TRANSPARENT);
+        final int W = getResources().getDisplayMetrics().widthPixels;
+        final int H = getResources().getDisplayMetrics().heightPixels;
+        if (picture && wallBitmap != null) {
+            windowPic = wallBitmap;
+        } else if (picture) {
+            final File f = new File(getFilesDir(), "background.jpg");
+            bg.execute(() -> {
+                Bitmap pic = decodeWall(f, W, H);
+                handler.post(() -> {
+                    if (gen != bgGen || pic == null) return;
+                    wallBitmap = pic;
+                    windowPic = pic;
+                    for (int i = 0; i < frosted.size(); i++) frosted.get(i).invalidate();
+                });
+            });
+        } else {
+            GradientDrawable g = wallGradient(wall);
+            windowPic = WallWindow.gradientBitmap(g != null ? g : wallGradient("glow"), W, H);
+        }
+        for (int i = 0; i < frosted.size(); i++) frosted.get(i).invalidate();
     }
 
     void showWall(Bitmap b, boolean fade) {
@@ -1416,7 +1458,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     View makeTile(final Pin pin, int tw, int th) {
         FrameLayout t = new FrameLayout(this);
-        paintTile(t, colorFor(pin.key));
+        paintTile(t, colorFor(pin.key), pin.key);
         // sliding pages must never draw outside their own tile
         t.setClipChildren(true);
         t.setOutlineProvider(glass || modern ? rounded() : ViewOutlineProvider.BOUNDS);
@@ -3960,7 +4002,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (t != null && pin.key.equals(MUSIC) && isWide(pin)) {
             rebuildStart(); // the wide player paints its two halves itself
         } else if (t != null) {
-            paintTile(t, colorFor(pin.key));
+            paintTile(t, colorFor(pin.key), pin.key);
             t.setScaleX(0.97f);
             t.setScaleY(0.97f);
             t.animate().scaleX(1.04f).scaleY(1.04f).setDuration(160).start();
@@ -4323,13 +4365,37 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 if (musicPanel != null) paintTile(musicPanel, colorFor(pin.key));
                 coverBlack(false); // keeps black while the cover moves
             } else {
-                paintTile(v, colorFor(pin.key));
+                paintTile(v, colorFor(pin.key), pin.key);
             }
         }
     }
 
     /** Classic flat Metro colour, or frosted glass that blurs the background behind the tile. */
     void paintTile(View v, int c) {
+        paintTile(v, c, null);
+    }
+
+    /**
+     * Wallpaper in tiles only goes on plain tiles (app icons, clock, battery, folders). Tiles with
+     * their own live pictures (sports, photos, YouTube, music covers, notifications, people,
+     * widgets) keep their colour (Ludwig).
+     */
+    boolean wallInTile(String key) {
+        if (key == null) return false;
+        if (key.equals(MUSIC) || key.equals(PHOTOS) || key.equals(ME) || key.equals(PEOPLE)) return false;
+        if (SportTile.INSTANCE.isTeam(key) || WidgetTiles.isWidget(key)) return false;
+        AppEntry e = byKey.get(key);
+        if (e == null) return true;
+        return !YtSubs.isYouTube(e.pkg, e.label) && !isPlayerApp(e.pkg);
+    }
+
+    void paintTile(View v, int c, String key) {
+        if (windowTiles && !"system".equals(wall) && wallInTile(key)) {
+            v.setBackground(new WallWindowDrawable(v, root, () -> windowPic));
+            if (!frosted.contains(v)) frosted.add(v);
+            return;
+        }
+        if (windowTiles) frosted.remove(v);
         if (modern) {
             v.setBackground(TileLook.INSTANCE.modernBg(c, dp(20), Math.max(1, Math.round(dp(1) * 1.5f))));
             return;
@@ -5388,14 +5454,21 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
         settingsItem(col, "tile style", glass ? "glass, frosted see-through tiles"
                 : modern ? "modern, rounded dark tiles with a coloured contour"
+                : windowTiles ? "wallpaper in tiles, your background shows only through the tiles"
                 : "classic, flat windows phone tiles", 0, () -> {
-            // classic -> glass -> modern -> classic
+            // classic -> glass -> modern -> wallpaper in tiles -> classic
             if (glass) { glass = false; modern = true; }
-            else if (modern) { modern = false; }
+            else if (modern) { modern = false; windowTiles = true; }
+            else if (windowTiles) { windowTiles = false; }
             else { glass = true; }
-            sp.edit().putBoolean("glass", glass).putBoolean("modern", modern).apply();
+            sp.edit().putBoolean("glass", glass).putBoolean("modern", modern).putBoolean("windowTiles", windowTiles).apply();
             // modern sits on AMOLED black; glass keeps your background showing through (Ludwig)
             if (modern && !"black".equals(wall)) { wall = "black"; sp.edit().putString("wall", "black").apply(); }
+            // wallpaper in tiles: use your own picture when you have one (modern had switched to black)
+            if (windowTiles && "black".equals(wall) && new File(getFilesDir(), "background.jpg").exists()) {
+                wall = "picture";
+                sp.edit().putString("wall", "picture").apply();
+            }
             applyBackground();
             rebuildStart();
             animateTilesIn();
@@ -5412,10 +5485,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 setWall(back);
             } else {
                 sp.edit().putString("wallBeforeAmoled", wall).putInt("tileSeeBeforeAmoled", tileAlpha)
-                        .putInt("tileSee", 100).putBoolean("glass", false).putBoolean("modern", false).apply();
+                        .putInt("tileSee", 100).putBoolean("glass", false).putBoolean("modern", false)
+                        .putBoolean("windowTiles", false).apply();
                 tileAlpha = 100;
                 glass = false;
                 modern = false;
+                windowTiles = false;
                 setWall("black");
             }
             rebuildStart();
