@@ -5445,6 +5445,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             sp.edit().putBoolean("glass", glass).putBoolean("modern", modern).putBoolean("windowTiles", windowTiles).apply();
             // modern sits on AMOLED black; glass keeps your background showing through (Ludwig)
             if (modern && !"black".equals(wall)) { wall = "black"; sp.edit().putString("wall", "black").apply(); }
+            // wallpaper in tiles: use your own picture when you have one (modern had switched to black)
+            if (windowTiles && "black".equals(wall) && new File(getFilesDir(), "background.jpg").exists()) {
+                wall = "picture";
+                sp.edit().putString("wall", "picture").apply();
+            }
             applyBackground();
             rebuildStart();
             animateTilesIn();
