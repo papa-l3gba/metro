@@ -736,7 +736,7 @@ object MeTile {
         private val app = TextView(act)
         private val title = TextView(act)
         private val text = TextView(act)
-        // the notification's picture full-bleed behind the text, with a soft dark fade at the bottom
+        // the notification's picture full-bleed behind the text, with a black fade at the bottom
         private val pic = ImageView(act)
         private val fade = View(act)
         private var col: LinearLayout? = null
@@ -749,7 +749,9 @@ object MeTile {
             addView(pic, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             fade.background = android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0x14000000, 0x00000000, 0x66000000, 0xCC000000.toInt()),
+                // a real black fade under the words, like the YouTube tile (Ludwig): clear at the top,
+                // near black at the bottom so the text reads on any picture
+                intArrayOf(0x00000000, 0x26000000, 0xB3000000.toInt(), 0xF0000000.toInt()),
             )
             fade.visibility = View.GONE
             addView(fade, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
