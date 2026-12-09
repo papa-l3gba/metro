@@ -132,6 +132,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         String pkg;
         ComponentName cn;
         Drawable icon;
+        /** True when the chosen icon pack has its own icon for this app. */
+        boolean themed;
     }
 
     static class Pin {
@@ -160,6 +162,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     int accent;
     boolean mixed;
     boolean whiteIcons;
+    /** An icon pack is in use: apps it doesn't cover get a plain white glyph so every tile matches. */
+    boolean packOn;
     int bgMode;      // 0 black, 1 phone wallpaper, 2 my picture
     int tileAlpha;   // tile opacity in percent when a background shows
     boolean motion;  // live tiles slide
@@ -1138,6 +1142,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         glyphCache.clear();
         String packName = sp.getString("iconPack", null);
         IconPack pack = packName == null ? null : IconPack.load(pm, packName);
+        packOn = pack != null;
         Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         for (ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
             String pkg = ri.activityInfo.packageName;
@@ -1149,6 +1154,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             e.label = String.valueOf(ri.loadLabel(pm));
             Drawable themed = pack == null ? null : pack.icon(pkg, ri.activityInfo.name);
             e.icon = themed != null ? themed : ri.loadIcon(pm);
+            e.themed = themed != null;
             apps.add(e);
             byKey.put(e.key, e);
         }
@@ -4677,12 +4683,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     /** onTile: Start tiles follow the tile's own "edit icon" choice; the app list doesn't. */
     void addGlyph(FrameLayout parent, AppEntry e, int g, int gravity, boolean onTile) {
         String ov = onTile ? TileIcons.INSTANCE.override(sp, e.key) : null;
-        String ck = e.key + "@" + g + (ov != null ? ov : whiteIcons ? "w" : "o");
+        boolean wh = IconPackAll.INSTANCE.white(whiteIcons, packOn, e.themed);
+        String ck = e.key + "@" + g + (ov != null ? ov : wh ? "w" : "o");
         Bitmap b;
         if (glyphCache.containsKey(ck)) {
             b = glyphCache.get(ck);
         } else {
-            b = TileIcons.INSTANCE.render(pm, e.icon, g, ov, whiteIcons);
+            b = TileIcons.INSTANCE.render(pm, e.icon, g, ov, wh);
             glyphCache.put(ck, b);
         }
         if (b != null) {
@@ -4882,12 +4889,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (g <= 0) return null;
         for (AppEntry ae : apps) {
             if (!pkg.equals(ae.pkg)) continue;
-            Bitmap b = TileIcons.INSTANCE.render(pm, ae.icon, g, null, whiteIcons);
+            Bitmap b = TileIcons.INSTANCE.render(pm, ae.icon, g, null,
+                    IconPackAll.INSTANCE.white(whiteIcons, packOn, ae.themed));
             if (b != null) return b;
         }
         try {
             // not in the app list (Samsung Weather can be hidden): its own icon
-            return TileIcons.INSTANCE.render(pm, pm.getApplicationIcon(pkg), g, null, whiteIcons);
+            return TileIcons.INSTANCE.render(pm, pm.getApplicationIcon(pkg), g, null, whiteIcons || packOn);
         } catch (Exception ignored) {
         }
         // nothing to show: a plain card, never a stretched picture of the clock
@@ -5620,20 +5628,34 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             names.add("none (app icons)");
             for (java.util.Map.Entry<String, String> en : packs.entrySet()) {
                 ids.add(en.getKey());
-                names.add(en.getValue());
+                names.add(en.getValue() + " on all tiles");
             }
             List<Runnable> acts = new ArrayList<>();
             for (int i = 0; i < ids.size(); i++) {
                 final int k = i;
                 acts.add(() -> {
                     if (ids.get(k) == null) sp.edit().remove("iconPack").apply();
-                    else sp.edit().putString("iconPack", ids.get(k)).apply();
+                    else {
+                        sp.edit().putString("iconPack", ids.get(k)).apply();
+                        // every tile follows the pack; the tiles' own icon choices are kept for "undo"
+                        IconPackAll.INSTANCE.applyToAll(sp);
+                    }
                     if (ids.get(k) != null && whiteIcons) {
                         // packs are drawn in colour: show them as they are
                         whiteIcons = false;
                         sp.edit().putBoolean("whiteIcons", false).apply();
                     }
                     loadApps();
+                    rebuildStart();
+                    rebuildAll();
+                    refresh.run();
+                });
+            }
+            if (IconPackAll.INSTANCE.canUndo(sp)) {
+                names.add("undo: bring back my own tile icons");
+                acts.add(() -> {
+                    IconPackAll.INSTANCE.undo(sp);
+                    glyphCache.clear();
                     rebuildStart();
                     rebuildAll();
                     refresh.run();

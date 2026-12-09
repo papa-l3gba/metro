@@ -43,6 +43,7 @@ final class IconPack {
     final String pkg;
     final Resources res;
     final Map<String, String> map = new HashMap<>(); // "pkg/cls" -> drawable name
+    final Map<String, String> byPkg = new HashMap<>(); // "pkg" -> first drawable listed for that app
 
     private IconPack(String pkg, Resources res) {
         this.pkg = pkg;
@@ -75,6 +76,8 @@ final class IconPack {
                 if (a < 0 || b <= a) continue;
                 String cn = comp.substring(a + 1, b);
                 if (!p.map.containsKey(cn)) p.map.put(cn, draw);
+                int sl = cn.indexOf('/');
+                if (sl > 0 && !p.byPkg.containsKey(cn.substring(0, sl))) p.byPkg.put(cn.substring(0, sl), draw);
             }
             return p;
         } catch (Exception e) {
@@ -86,6 +89,7 @@ final class IconPack {
     Drawable icon(String pkgName, String cls) {
         String name = map.get(pkgName + "/" + cls);
         if (name == null && cls.startsWith(pkgName)) name = map.get(pkgName + "/" + cls.substring(pkgName.length()));
+        if (name == null) name = byPkg.get(pkgName); // same app, launcher activity renamed since the pack was made
         if (name == null) return null;
         try {
             int id = res.getIdentifier(name, "drawable", pkg);
