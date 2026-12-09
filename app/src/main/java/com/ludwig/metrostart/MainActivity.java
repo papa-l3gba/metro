@@ -2028,12 +2028,16 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         LinearLayout text = new LinearLayout(this);
         text.setOrientation(LinearLayout.VERTICAL);
         // Windows Phone music tile: song in light type, artist softer, the app's name small
-        musicSource = label("", 12);
+        // bigger song text, without font padding so the card keeps its layout (Ludwig: too small)
+        musicSource = label("", wide ? 13 : 12);
+        musicSource.setIncludeFontPadding(false);
         musicSource.setAlpha(0.7f);
         musicSource.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-        musicTitle = label("", wide ? 21 : 14);
+        musicTitle = label("", wide ? 25 : 18);
+        musicTitle.setIncludeFontPadding(false);
         musicTitle.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-        musicArtist = label("", wide ? 15 : 11);
+        musicArtist = label("", wide ? 18 : 14);
+        musicArtist.setIncludeFontPadding(false);
         musicArtist.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         musicArtist.setAlpha(0.8f);
 
@@ -2179,10 +2183,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             col.setOrientation(LinearLayout.VERTICAL);
             col.setGravity(Gravity.BOTTOM);
             col.setPadding(h + dp(10), dp(8), dp(10), dp(8));
-            ti = text(17, false);
-            ar = text(13, true);
+            ti = text(21, false);
+            ar = text(16, true);
             ar.setAlpha(0.85f);
-            TextView src = label(e.label, 11);
+            TextView src = label(e.label, 13);
             src.setAlpha(0.7f);
             col.addView(ti);
             col.addView(ar);
@@ -2199,8 +2203,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 col.setOrientation(LinearLayout.VERTICAL);
                 col.setGravity(Gravity.BOTTOM);
                 col.setPadding(dp(8), dp(6), dp(8), dp(6));
-                ti = text(13, false);
-                ar = text(11, true);
+                ti = text(17, false);
+                ar = text(14, true);
                 ar.setAlpha(0.85f);
                 col.addView(ti);
                 col.addView(ar);
