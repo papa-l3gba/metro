@@ -4771,22 +4771,20 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     View letterRow(char ch) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(18), 0, dp(6));
+        row.setPadding(0, dp(12), 0, dp(4));
         TextView box = new TextView(this);
         box.setText(String.valueOf(ch).toLowerCase(Locale.ROOT));
         box.setTextColor(accent); // follows the live accent (album cover too), like the tiles
-        // big Windows Phone letter: fills the square, sits on its bottom-left corner
-        box.setTextSize(42);
-        box.setIncludeFontPadding(false);
+        box.setTextSize(26);
         box.setGravity(Gravity.BOTTOM | Gravity.START);
-        box.setPadding(dp(7), 0, 0, dp(4));
+        box.setPadding(dp(6), 0, 0, dp(2));
         box.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         GradientDrawable border = new GradientDrawable();
         border.setStroke(dp(2), accent);
         box.setBackground(border);
         box.setTag("letter");
         box.setOnClickListener(v -> showJumpGrid());
-        row.addView(box, new LinearLayout.LayoutParams(dp(62), dp(62)));
+        row.addView(box, new LinearLayout.LayoutParams(dp(50), dp(50)));
         return row;
     }
 
