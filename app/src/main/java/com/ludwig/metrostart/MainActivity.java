@@ -1458,7 +1458,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     View makeTile(final Pin pin, int tw, int th) {
         FrameLayout t = new FrameLayout(this);
-        paintTile(t, colorFor(pin.key));
+        paintTile(t, colorFor(pin.key), pin.key);
         // sliding pages must never draw outside their own tile
         t.setClipChildren(true);
         t.setOutlineProvider(glass || modern ? rounded() : ViewOutlineProvider.BOUNDS);
@@ -4002,7 +4002,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (t != null && pin.key.equals(MUSIC) && isWide(pin)) {
             rebuildStart(); // the wide player paints its two halves itself
         } else if (t != null) {
-            paintTile(t, colorFor(pin.key));
+            paintTile(t, colorFor(pin.key), pin.key);
             t.setScaleX(0.97f);
             t.setScaleY(0.97f);
             t.animate().scaleX(1.04f).scaleY(1.04f).setDuration(160).start();
@@ -4365,18 +4365,37 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 if (musicPanel != null) paintTile(musicPanel, colorFor(pin.key));
                 coverBlack(false); // keeps black while the cover moves
             } else {
-                paintTile(v, colorFor(pin.key));
+                paintTile(v, colorFor(pin.key), pin.key);
             }
         }
     }
 
     /** Classic flat Metro colour, or frosted glass that blurs the background behind the tile. */
     void paintTile(View v, int c) {
-        if (windowTiles && !"system".equals(wall)) {
+        paintTile(v, c, null);
+    }
+
+    /**
+     * Wallpaper in tiles only goes on plain tiles (app icons, clock, battery, folders). Tiles with
+     * their own live pictures (sports, photos, YouTube, music covers, notifications, people,
+     * widgets) keep their colour (Ludwig).
+     */
+    boolean wallInTile(String key) {
+        if (key == null) return false;
+        if (key.equals(MUSIC) || key.equals(PHOTOS) || key.equals(ME) || key.equals(PEOPLE)) return false;
+        if (SportTile.INSTANCE.isTeam(key) || WidgetTiles.isWidget(key)) return false;
+        AppEntry e = byKey.get(key);
+        if (e == null) return true;
+        return !YtSubs.isYouTube(e.pkg, e.label) && !isPlayerApp(e.pkg);
+    }
+
+    void paintTile(View v, int c, String key) {
+        if (windowTiles && !"system".equals(wall) && wallInTile(key)) {
             v.setBackground(new WallWindowDrawable(v, root, () -> windowPic));
             if (!frosted.contains(v)) frosted.add(v);
             return;
         }
+        if (windowTiles) frosted.remove(v);
         if (modern) {
             v.setBackground(TileLook.INSTANCE.modernBg(c, dp(20), Math.max(1, Math.round(dp(1) * 1.5f))));
             return;
