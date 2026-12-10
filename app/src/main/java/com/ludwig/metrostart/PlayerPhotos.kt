@@ -168,7 +168,10 @@ object PlayerPhotos {
         val src = sp.getString("s_$key", null)
         if (src == SRC_DB || src == SRC_ESPN) return false
         // the index already tried TheSportsDB for this player (found it, or knows it has nothing)
-        if (indexNone?.has(key) == true || indexFaces?.has(key) == true) return false
+        // only a usable index face (ESPN headshot or cutout) makes the lookup pointless; old indexes
+        // still list Wikipedia pictures ("w:"), which the phone no longer shows, so look those up here
+        val entry = indexFaces?.optString(key).orEmpty()
+        if (entry == "e" || entry.startsWith("c:")) return false
         if (sp.getString("u_$key", null) == NONE && System.currentTimeMillis() - sp.getLong("t_$key", 0L) < RETRY_NONE_MS) return false
         return true
     }
