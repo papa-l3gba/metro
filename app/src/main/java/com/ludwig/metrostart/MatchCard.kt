@@ -24,6 +24,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Date
@@ -57,6 +58,12 @@ object MatchCard {
         val yellow: Boolean,
         val red: Boolean,
         val subOut: Boolean,
+        /** "Forward", "Goalkeeper"… */
+        val posName: String,
+        /** This match: (label, value) of everything ESPN counted for the player that isn't zero. */
+        val stats: List<Pair<String, String>>,
+        val subMinute: String,
+        val subIn: Boolean,
     )
 
     private class Lineup(val formation: String?, val starters: List<Player>, val bench: List<Player>)
@@ -72,7 +79,14 @@ object MatchCard {
         val home: Lineup?,
         val away: Lineup?,
         val stats: List<Triple<String, String, String>>,
+        val referee: String?,
+        val attendance: Int,
+        /** Last five results per side: home first. */
+        val homeForm: List<Form>,
+        val awayForm: List<Form>,
     )
+
+    private class Form(val result: String, val opponent: String, val score: String, val home: Boolean)
 
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -98,9 +112,10 @@ object MatchCard {
         val scroll = ScrollView(act)
         scroll.isVerticalScrollBarEnabled = false
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
+        underStatusBar(act, scroll)
         val col = LinearLayout(act)
         col.orientation = LinearLayout.VERTICAL
-        col.setPadding(dp(22), dp(36), dp(22), dp(28))
+        col.setPadding(dp(22), dp(16), dp(22), dp(28))
         scroll.addView(col)
 
         col.addView(text(act, m.league.name.uppercase(Locale.getDefault()), 14f, false).also { it.alpha = 0.7f })
@@ -114,10 +129,6 @@ object MatchCard {
         state.setPadding(0, dp(8), 0, 0)
         state.setTextColor(if (m.state == "in") act.accent else MainActivity.DIM_TEXT)
         col.addView(state)
-        val venue = text(act, "", 14f, true)
-        venue.setTextColor(MainActivity.DIM_TEXT)
-        venue.visibility = View.GONE
-        col.addView(venue)
 
         val body = LinearLayout(act)
         body.orientation = LinearLayout.VERTICAL
@@ -163,7 +174,6 @@ object MatchCard {
                             val st = info.state ?: m.state
                             state.text = stateText(act, st, info.detail ?: m.detail, info.clock ?: m.clock, m.start)
                             state.setTextColor(if (st == "in") act.accent else MainActivity.DIM_TEXT)
-                            info.venue?.let { venue.text = it.lowercase(Locale.getDefault()); venue.visibility = View.VISIBLE }
                             fill(act, body, info, m)
                             live = st == "in"
                         }
@@ -231,6 +241,10 @@ object MatchCard {
             type?.optString("shortDetail")?.takeIf { it.isNotBlank() },
             comp?.optJSONObject("status")?.optString("displayClock")?.takeIf { it.isNotBlank() },
             hs, aws, venue, events, home, away, stats(root, m),
+            root.optJSONObject("gameInfo")?.optJSONArray("officials")?.optJSONObject(0)
+                ?.let { it.optString("displayName").ifBlank { it.optString("fullName") } }?.takeIf { it.isNotBlank() },
+            root.optJSONObject("gameInfo")?.optInt("attendance", 0) ?: 0,
+            form(root, m.home.id), form(root, m.away.id),
         )
     }
 
@@ -351,11 +365,54 @@ object MatchCard {
             val pl = Player(
                 a.optString("id"), p.optString("jersey"), name, shortName(a, name), pos, order, starter,
                 marks, goals, assists, yellow, red, subOut && starter,
+                p.optJSONObject("position")?.optString("displayName").orEmpty(),
+                playerStats(p.optJSONArray("stats")), subMinute, subIn && !starter,
             )
             if (starter) starters.add(pl) else if (subIn) bench.add(pl)
         }
         if (starters.isEmpty()) return null
         return Lineup(r.optString("formation").takeIf { it.isNotBlank() }, starters.sortedBy { it.order }, bench)
+    }
+
+    private fun playerStats(arr: JSONArray?): List<Pair<String, String>> {
+        if (arr == null) return emptyList()
+        val out = ArrayList<Pair<String, String>>()
+        for (i in 0 until arr.length()) {
+            val st = arr.optJSONObject(i) ?: continue
+            val n = st.optString("name")
+            if (n == "appearances" || n == "subIns") continue
+            val v = st.optString("displayValue")
+            if (v.isBlank() || v == "0" || v == "0.0" || v == "-") continue
+            val label = st.optString("displayName").ifBlank { st.optString("shortDisplayName") }.ifBlank { n }
+            out.add(label.lowercase(Locale.getDefault()) to v)
+        }
+        return out
+    }
+
+    private fun form(root: JSONObject, teamId: String): List<Form> {
+        val arr = root.optJSONArray("lastFiveGames") ?: return emptyList()
+        for (i in 0 until arr.length()) {
+            val t = arr.optJSONObject(i) ?: continue
+            if (t.optJSONObject("team")?.optString("id") != teamId) continue
+            val evs = t.optJSONArray("events") ?: return emptyList()
+            val out = ArrayList<Form>()
+            for (k in 0 until evs.length()) {
+                val e = evs.optJSONObject(k) ?: continue
+                val r = e.optString("gameResult").uppercase(Locale.ROOT).take(1)
+                if (r.isBlank()) continue
+                val opp = e.optJSONObject("opponent")
+                out.add(
+                    Form(
+                        r,
+                        opp?.optString("displayName").orEmpty().ifBlank { opp?.optString("abbreviation").orEmpty() },
+                        e.optString("score"),
+                        e.optString("atVs") != "@",
+                    ),
+                )
+            }
+            return out
+        }
+        return emptyList()
     }
 
     /** "Kylian Mbappé" -> "K. Mbappé"; one-word names stay as they are. */
@@ -459,18 +516,27 @@ object MatchCard {
         if (info.stats.isNotEmpty()) {
             any = true
             body.addView(section(act, "stats"))
-            for ((label, hv, av) in info.stats) {
+            for ((label, hv, av) in info.stats) body.addView(statBar(act, label, hv, av))
+        }
+
+        if (info.homeForm.isNotEmpty() || info.awayForm.isNotEmpty()) {
+            any = true
+            body.addView(section(act, "form"))
+            body.addView(formRow(act, m.home.name, info.homeForm))
+            body.addView(formRow(act, m.away.name, info.awayForm))
+        }
+
+        val facts = ArrayList<Pair<String, String>>()
+        info.venue?.let { facts.add("stadium" to it) }
+        info.referee?.let { facts.add("referee" to it) }
+        if (info.attendance > 0) facts.add("crowd" to String.format(Locale.getDefault(), "%,d", info.attendance))
+        if (facts.isNotEmpty()) {
+            body.addView(section(act, "match info"))
+            for ((k, v) in facts) {
                 val row = LinearLayout(act)
-                row.gravity = Gravity.CENTER_VERTICAL
-                row.setPadding(0, dp(5), 0, dp(5))
-                row.addView(text(act, hv, 18f, false), LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT))
-                val mid = text(act, label, 15f, true)
-                mid.gravity = Gravity.CENTER
-                mid.setTextColor(MainActivity.DIM_TEXT)
-                row.addView(mid, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                val r = text(act, av, 18f, false)
-                r.gravity = Gravity.END
-                row.addView(r, LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT))
+                row.setPadding(0, dp(4), 0, dp(4))
+                row.addView(text(act, k, 15f, true).also { it.setTextColor(MainActivity.DIM_TEXT) }, LinearLayout.LayoutParams(dp(90), ViewGroup.LayoutParams.WRAP_CONTENT))
+                row.addView(text(act, v, 16f, true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 body.addView(row)
             }
         }
@@ -623,6 +689,155 @@ object MatchCard {
         typeface = Typeface.create(if (light) "sans-serif-light" else "sans-serif", Typeface.NORMAL)
     }
 
+    /** A stat with both values and a split bar under it: home in the accent, away in white. */
+    private fun statBar(act: MainActivity, label: String, hv: String, av: String): View {
+        val d = act.density
+        fun dp(v: Int) = (v * d).toInt()
+        val box = LinearLayout(act)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(0, dp(6), 0, dp(6))
+        val row = LinearLayout(act)
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.addView(text(act, hv, 18f, false), LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT))
+        val mid = text(act, label, 15f, true)
+        mid.gravity = Gravity.CENTER
+        mid.setTextColor(MainActivity.DIM_TEXT)
+        row.addView(mid, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val r = text(act, av, 18f, false)
+        r.gravity = Gravity.END
+        row.addView(r, LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT))
+        box.addView(row)
+        val h = hv.filter { it.isDigit() || it == '.' }.toFloatOrNull() ?: 0f
+        val a = av.filter { it.isDigit() || it == '.' }.toFloatOrNull() ?: 0f
+        if (h + a > 0f) {
+            val bar = LinearLayout(act)
+            bar.setPadding(0, dp(4), 0, 0)
+            val left = View(act).apply { setBackgroundColor(act.accent) }
+            val right = View(act).apply { setBackgroundColor(0xCCFFFFFF.toInt()) }
+            bar.addView(left, LinearLayout.LayoutParams(0, dp(4), h).apply { rightMargin = dp(3) })
+            bar.addView(right, LinearLayout.LayoutParams(0, dp(4), a))
+            box.addView(bar)
+        }
+        return box
+    }
+
+    /** Team name, then its last results as W/D/L squares, oldest first; tap a square for the game. */
+    private fun formRow(act: MainActivity, team: String, games: List<Form>): View {
+        val d = act.density
+        fun dp(v: Int) = (v * d).toInt()
+        val row = LinearLayout(act)
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setPadding(0, dp(6), 0, dp(6))
+        row.addView(text(act, team, 17f, true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        for (g in games) {
+            val sq = TextView(act)
+            sq.text = g.result
+            sq.gravity = Gravity.CENTER
+            sq.textSize = 13f
+            sq.typeface = Typeface.DEFAULT_BOLD
+            sq.setTextColor(Color.WHITE)
+            sq.background = GradientDrawable().apply {
+                cornerRadius = 3 * d
+                setColor(
+                    when (g.result) {
+                        "W" -> 0xFF2E7D32.toInt()
+                        "L" -> 0xFFC62828.toInt()
+                        else -> 0xFF616161.toInt()
+                    },
+                )
+            }
+            sq.setOnClickListener {
+                Toast.makeText(act, "${g.score} ${if (g.home) "vs" else "at"} ${g.opponent}", Toast.LENGTH_SHORT).show()
+            }
+            row.addView(sq, LinearLayout.LayoutParams(dp(24), dp(24)).apply { leftMargin = dp(4) })
+        }
+        return row
+    }
+
+    /** Tap a player on the pitch: the face, who they are, and what they did in this match. */
+    private fun playerCard(act: MainActivity, p: Player, team: String) {
+        val d = act.density
+        fun dp(v: Int) = (v * d).toInt()
+        val dlg = Dialog(act, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dlg.window?.setBackgroundDrawable(ColorDrawable(Color.BLACK))
+        val scroll = ScrollView(act)
+        scroll.isVerticalScrollBarEnabled = false
+        scroll.overScrollMode = View.OVER_SCROLL_NEVER
+        underStatusBar(act, scroll)
+        val col = LinearLayout(act)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(22), dp(20), dp(22), dp(28))
+        scroll.addView(col)
+
+        col.addView(text(act, team.uppercase(Locale.getDefault()), 14f, false).also { it.alpha = 0.7f })
+        val face = FrameLayout(act)
+        val num = TextView(act)
+        num.text = p.jersey
+        num.gravity = Gravity.CENTER
+        num.textSize = 40f
+        num.setTextColor(Color.WHITE)
+        num.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF1F3D2A.toInt()) }
+        face.addView(num, FrameLayout.LayoutParams(dp(128), dp(128)))
+        val img = ImageView(act)
+        img.scaleType = ImageView.ScaleType.CENTER_CROP
+        img.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFDADADA.toInt()) }
+        img.clipToOutline = true
+        img.visibility = View.INVISIBLE
+        face.addView(img, FrameLayout.LayoutParams(dp(128), dp(128)))
+        loadPhoto(act, p, team, img, num)
+        col.addView(face, LinearLayout.LayoutParams(dp(128), dp(128)).apply { topMargin = dp(16); bottomMargin = dp(12) })
+
+        col.addView(text(act, p.name, 34f, true).also { it.setSingleLine(false) })
+        val who = listOf("#${p.jersey}".takeIf { p.jersey.isNotBlank() }, p.posName.lowercase(Locale.getDefault()).takeIf { it.isNotBlank() })
+            .filterNotNull().joinToString(" · ")
+        if (who.isNotBlank()) col.addView(text(act, who, 18f, true).also { it.setTextColor(MainActivity.DIM_TEXT) })
+
+        val did = ArrayList<String>()
+        if (p.goals > 0) did.add(if (p.goals == 1) "⚽ goal" else "⚽ ${p.goals} goals")
+        if (p.assists > 0) did.add(if (p.assists == 1) "\uD83D\uDC5F assist" else "\uD83D\uDC5F ${p.assists} assists")
+        if (p.red) did.add("\uD83D\uDFE5 red card") else if (p.yellow) did.add("\uD83D\uDFE8 yellow card")
+        if (p.subOut) did.add("↓ off" + (if (p.subMinute.isNotBlank()) " ${p.subMinute}" else ""))
+        if (p.subIn) did.add("↑ on" + (if (p.subMinute.isNotBlank()) " ${p.subMinute}" else ""))
+        if (did.isNotEmpty()) {
+            col.addView(section(act, "this match"))
+            for (t in did) col.addView(text(act, t, 18f, true).also { it.setPadding(0, dp(3), 0, dp(3)) })
+        }
+        if (p.stats.isNotEmpty()) {
+            col.addView(section(act, "stats"))
+            for ((k, v) in p.stats) {
+                val row = LinearLayout(act)
+                row.setPadding(0, dp(5), 0, dp(5))
+                row.addView(text(act, k, 17f, true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(text(act, v, 18f, false))
+                col.addView(row)
+            }
+        }
+        val google = text(act, "search on google", 18f, false)
+        google.setTextColor(act.accent)
+        google.setPadding(0, dp(26), 0, dp(10))
+        google.setOnClickListener {
+            act.startFrom(
+                android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(p.name)))
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                null, "no browser found",
+            )
+        }
+        col.addView(google)
+
+        dlg.setContentView(scroll, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        dlg.show()
+        CardMotion.rise(scroll)
+    }
+
+    /** Keeps a full-screen card's scrolling content below the status bar instead of sliding under it. */
+    private fun underStatusBar(act: MainActivity, scroll: ScrollView) {
+        val id = act.resources.getIdentifier("status_bar_height", "dimen", "android")
+        val top = if (id > 0) act.resources.getDimensionPixelSize(id) else (24 * act.density).toInt()
+        scroll.setPadding(0, top, 0, 0)
+        scroll.clipToPadding = true
+    }
+
     // ------------------------------------------------------------------ the pitch
 
 
@@ -682,14 +897,14 @@ object MatchCard {
         top.orientation = LinearLayout.VERTICAL
         top.background = PitchHalf(d, goalAtTop = true)
         top.setPadding(0, dp(8), 0, dp(4))
-        for (line in hl) top.addView(pitchRow(act, line.reversed()))
+        for (line in hl) top.addView(pitchRow(act, line.reversed(), m.home.name))
         box.addView(top)
         // away: keeper at the bottom, attacking up
         val bottom = LinearLayout(act)
         bottom.orientation = LinearLayout.VERTICAL
         bottom.background = PitchHalf(d, goalAtTop = false)
         bottom.setPadding(0, dp(4), 0, dp(8))
-        for (line in al.reversed()) bottom.addView(pitchRow(act, line))
+        for (line in al.reversed()) bottom.addView(pitchRow(act, line, m.away.name))
         box.addView(bottom)
         box.addView(teamHead(act, m.away.name, a.formation))
         return box
@@ -705,16 +920,16 @@ object MatchCard {
         return row
     }
 
-    private fun pitchRow(act: MainActivity, line: List<Player>): View {
+    private fun pitchRow(act: MainActivity, line: List<Player>, team: String): View {
         val row = LinearLayout(act)
         row.gravity = Gravity.CENTER
         row.setPadding(0, (6 * act.density).toInt(), 0, (6 * act.density).toInt())
-        for (p in line) row.addView(pitchPlayer(act, p), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        for (p in line) row.addView(pitchPlayer(act, p, team), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         return row
     }
 
     /** One player on the pitch: round photo (or shirt number), badges for goals, assists, cards, off; name under. */
-    private fun pitchPlayer(act: MainActivity, p: Player): View {
+    private fun pitchPlayer(act: MainActivity, p: Player, team: String): View {
         val d = act.density
         fun dp(v: Int) = (v * d).toInt()
         val cell = LinearLayout(act)
@@ -736,7 +951,8 @@ object MatchCard {
         img.clipToOutline = true
         img.visibility = View.INVISIBLE
         face.addView(img, FrameLayout.LayoutParams(ring, ring, Gravity.CENTER))
-        loadPhoto(act, p, img, num)
+        loadPhoto(act, p, team, img, num)
+        cell.setOnClickListener { playerCard(act, p, team) }
 
         fun badge(v: View, g: Int, w: Int, h: Int) = face.addView(v, FrameLayout.LayoutParams(w, h, g))
         if (p.subOut) {
@@ -791,10 +1007,10 @@ object MatchCard {
     }
 
     /** The player's face from the first source that has one; players without one keep their shirt number. */
-    private fun loadPhoto(act: MainActivity, p: Player, into: ImageView, num: TextView) {
+    private fun loadPhoto(act: MainActivity, p: Player, team: String, into: ImageView, num: TextView) {
         val key = p.id.ifBlank { p.name }
         into.tag = key
-        PlayerPhotos.load(act, p.id, p.name) { bmp ->
+        PlayerPhotos.load(act, p.id, p.name, team) { bmp ->
             if (bmp != null && into.tag == key) {
                 into.setImageBitmap(bmp)
                 into.visibility = View.VISIBLE
