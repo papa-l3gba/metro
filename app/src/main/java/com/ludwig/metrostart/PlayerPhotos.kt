@@ -26,25 +26,22 @@ import java.util.concurrent.TimeUnit
  *    TheSportsDB lookups there instead of on the phone. The app downloads it twice a day and
  *    then loads every face straight from the picture hosts, all at once.
  *
- * 1. Right away, from sources with no rate limit: the face saved on the phone, else ESPN's
- *    headshot by player id, else the picture of the player's own Wikipedia page (only when the
- *    page title is the player's full name: a wrong face is worse than the shirt number).
- * 2. Then, in the background, TheSportsDB's studio cutout by exact name, which replaces a
- *    Wikipedia picture or fills a gap. Its free key allows 30 lookups a minute, so these go one
- *    at a time 2.2 s apart, and the players of the card on screen go before squads fetched ahead.
- *
- * Every face is saved on the phone (files/faces2; build 306-308 faces in files/faces are dropped), with where it came from, so the next visit
- * shows it at once and only Wikipedia stand-ins are upgraded later.
+ * Only pictures in the player's current kit (Ludwig: every face should wear the team's jersey):
+ * 1. Right away: the face saved on the phone, else the index's cutout, else ESPN's headshot.
+ * 2. Then, in the background, TheSportsDB's studio cutout by exact name for players the index
+ *    has not reached. Its free key allows 30 lookups a minute, so these go one at a time 2.2 s
+ *    apart, and the players of the card on screen go before squads fetched ahead.
+ * Until a cutout is found the shirt number shows. Faces are saved in files/faces3 (older
+ * folders held Wikipedia pictures in old kits and are deleted).
  */
 object PlayerPhotos {
 
-    /** v4: drops every "no face" saved by builds 301 to 308, whose lookups were refused or starved. */
-    private const val PREFS = "player_photos_v4"
+    /** v5: forgets the Wikipedia faces saved before (old clubs' kits). */
+    private const val PREFS = "player_photos_v5"
     private const val NONE = "-"
     private const val RETRY_NONE_MS = 3 * 24 * 3_600_000L
     private const val SRC_ESPN = "espn"
     private const val SRC_DB = "db"
-    private const val SRC_WIKI = "wiki"
     private const val BROWSER_UA =
         "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
     private const val WIKI_UA = "FenetresLauncher/1.2 (Android home screen app)"
@@ -69,7 +66,12 @@ object PlayerPhotos {
         val app = ctx.applicationContext
         if (!cleaned) {
             cleaned = true
-            fast.execute { runCatching { File(app.filesDir, "faces").deleteRecursively() } }
+            fast.execute {
+                runCatching {
+                    File(app.filesDir, "faces").deleteRecursively()
+                    File(app.filesDir, "faces2").deleteRecursively() // held Wikipedia pictures in old kits
+                }
+            }
         }
         val key = keyOf(espnId, name)
         val list = waiting[key]
@@ -133,7 +135,7 @@ object PlayerPhotos {
 
     // ------------------------------------------------------------------ step 1: no rate limit
 
-    /** Blocking: saved face, else ESPN headshot, else Wikipedia. Saves what it finds. */
+    /** Blocking: saved face, else the index's cutout, else ESPN headshot. Saves what it finds. */
     private fun quick(app: Context, espnId: String, name: String): Bitmap? {
         val key = keyOf(espnId, name)
         readDisk(app, key)?.let { return it }
@@ -142,12 +144,12 @@ object PlayerPhotos {
             val entry = index(app)?.optString(espnId).orEmpty()
             val url = when {
                 entry == "e" -> "https://a.espncdn.com/i/headshots/soccer/players/full/$espnId.png"
-                entry.startsWith("c:") || entry.startsWith("t:") -> R2 + entry.substring(2)
-                entry.startsWith("w:") -> entry.substring(2)
+                // studio cutouts only: older indexes may still hold Wikipedia ("w:") or action photos ("t:")
+                entry.startsWith("c:") -> R2 + entry.substring(2)
                 else -> null
             }
             if (url != null) {
-                fetch(url)?.let { b -> return keep(app, key, b, if (entry.startsWith("w:")) SRC_WIKI else SRC_DB) }
+                fetch(url)?.let { b -> return keep(app, key, b, SRC_DB) }
             }
         }
         if (espnId.isNotBlank()) {
@@ -155,11 +157,12 @@ object PlayerPhotos {
                 return keep(app, key, b, SRC_ESPN)
             }
         }
-        wikipedia(name)?.let { url -> fetch(url)?.let { b -> return keep(app, key, b, SRC_WIKI) } }
+        // no Wikipedia pictures: they often show an old club or the national team (Ludwig wants the
+        // current jersey everywhere), so until a cutout is found the shirt number shows
         return null
     }
 
-    /** A TheSportsDB lookup is still worth it: no face, or only a Wikipedia one, and no recent "not there". */
+    /** A TheSportsDB lookup is still worth it: no face yet, and no recent "not there". */
     private fun needsUpgrade(app: Context, key: String): Boolean {
         val sp = prefs(app)
         val src = sp.getString("s_$key", null)
@@ -269,7 +272,6 @@ object PlayerPhotos {
             val nickname = !theirs.contains(' ') && theirs.length >= 3 && theirs in want.split(" ") && sameClub(team, p.optString("strTeam"))
             if (theirs != want && !nickname) continue
             p.optString("strCutout").takeIf { it.startsWith("http") }?.let { out.add(it) }
-            p.optString("strThumb").takeIf { it.startsWith("http") }?.let { out.add(it) }
             if (out.isNotEmpty()) break
         }
         return out
@@ -343,33 +345,6 @@ object PlayerPhotos {
 
     // ------------------------------------------------------------------ sources and helpers
 
-    /**
-     * The picture on the player's own English Wikipedia page. Only taken when the page title is
-     * the full name (optionally with "(footballer…)" after it); one-word names are skipped,
-     * since "Pepê" would match a different Pepe.
-     */
-    private fun wikipedia(name: String): String? {
-        val want = key(name)
-        if (!want.contains(' ')) return null
-        val (code, body) = get(
-            "https://en.wikipedia.org/w/api.php?action=query&format=json&redirects=1&generator=search&gsrlimit=3" +
-                "&prop=pageimages&piprop=thumbnail&pithumbsize=300&gsrsearch=" + Uri.encode("$name footballer"),
-            WIKI_UA,
-        )
-        if (code != 200 || body == null) return null
-        val pages = runCatching { JSONObject(body).optJSONObject("query")?.optJSONObject("pages") }.getOrNull() ?: return null
-        val keys = pages.keys()
-        while (keys.hasNext()) {
-            val page = pages.optJSONObject(keys.next()) ?: continue
-            val title = key(page.optString("title"))
-            if (title != want && !title.startsWith("$want footballer")) continue
-            val src = page.optJSONObject("thumbnail")?.optString("source")
-            if (!src.isNullOrBlank()) return src
-        }
-        return null
-    }
-
-    /** "Real Madrid" and "Real Madrid CF", "Man United" and "Manchester United". */
     private fun sameClub(a: String, b: String): Boolean {
         val x = key(a).replace(Regex("\\b(fc|cf|afc|sc|ac)\\b"), "").replace(" ", "")
         val y = key(b).replace(Regex("\\b(fc|cf|afc|sc|ac)\\b"), "").replace(" ", "")
@@ -426,7 +401,7 @@ object PlayerPhotos {
     }
 
     private fun diskFile(app: Context, key: String): File =
-        File(File(app.filesDir, "faces2"), key.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".png")
+        File(File(app.filesDir, "faces3"), key.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".png")
 
     private fun readDisk(app: Context, key: String): Bitmap? {
         val f = diskFile(app, key)
