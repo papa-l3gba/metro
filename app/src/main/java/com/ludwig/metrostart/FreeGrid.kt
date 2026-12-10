@@ -4,8 +4,9 @@ import android.content.SharedPreferences
 
 /**
  * Windows Phone style free placement: every tile keeps its own grid spot (row, column), so a
- * tile can be dropped anywhere on Start. Tiles it lands on slide down out of its way, and
- * tiles that end up with nothing above them float up, so nothing hangs in mid air.
+ * tile can be dropped anywhere on Start. Tiles it lands on step aside in their row or swap
+ * into the spot it left; only when there is no room do they slide down. Other tiles stay put,
+ * and only fully empty rows get closed.
  *  - medium and bigger tiles still sit on the 2x2 block grid, small tiles on any cell
  *  - the first time (or after the column count changes) the spots come from [TilePacker]
  *  - a newly pinned tile takes the first free spot that fits it
@@ -76,7 +77,10 @@ object FreeGrid {
         lastTarget = target
         val given = HashMap(b)
         given[key] = target
-        val out = resolve(keys, spans, cols, given, key)
+        // tiles it lands on first try to step aside in their own row or take the spot it left
+        // (a swap), so nothing below moves; only when there is no room do they slide down
+        val swapped = trySwap(keys, spans, cols, given, i, b[key])
+        val out = resolve(keys, spans, cols, swapped ?: given, key)
         var changed = false
         keys.forEachIndexed { j, k ->
             val old = pos[k]
@@ -123,6 +127,50 @@ object FreeGrid {
             while (rows.size < r + h) rows.add(IntArray(cols) { -1 })
             for (rr in r until r + h) for (cc in c until c + w) rows[rr][cc] = v
         }
+    }
+
+    private fun trySwap(
+        keys: List<String>, spans: List<IntArray>, cols: Int,
+        given: Map<String, IntArray>, ai: Int, origin: IntArray?
+    ): Map<String, IntArray>? {
+        val n = keys.size
+        val w = IntArray(n) { spans[it][0].coerceIn(1, cols) }
+        val h = IntArray(n) { spans[it][1].coerceAtLeast(1) }
+        val spot = HashMap<Int, IntArray>()
+        for (j in 0 until n) {
+            val g = given[keys[j]] ?: continue
+            spot[j] = snap(spans[j], cols, g[0], g[1])
+        }
+        val a = spot[ai] ?: return null
+        fun overlaps(j: Int): Boolean {
+            val p = spot[j] ?: return false
+            return p[0] < a[0] + h[ai] && a[0] < p[0] + h[j] && p[1] < a[1] + w[ai] && a[1] < p[1] + w[j]
+        }
+        val displaced = (0 until n).filter { it != ai && overlaps(it) }
+            .sortedWith(compareBy({ spot.getValue(it)[0] }, { spot.getValue(it)[1] }))
+        if (displaced.isEmpty()) return null
+        val occ = Occ(cols)
+        for ((j, p) in spot) if (j !in displaced) occ.mark(p[0], p[1], w[j], h[j], j)
+        val out = HashMap(given)
+        for (j in displaced) {
+            val p0 = spot.getValue(j)
+            val big = isBig(spans[j])
+            val rows = LinkedHashSet<Int>()
+            rows.add(p0[0])
+            if (origin != null) rows.add(if (big) origin[0] - origin[0] % 2 else origin[0])
+            var found: IntArray? = null
+            for (r in rows) {
+                val colsByDistance = (0..cols - w[j]).filter { !big || it % 2 == 0 }
+                    .sortedBy { kotlin.math.abs(it - p0[1]) }
+                val c = colsByDistance.firstOrNull { occ.fits(r, it, w[j], h[j]) } ?: continue
+                found = intArrayOf(r, c)
+                break
+            }
+            val f = found ?: return null // no room beside it: fall back to sliding down
+            occ.mark(f[0], f[1], w[j], h[j], j)
+            out[keys[j]] = f
+        }
+        return out
     }
 
     private fun resolve(
@@ -178,22 +226,29 @@ object FreeGrid {
             }
             put(i, spot[0], spot[1])
         }
-        // 4. nothing hangs in mid air: tiles float up while the cells above them are free
-        repeat(64) {
-            var moved = false
-            val byRow = (0 until n).sortedWith(compareBy({ out[it][0] }, { out[it][1] }))
-            for (i in byRow) {
-                val r0 = out[i][0]
-                val c0 = out[i][1]
-                occ.mark(r0, c0, w[i], h[i], -1)
-                var r = r0
-                while (occ.fits(r - step[i], c0, w[i], h[i])) r -= step[i]
-                put(i, r, c0)
-                if (r != r0) moved = true
+        // 4. other tiles never move on their own (Ludwig: the one under shouldn't move), but a
+        //    band of completely empty rows is closed up, two rows at a time so medium and
+        //    bigger tiles stay on the block grid
+        var used = 0
+        for (i in 0 until n) used = maxOf(used, out[i][0] + h[i])
+        val drop = IntArray(used + 1)
+        var r = 0
+        var removed = 0
+        while (r < used) {
+            if ((0 until cols).all { occ.at(r, it) == -1 }) {
+                var end = r
+                while (end < used && (0 until cols).all { occ.at(end, it) == -1 }) end++
+                val run = end - r
+                for (rr in r until end) drop[rr] = removed
+                removed += run - run % 2
+                r = end
+            } else {
+                drop[r] = removed
+                r++
             }
-            if (!moved) return out.toList()
         }
-        return out.toList()
+        drop[used] = removed
+        return (0 until n).map { i -> intArrayOf(out[i][0] - drop[out[i][0]], out[i][1]) }
     }
 
     // ---------------------------------------------------------------- storage
