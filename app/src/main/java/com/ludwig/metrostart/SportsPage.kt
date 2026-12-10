@@ -93,6 +93,9 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         private const val DAYS_AHEAD = 7L
         /** Each tap on "earlier games" reaches this many more days back. */
         private const val OLDER_STEP = 14L
+        private const val JUMP_KEEP = 0
+        private const val JUMP_TOP = 1
+        private const val JUMP_PAST = 2
         private const val LIVE_REFRESH_MS = 45_000L
         private const val IDLE_REFRESH_MS = 10 * 60_000L
         private val crests = LruCache<String, Bitmap>(80)
@@ -109,10 +112,14 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     /** How many days back the results reach now. */
     private var olderBack = DAYS_BACK
     private var olderLoading = false
-    /** The "live now" or "today" header: the list opens there, past days sit above it. */
+    /** The "live now" or "today" header: a redraw keeps it where it was on screen. */
     private var anchor: View? = null
-    /** Scroll to the anchor on the next draw (page shown, pivot changed); otherwise keep the place. */
-    private var jumpToAnchor = true
+    /** The most recent past day's header, shown at the top right after "earlier games" is tapped. */
+    private var pastAnchor: View? = null
+    /** Past games stay hidden until "earlier games" is tapped (Ludwig: today on top). */
+    private var showPast = false
+    /** What the next draw does with the scroll: keep the place, go to the top, or show the past. */
+    private var jump = JUMP_TOP
     private var loadedAt = 0L
     private var loading = false
     private var failed = false
@@ -239,7 +246,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     private fun setTab(t: Int) {
         val was = tab()
         act.sp.edit().putInt(PREF_TAB, t).putBoolean(PREF_MINE, t == 1).apply()
-        jumpToAnchor = true
+        jump = JUMP_TOP
         render()
         tabScroll.reveal(listOf(tabAll, tabMine, tabTable).getOrNull(t))
         if (t == was) return
@@ -253,7 +260,8 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
 
     /** Called when the page comes into view and when Fenêtres comes back. */
     fun refresh() {
-        jumpToAnchor = true
+        showPast = false
+        jump = JUMP_TOP
         render()
         tabScroll.reveal(listOf(tabAll, tabMine, tabTable).getOrNull(tab()))
         if (SystemClock.elapsedRealtime() - loadedAt > 60_000L || matches.isEmpty()) load()
@@ -550,26 +558,27 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     // ------------------------------------------------------------------ drawing
 
     private fun render() {
-        // remember where the anchor was, so new rows above it (earlier games, a refresh) don't move the list
+        // remember where today was, so rows added above it (earlier games, a refresh) don't move the list
         val oldAnchorY = anchor?.let { if (it.isAttachedToWindow) yIn(it) else null }
         val oldScroll = scroll.scrollY
         anchor = null
+        pastAnchor = null
         draw()
-        val a = anchor
-        if (a == null) {
-            jumpToAnchor = jumpToAnchor || matches.isEmpty()
-            return
+        val mode = jump
+        if (matches.isEmpty()) return // keep the jump for when the games arrive
+        jump = JUMP_KEEP
+        when (mode) {
+            JUMP_TOP -> scroll.post { scroll.scrollTo(0, 0) }
+            JUMP_PAST -> pastAnchor?.let { placeAnchor(it, { pastAnchor }, null, oldScroll, 3) }
+            else -> anchor?.let { placeAnchor(it, { anchor }, oldAnchorY, oldScroll, 3) }
         }
-        val jump = jumpToAnchor
-        jumpToAnchor = false
-        placeAnchor(a, if (jump) null else oldAnchorY, oldScroll, 3)
     }
 
-    /** Scrolls so [a] shows near the top (or keeps it where it was) once it has been laid out. */
-    private fun placeAnchor(a: View, oldY: Int?, oldScroll: Int, tries: Int) {
+    /** Scrolls so [a] shows at the top (or stays where it was at [oldY]) once it has been laid out. */
+    private fun placeAnchor(a: View, current: () -> View?, oldY: Int?, oldScroll: Int, tries: Int) {
         scroll.post {
-            if (anchor !== a) return@post
-            if (a.height == 0 && tries > 0) { placeAnchor(a, oldY, oldScroll, tries - 1); return@post }
+            if (current() !== a) return@post
+            if (a.height == 0 && tries > 0) { placeAnchor(a, current, oldY, oldScroll, tries - 1); return@post }
             val y = yIn(a)
             scroll.scrollTo(0, if (oldY != null) oldScroll + (y - oldY) else (y - dp(8)).coerceAtLeast(0))
         }
@@ -629,19 +638,25 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         if (matches.isEmpty()) return
 
         val today = LocalDate.now()
-        // past days above today, oldest at the top (scroll up for them); "earlier games" first of all
+        // today on top; "earlier games" above it shows the past days (oldest first, scroll up for more)
         list.addView(earlierButton())
-        val results = shown.filter { it.state == "post" && day(it).isBefore(today) }.sortedBy { it.start }
         var lastDay: LocalDate? = null
-        for (m in results) {
-            val dd = day(m)
-            if (dd != lastDay) {
-                list.addView(header(dayName(dd), act.accent))
-                lastDay = dd
+        if (showPast) {
+            val from = today.minusDays(olderBack)
+            val results = shown.filter { it.state == "post" && day(it).isBefore(today) && !day(it).isBefore(from) }
+                .sortedBy { it.start }
+            for (m in results) {
+                val dd = day(m)
+                if (dd != lastDay) {
+                    val h = header(dayName(dd), act.accent)
+                    pastAnchor = h
+                    list.addView(h)
+                    lastDay = dd
+                }
+                list.addView(row(m))
             }
-            list.addView(row(m))
+            if (results.isEmpty() && !olderLoading) list.addView(nothing("no results in the last days"))
         }
-        if (results.isEmpty()) list.addView(nothing("no results in the last days"))
 
         val live = shown.filter { it.state == "in" || starting(it) }
         if (live.isNotEmpty()) {
@@ -651,7 +666,11 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             for (m in live) list.addView(row(m))
         }
         // today and the coming days: everything not finished, plus today's finished games
-        val ahead = shown.filter { (it.state == "pre" && !starting(it)) || (it.state == "post" && day(it) == today) }
+        val until = today.plusDays(DAYS_AHEAD)
+        val ahead = shown.filter {
+            ((it.state == "pre" && !starting(it)) || (it.state == "post" && day(it) == today)) &&
+                !day(it).isBefore(today) && !day(it).isAfter(until)
+        }
         lastDay = null
         for (m in ahead) {
             val dd = day(m)
@@ -670,14 +689,26 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         }
     }
 
-    /** Above the oldest result: tap to load two more weeks of past games. */
+    /** Above today: the first tap shows the last days' results, each next one loads two more weeks. */
     private fun earlierButton() = TextView(act).apply {
-        text = if (olderLoading) "loading earlier games…" else "earlier games"
+        text = when {
+            olderLoading -> "loading earlier games…"
+            showPast -> "even earlier games"
+            else -> "earlier games"
+        }
         setTextColor(if (olderLoading) act.accent else MainActivity.DIM_TEXT)
         textSize = 18f
         typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
         setPadding(0, dp(20), 0, dp(20))
-        setOnClickListener { loadOlder() }
+        setOnClickListener {
+            if (!showPast) {
+                showPast = true
+                jump = JUMP_PAST
+                render()
+            } else {
+                loadOlder()
+            }
+        }
     }
 
     private fun loadOlder() {
