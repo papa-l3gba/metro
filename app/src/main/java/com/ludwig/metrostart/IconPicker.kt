@@ -131,6 +131,7 @@ object IconPicker {
 
         dlg.setContentView(col)
         dlg.show()
+        CardMotion.rise(col)
         dlg.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
 
         val pm = a.pm
