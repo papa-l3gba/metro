@@ -87,6 +87,8 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         /** Followed teams: "slug|teamId|name" joined by newlines. */
         private const val PREF_TEAMS = "sportTeams"
         private const val PREF_MINE = "sportMineOnly"
+        /** Which pivot shows: 0 matches, 1 my teams, 2 table. */
+        private const val PREF_TAB = "sportTab"
         private const val DAYS_BACK = 3L
         private const val DAYS_AHEAD = 7L
         private const val LIVE_REFRESH_MS = 45_000L
@@ -111,6 +113,8 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     private val col = LinearLayout(act)
     private val tabAll = TextView(act)
     private val tabMine = TextView(act)
+    private val tabTable = TextView(act)
+    private val standings = Standings(act, this)
     private val list = LinearLayout(act)
     private val status = TextView(act)
     private val sync = TextView(act)
@@ -155,7 +159,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         // Windows Phone pivot headers: the one showing is white, the other dim
         val tabs = LinearLayout(act)
         tabs.gravity = Gravity.BOTTOM
-        for (t in listOf(tabAll, tabMine)) {
+        for (t in listOf(tabAll, tabMine, tabTable)) {
             t.textSize = 30f
             t.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
             t.setSingleLine(true)
@@ -164,8 +168,10 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         }
         tabAll.text = "matches"
         tabMine.text = "my teams"
-        tabAll.setOnClickListener { setMine(false) }
-        tabMine.setOnClickListener { setMine(true) }
+        tabTable.text = "table"
+        tabAll.setOnClickListener { setTab(0) }
+        tabMine.setOnClickListener { setTab(1) }
+        tabTable.setOnClickListener { setTab(2) }
         col.addView(tabs)
 
         status.setTextColor(MainActivity.DIM_TEXT)
@@ -212,15 +218,22 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
 
     private fun showing() = act.resumed && act.page == -2
 
-    private fun mineOnly() = act.sp.getBoolean(PREF_MINE, false)
+    private fun tab(): Int = act.sp.getInt(PREF_TAB, if (act.sp.getBoolean(PREF_MINE, false)) 1 else 0)
 
-    private fun setMine(on: Boolean) {
-        act.sp.edit().putBoolean(PREF_MINE, on).apply()
+    private fun mineOnly() = tab() == 1
+
+    private fun setTab(t: Int) {
+        val was = tab()
+        act.sp.edit().putInt(PREF_TAB, t).putBoolean(PREF_MINE, t == 1).apply()
         render()
+        if (t == was) return
         list.alpha = 0f
-        list.translationX = dp(if (on) 40 else -40).toFloat()
+        list.translationX = dp(if (t > was) 40 else -40).toFloat()
         list.animate().alpha(1f).translationX(0f).setDuration(220).start()
     }
+
+    /** Redraws the page (the table calls this when a league's standings arrive). */
+    internal fun redraw() = render()
 
     /** Called when the page comes into view and when Fenêtres comes back. */
     fun refresh() {
@@ -246,9 +259,9 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             if (p.size >= 3 && p[1].isNotEmpty()) Triple(p[0], p[1], p.drop(2).joinToString("|")) else null
         }
 
-    private fun isFollowed(teamId: String) = followed().any { it.second == teamId }
+    internal fun isFollowed(teamId: String) = followed().any { it.second == teamId }
 
-    private fun toggleFollow(league: League, side: Side) {
+    internal fun toggleFollow(league: League, side: Side) {
         val now = followed()
         val next = if (now.any { it.second == side.id }) {
             now.filter { it.second != side.id }
@@ -396,6 +409,8 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         }
     }
 
+    internal fun fetch(url: String): String = get(url)
+
     private fun get(url: String): String {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 10_000
@@ -494,17 +509,27 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
 
     private fun render() {
         val mine = mineOnly()
+        val table = tab() == 2
         sync.text = when {
             loading -> "↻ syncing…"
             syncedAt > 0 -> "↻ updated " + DateFormat.getTimeFormat(act).format(Date(syncedAt))
             else -> "↻ sync"
         }
         sync.setTextColor(if (loading) act.accent else MainActivity.DIM_TEXT)
-        tabAll.setTextColor(if (mine) 0xFF5A5A5A.toInt() else Color.WHITE)
-        tabMine.setTextColor(if (mine) Color.WHITE else 0xFF5A5A5A.toInt())
+        val t = tab()
+        tabAll.setTextColor(if (t == 0) Color.WHITE else 0xFF5A5A5A.toInt())
+        tabMine.setTextColor(if (t == 1) Color.WHITE else 0xFF5A5A5A.toInt())
+        tabTable.setTextColor(if (t == 2) Color.WHITE else 0xFF5A5A5A.toInt())
         addTeam.visibility = if (mine) View.VISIBLE else View.GONE
         pinTeam.visibility = if (mine && followed().isNotEmpty()) View.VISIBLE else View.GONE
         list.removeAllViews()
+
+        if (table) {
+            status.text = if (chosenLeagues().isEmpty()) "pick your leagues below" else ""
+            status.visibility = if (status.text.isNullOrEmpty()) View.GONE else View.VISIBLE
+            standings.render(list, chosenLeagues())
+            return
+        }
 
         val teams = followed().map { it.second }.toSet()
         val shown = if (mine) matches.filter { it.home.id in teams || it.away.id in teams } else matches
@@ -638,7 +663,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         mid.addView(lg)
         row.addView(mid, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
-        row.setOnClickListener { v -> open(m, v) }
+        row.setOnClickListener { MatchCard.show(act, this, m) }
         row.setOnLongClickListener { matchMenu(m); true }
         return row
     }
@@ -708,7 +733,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         return line
     }
 
-    private fun loadCrest(url: String, into: ImageView) {
+    internal fun loadCrest(url: String, into: ImageView) {
         val have = crests.get(url)
         if (have != null) {
             into.setImageBitmap(have)
@@ -759,11 +784,11 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         act.showMenu("${m.home.name} vs ${m.away.name}", labels, acts, -1)
     }
 
-    /** Tap: Google's own match card (line-ups, stats, highlights). */
+    /** Google's own match card (line-ups, stats, highlights), from the long press menu. */
     private fun open(m: Match, from: View?) =
         browse("https://www.google.com/search?q=" + Uri.encode("${m.home.name} vs ${m.away.name}"), from)
 
-    private fun browse(url: String, from: View?) {
+    internal fun browse(url: String, from: View?) {
         val i = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         act.startFrom(i, from, "no browser found")
     }
