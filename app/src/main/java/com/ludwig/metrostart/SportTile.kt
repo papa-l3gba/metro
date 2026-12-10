@@ -397,6 +397,10 @@ object SportTile {
                     }
                 }
             }
+            // your teams' faces, ready before you open one of their matches (once a day per team)
+            if (act.resumed) {
+                PlayerPhotos.warmTeams(act, teams.filter { (slug, _, _) -> league(slug)?.sport == "soccer" }.map { it.first to it.second })
+            }
             main.postDelayed(again, wait)
         }
 
