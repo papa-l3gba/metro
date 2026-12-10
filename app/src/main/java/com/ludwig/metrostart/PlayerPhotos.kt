@@ -8,6 +8,8 @@ import android.os.Handler
 import android.os.Looper
 import android.util.LruCache
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.Normalizer
@@ -55,7 +57,7 @@ object PlayerPhotos {
 
     /** Calls [done] on the main thread with the face, or null when nobody has one. */
     fun load(ctx: Context, espnId: String, name: String, team: String, done: (Bitmap?) -> Unit) {
-        val key = espnId.ifBlank { name }
+        val key = keyOf(espnId, name)
         mem.get(key)?.let { done(it); return }
         val waiting = pending[key]
         if (waiting != null) {
@@ -63,30 +65,138 @@ object PlayerPhotos {
             return
         }
         pending[key] = mutableListOf(done)
-        val sp = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        io.execute {
-            val saved = sp.getString("u_$key", null)
-            val savedAt = sp.getLong("t_$key", 0L)
-            var bmp: Bitmap? = null
-            if (saved != null && saved != NONE) bmp = fetch(saved, Trouble())
-            val noneIsFresh = saved == NONE && System.currentTimeMillis() - savedAt < RETRY_NONE_MS
-            if (bmp == null && !noneIsFresh) {
-                val trouble = Trouble()
-                for (url in candidates(espnId, name, trouble)) {
-                    val got = fetch(url, trouble) ?: continue
-                    bmp = got
-                    sp.edit().putString("u_$key", url).putLong("t_$key", System.currentTimeMillis()).apply()
-                    break
+        val app = ctx.applicationContext
+        // a face kept on disk shows at once, without waiting behind lookups
+        diskIo.execute {
+            val kept = readDisk(app, key)
+            if (kept != null) {
+                main.post {
+                    mem.put(key, kept)
+                    pending.remove(key)?.forEach { it(kept) }
                 }
-                if (bmp == null && !trouble.any) {
-                    sp.edit().putString("u_$key", NONE).putLong("t_$key", System.currentTimeMillis()).apply()
+            } else {
+                io.execute {
+                    val face = resolve(app, espnId, name)
+                    main.post {
+                        if (face != null) mem.put(key, face)
+                        pending.remove(key)?.forEach { it(face) }
+                    }
                 }
             }
-            val face = bmp?.let { square(it) }
-            main.post {
-                if (face != null) mem.put(key, face)
-                pending.remove(key)?.forEach { it(face) }
+        }
+    }
+
+    // ------------------------------------------------------------------ ahead of time
+
+    private const val WARM_PREFS = "player_photos_warm"
+    private const val WARM_EVERY_MS = 20 * 3_600_000L
+    private val warmIo = Executors.newSingleThreadExecutor()
+    private val warming = HashSet<String>()
+
+    /**
+     * Fetches the faces of whole squads in the background (followed teams, teams playing today),
+     * once a day per team, so a match card opens with every face already on the phone.
+     * Squads come from ESPN's public roster; the lookups share the same gentle pace.
+     */
+    fun warmTeams(ctx: Context, teams: Collection<Pair<String, String>>) {
+        val app = ctx.applicationContext
+        val sp = app.getSharedPreferences(WARM_PREFS, Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        for ((slug, teamId) in teams) {
+            if (slug.isBlank() || teamId.isBlank()) continue
+            val k = "$slug:$teamId"
+            if (now - sp.getLong(k, 0L) < WARM_EVERY_MS) continue
+            val fresh = synchronized(warming) { warming.add(k) }
+            if (!fresh) continue
+            warmIo.execute {
+                try {
+                    val squad = roster(slug, teamId)
+                    if (squad != null) {
+                        for ((id, name) in squad) {
+                            val key = keyOf(id, name)
+                            if (diskFile(app, key).exists()) continue
+                            resolve(app, id, name)?.let { face -> main.post { mem.put(key, face) } }
+                        }
+                        sp.edit().putLong(k, System.currentTimeMillis()).apply()
+                    }
+                } finally {
+                    synchronized(warming) { warming.remove(k) }
+                }
             }
+        }
+    }
+
+    /** (ESPN id, name) of a team's squad; null when ESPN could not be reached. */
+    private fun roster(slug: String, teamId: String): List<Pair<String, String>>? {
+        val body = get("https://site.api.espn.com/apis/site/v2/sports/soccer/$slug/teams/$teamId/roster", BROWSER_UA, Trouble()) ?: return null
+        val arr = runCatching { JSONObject(body).optJSONArray("athletes") }.getOrNull() ?: return emptyList()
+        val out = ArrayList<Pair<String, String>>()
+        fun add(o: org.json.JSONObject) {
+            val id = o.optString("id")
+            val name = o.optString("displayName").ifBlank { o.optString("fullName") }
+            if (name.isNotBlank()) out.add(id to name)
+        }
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val items = o.optJSONArray("items")
+            if (items != null) {
+                for (k in 0 until items.length()) items.optJSONObject(k)?.let { add(it) }
+            } else {
+                add(o)
+            }
+        }
+        return out
+    }
+
+    // ------------------------------------------------------------------ finding a face
+
+    private fun keyOf(espnId: String, name: String) = espnId.ifBlank { name }
+
+    /** Blocking: the face from disk, the saved link, or a fresh lookup; saved to disk when found. */
+    private fun resolve(app: Context, espnId: String, name: String): Bitmap? {
+        val key = keyOf(espnId, name)
+        readDisk(app, key)?.let { return it }
+        val sp = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val saved = sp.getString("u_$key", null)
+        val savedAt = sp.getLong("t_$key", 0L)
+        var bmp: Bitmap? = null
+        if (saved != null && saved != NONE) bmp = fetch(saved, Trouble())
+        val noneIsFresh = saved == NONE && System.currentTimeMillis() - savedAt < RETRY_NONE_MS
+        if (bmp == null && !noneIsFresh) {
+            val trouble = Trouble()
+            for (url in candidates(espnId, name, trouble)) {
+                val got = fetch(url, trouble) ?: continue
+                bmp = got
+                sp.edit().putString("u_$key", url).putLong("t_$key", System.currentTimeMillis()).apply()
+                break
+            }
+            if (bmp == null && !trouble.any) {
+                sp.edit().putString("u_$key", NONE).putLong("t_$key", System.currentTimeMillis()).apply()
+            }
+        }
+        val face = bmp?.let { square(it) } ?: return null
+        writeDisk(app, key, face)
+        return face
+    }
+
+    private val diskIo = Executors.newSingleThreadExecutor()
+
+    private fun diskFile(app: Context, key: String): File =
+        File(File(app.filesDir, "faces"), key.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".png")
+
+    private fun readDisk(app: Context, key: String): Bitmap? {
+        val f = diskFile(app, key)
+        if (!f.exists()) return null
+        return runCatching { BitmapFactory.decodeFile(f.path) }.getOrNull()
+    }
+
+    /** Kept small (160 px) so hundreds of faces take only a few MB. */
+    private fun writeDisk(app: Context, key: String, face: Bitmap) {
+        runCatching {
+            val f = diskFile(app, key)
+            f.parentFile?.mkdirs()
+            val small = if (face.width > 160) Bitmap.createScaledBitmap(face, 160, 160, true) else face
+            FileOutputStream(f).use { small.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
 
@@ -116,8 +226,9 @@ object PlayerPhotos {
             val p = arr.optJSONObject(i) ?: continue
             if (!p.optString("strSport").equals("Soccer", true)) continue
             if (key(p.optString("strPlayer")) != want) continue
-            p.optString("strCutout").takeIf { it.startsWith("http") }?.let { out.add(it) }
-            p.optString("strThumb").takeIf { it.startsWith("http") }?.let { out.add(it) }
+            // "/small" is the site's own smaller copy: a fraction of the download
+            p.optString("strCutout").takeIf { it.startsWith("http") }?.let { out.add("$it/small"); out.add(it) }
+            p.optString("strThumb").takeIf { it.startsWith("http") }?.let { out.add("$it/small"); out.add(it) }
             if (out.isNotEmpty()) break
         }
         return out

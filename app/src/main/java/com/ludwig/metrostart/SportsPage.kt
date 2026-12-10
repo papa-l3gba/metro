@@ -406,6 +406,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
                                 .sortedBy { it.start }
                             loadedAt = SystemClock.elapsedRealtime()
                             syncedAt = System.currentTimeMillis()
+                            warmFaces()
                         }
                         render()
                     }
@@ -415,6 +416,27 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     }
 
     internal fun fetch(url: String): String = get(url)
+
+    /**
+     * Gets the faces of the teams you will most likely open ready in the background: your teams,
+     * their opponents today, and every team playing right now (football only).
+     */
+    private fun warmFaces() {
+        val today = LocalDate.now()
+        val mine = followed().map { it.second }.toSet()
+        val teams = LinkedHashSet<Pair<String, String>>()
+        for ((slug, id, _) in followed()) if (LEAGUES.any { it.slug == slug && it.sport == "soccer" }) teams.add(slug to id)
+        for (m in matches) {
+            if (m.league.sport != "soccer") continue
+            val soon = m.state == "in" || starting(m) || day(m) == today
+            val ours = m.home.id in mine || m.away.id in mine
+            if (ours && (soon || m.state == "post" && !day(m).isBefore(today.minusDays(1))) || m.state == "in") {
+                teams.add(m.league.slug to m.home.id)
+                teams.add(m.league.slug to m.away.id)
+            }
+        }
+        PlayerPhotos.warmTeams(act, teams.take(8))
+    }
 
     private fun get(url: String): String {
         val c = URL(url).openConnection() as HttpURLConnection
