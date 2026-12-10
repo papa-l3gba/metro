@@ -228,6 +228,11 @@ final class NowPlaying {
 
     // ------------------------------------------------------------------ state
 
+    /** The followed media session, or null (used by the music page for queue, shuffle, repeat). */
+    MediaController controller() {
+        return ctrl;
+    }
+
     boolean hasSession() {
         return ctrl != null || fbTitle != null;
     }

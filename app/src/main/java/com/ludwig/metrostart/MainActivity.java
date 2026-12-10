@@ -2100,10 +2100,17 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             int panelW = tw - artSize - gap - dp(24);
             int cw = Math.min(dp(44), (int) (panelW / 3.2f)), pw = Math.min(dp(52), (int) (cw * 1.18f));
             int ch = Math.min(dp(40), Math.max(dp(28), (int) (th * 0.3f)));
-            ctl.addView(control(Icon.PREV, v -> np.prev()), new LinearLayout.LayoutParams(cw, ch));
-            musicPlay = control(Icon.PLAY, v -> np.playPause());
-            ctl.addView(musicPlay, new LinearLayout.LayoutParams(pw, ch));
-            ctl.addView(control(Icon.NEXT, v -> np.next()), new LinearLayout.LayoutParams(cw, ch));
+            // round outline buttons like the Windows Phone music player (Ludwig, Dec 10)
+            int rd = Math.min(ch, cw);
+            int rgap = Math.max(dp(4), Math.min(dp(12), (panelW - 3 * rd) / 4));
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(rd, rd);
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(rd, rd);
+            mlp.setMargins(rgap, 0, rgap, 0);
+            LinearLayout.LayoutParams nlp2 = new LinearLayout.LayoutParams(rd, rd);
+            ctl.addView(roundControl(Icon.PREV, v -> np.prev()), plp);
+            musicPlay = roundControl(Icon.PLAY, v -> np.playPause());
+            ctl.addView(musicPlay, mlp);
+            ctl.addView(roundControl(Icon.NEXT, v -> np.next()), nlp2);
             musicControls = ctl;
             text.addView(ctl, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             paintTile(text, colorFor(pin.key));
@@ -2118,8 +2125,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             t.addView(text, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                     Gravity.BOTTOM));
-            musicPlay = control(Icon.PLAY, v -> np.playPause());
-            t.addView(musicPlay, new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP | Gravity.END));
+            musicPlay = roundControl(Icon.PLAY, v -> np.playPause());
+            FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(dp(34), dp(34), Gravity.TOP | Gravity.END);
+            rlp.setMargins(0, dp(6), dp(6), 0);
+            t.addView(musicPlay, rlp);
             t.addView(edgeBar(), new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM));
         }
@@ -3126,7 +3135,20 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         return i;
     }
 
+    /** A music control drawn as a Windows Phone round outline button. */
+    Icon roundControl(int type, View.OnClickListener l) {
+        Icon i = new Icon(this, type, RoundIcon.PAD);
+        RoundIcon.ring(i);
+        i.setOnClickListener(v -> {
+            if (editMode) return;
+            l.onClick(v);
+            handler.postDelayed(this::updateMusic, 250);
+        });
+        return i;
+    }
+
     void updateMusic() {
+        MusicPage.refresh();
         applyPlayerTiles();
         if (musicArt == null) return;
         applyMusic();
@@ -3654,7 +3676,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             launchGlyph = null;
         } else if (pin.key.equals(MUSIC)) {
             if (!np.hasAccess() && !np.hasSession()) showMusicSetup();
-            else openPlayer(tile);
+            else MusicPage.show(this); // Windows Phone style now playing page
         } else if (pin.key.equals(ME)) {
             MeTile.tap(this, tile);
         } else if (SportTile.INSTANCE.isTeam(pin.key)) {
