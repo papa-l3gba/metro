@@ -1,25 +1,36 @@
 package com.ludwig.metrostart
 
 import android.app.Dialog
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
 import android.text.format.DateFormat
+import android.util.LruCache
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -35,7 +46,23 @@ object MatchCard {
 
     private class Ev(val minute: String, val kind: Kind, val home: Boolean, val who: String, val extra: String?)
 
-    private class Player(val jersey: String, val name: String, val order: Int, val starter: Boolean, val marks: String)
+    private class Player(
+        val id: String,
+        val jersey: String,
+        val name: String,
+        /** "K. Mbappé" for the pitch. */
+        val short: String,
+        /** ESPN position code: G, LB, CD-L, DM, AM-R, CF… */
+        val pos: String,
+        val order: Int,
+        val starter: Boolean,
+        val marks: String,
+        var goals: Int,
+        var assists: Int,
+        val yellow: Boolean,
+        val red: Boolean,
+        val subOut: Boolean,
+    )
 
     private class Lineup(val formation: String?, val starters: List<Player>, val bench: List<Player>)
 
@@ -189,6 +216,18 @@ object MatchCard {
                 if (isAway) away = l else home = l
             }
         }
+        // goals and assists from the match events onto the players (the pitch badges)
+        for (e in events) {
+            if (e.kind != Kind.GOAL && e.kind != Kind.PEN_GOAL) continue
+            val side = if (e.home) home else away
+            val all = side?.let { it.starters + it.bench } ?: continue
+            val scorer = all.firstOrNull { it.name == e.who }
+            val evGoals = events.count { (it.kind == Kind.GOAL || it.kind == Kind.PEN_GOAL) && it.home == e.home && it.who == e.who }
+            if (scorer != null && scorer.goals < evGoals) scorer.goals = evGoals
+            val ex = e.extra
+            val helper = if (ex != null && ex.startsWith("assist ")) ex.removePrefix("assist ") else null
+            if (helper != null) all.firstOrNull { it.name == helper }?.let { it.assists++ }
+        }
         return Info(
             type?.optString("state")?.takeIf { it.isNotBlank() },
             type?.optString("shortDetail")?.takeIf { it.isNotBlank() },
@@ -286,27 +325,44 @@ object MatchCard {
             val subIn = didSub(p, "subbedIn")
             val subOut = didSub(p, "subbedOut")
             // goals, cards and the sub minute from the player's own plays
-            var marks = ""
+            var goals = 0
+            var yellow = false
+            var red = false
             var subMinute = ""
             val plays = p.optJSONArray("plays")
             if (plays != null) {
                 for (k in 0 until plays.length()) {
                     val pl = plays.optJSONObject(k) ?: continue
                     val min = pl.optJSONObject("clock")?.optString("displayValue").orEmpty()
-                    if (pl.optBoolean("didScore") || (pl.optBoolean("scoringPlay") && !pl.optBoolean("substitution"))) marks += " ⚽"
-                    if (pl.optBoolean("redCard")) marks += " 🟥"
-                    else if (pl.optBoolean("yellowCard")) marks += " 🟨"
+                    if (pl.optBoolean("didScore") || (pl.optBoolean("scoringPlay") && !pl.optBoolean("substitution"))) goals++
+                    if (pl.optBoolean("redCard")) red = true
+                    else if (pl.optBoolean("yellowCard")) yellow = true
                     if (pl.optBoolean("substitution") && min.isNotBlank()) subMinute = min
                 }
             }
+            var marks = ""
+            repeat(goals) { marks += " ⚽" }
+            if (red) marks += " \uD83D\uDFE5" else if (yellow) marks += " \uD83D\uDFE8"
             if (subOut && starter) marks += " ↓" + subMinute
             if (subIn && !starter) marks += " ↑" + subMinute
             val order = p.optString("formationPlace").toIntOrNull() ?: (100 + i)
-            val pl = Player(p.optString("jersey"), name, order, starter, marks)
+            val pos = p.optJSONObject("position")?.optString("abbreviation").orEmpty().uppercase(Locale.ROOT)
+            val pl = Player(
+                a.optString("id"), p.optString("jersey"), name, shortName(a, name), pos, order, starter,
+                marks, goals, 0, yellow, red, subOut && starter,
+            )
             if (starter) starters.add(pl) else if (subIn) bench.add(pl)
         }
         if (starters.isEmpty()) return null
         return Lineup(r.optString("formation").takeIf { it.isNotBlank() }, starters.sortedBy { it.order }, bench)
+    }
+
+    /** "Kylian Mbappé" -> "K. Mbappé"; one-word names stay as they are. */
+    private fun shortName(a: JSONObject, full: String): String {
+        a.optString("shortName").takeIf { it.isNotBlank() }?.let { return it }
+        val parts = full.trim().split(Regex("\\s+"))
+        if (parts.size < 2) return full
+        return parts.first().take(1) + ". " + parts.drop(1).joinToString(" ")
     }
 
     /** ESPN writes this as true/false or as an object with "didSub". */
@@ -374,10 +430,23 @@ object MatchCard {
         if (h != null || a != null) {
             any = true
             body.addView(section(act, "line-ups"))
-            val cols = LinearLayout(act)
-            cols.addView(lineupCol(act, m.home.name, h), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(10) })
-            cols.addView(lineupCol(act, m.away.name, a), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            body.addView(cols)
+            // both teams on one pitch, like Google's match card; the plain lists when that can't be drawn
+            val pitchView = if (h != null && a != null) pitch(act, h, a, m) else null
+            if (pitchView != null && h != null && a != null) {
+                body.addView(pitchView)
+                if (h.bench.isNotEmpty() || a.bench.isNotEmpty()) {
+                    body.addView(section(act, "came on"))
+                    val cols = LinearLayout(act)
+                    cols.addView(benchCol(act, h), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(10) })
+                    cols.addView(benchCol(act, a), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    body.addView(cols)
+                }
+            } else {
+                val cols = LinearLayout(act)
+                cols.addView(lineupCol(act, m.home.name, h), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(10) })
+                cols.addView(lineupCol(act, m.away.name, a), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                body.addView(cols)
+            }
         }
 
         if (subs.isNotEmpty()) {
@@ -551,5 +620,274 @@ object MatchCard {
         setSingleLine(true)
         ellipsize = TextUtils.TruncateAt.END
         typeface = Typeface.create(if (light) "sans-serif-light" else "sans-serif", Typeface.NORMAL)
+    }
+
+    // ------------------------------------------------------------------ the pitch
+
+    private val photos = LruCache<String, Bitmap>(60)
+    private val missing = HashSet<String>()
+    private val photoIo = Executors.newFixedThreadPool(4)
+
+    /** Which line of the team a position code belongs to: keeper 0 up to forwards 5. */
+    private fun lineOf(pos: String): Int = when {
+        pos == "G" || pos == "GK" -> 0
+        pos.startsWith("CD") || pos.startsWith("CB") || pos == "D" || pos.startsWith("D-") ||
+            pos == "SW" || pos.endsWith("B") -> 1
+        pos.startsWith("DM") || pos == "CDM" -> 2
+        pos.startsWith("AM") || pos == "CAM" -> 4
+        pos.startsWith("CF") || pos.startsWith("F") || pos == "ST" || pos == "S" ||
+            pos == "LW" || pos == "RW" || pos == "W" -> 5
+        else -> 3
+    }
+
+    /** Left 0, middle 1, right 2, from the team's own view. */
+    private fun sideOf(pos: String): Int = when {
+        pos.endsWith("-L") || (pos.startsWith("L") && pos.length > 1) -> 0
+        pos.endsWith("-R") || (pos.startsWith("R") && pos.length > 1) -> 2
+        else -> 1
+    }
+
+    /** The starters in lines, keeper first, each line left to right; null when it doesn't add up to a team. */
+    private fun lines(l: Lineup): List<List<Player>>? {
+        if (l.starters.size != 11) return null
+        val keeper = l.starters.firstOrNull { lineOf(it.pos) == 0 } ?: l.starters.minByOrNull { it.order } ?: return null
+        val rest = l.starters.filter { it !== keeper }
+        val known = rest.count { it.pos.isNotBlank() } == rest.size
+        val counts = l.formation?.split("-")?.mapNotNull { it.trim().toIntOrNull() }?.takeIf { it.sum() == 10 && it.all { n -> n > 0 } }
+        val sorted = if (known) rest.sortedWith(compareBy({ lineOf(it.pos) }, { it.order })) else rest.sortedBy { it.order }
+        val out = ArrayList<List<Player>>()
+        out.add(listOf(keeper))
+        if (counts != null) {
+            var i = 0
+            for (n in counts) {
+                out.add(sorted.subList(i, i + n).sortedBy { sideOf(it.pos) })
+                i += n
+            }
+        } else if (known) {
+            sorted.groupBy { lineOf(it.pos) }.toSortedMap().values.forEach { line -> out.add(line.sortedBy { sideOf(it.pos) }) }
+        } else {
+            return null
+        }
+        return out
+    }
+
+    private fun pitch(act: MainActivity, h: Lineup, a: Lineup, m: SportsPage.Match): View? {
+        val hl = lines(h) ?: return null
+        val al = lines(a) ?: return null
+        val d = act.density
+        fun dp(v: Int) = (v * d).toInt()
+        val box = LinearLayout(act)
+        box.orientation = LinearLayout.VERTICAL
+        box.addView(teamHead(act, m.home.name, h.formation))
+        // home: keeper at the top, attacking down, so its left is on our right
+        val top = LinearLayout(act)
+        top.orientation = LinearLayout.VERTICAL
+        top.background = PitchHalf(d, goalAtTop = true)
+        top.setPadding(0, dp(8), 0, dp(4))
+        for (line in hl) top.addView(pitchRow(act, line.reversed()))
+        box.addView(top)
+        // away: keeper at the bottom, attacking up
+        val bottom = LinearLayout(act)
+        bottom.orientation = LinearLayout.VERTICAL
+        bottom.background = PitchHalf(d, goalAtTop = false)
+        bottom.setPadding(0, dp(4), 0, dp(8))
+        for (line in al.reversed()) bottom.addView(pitchRow(act, line))
+        box.addView(bottom)
+        box.addView(teamHead(act, m.away.name, a.formation))
+        return box
+    }
+
+    private fun teamHead(act: MainActivity, team: String, formation: String?): View {
+        val d = act.density
+        val row = LinearLayout(act)
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setPadding(0, (6 * d).toInt(), 0, (6 * d).toInt())
+        row.addView(text(act, team, 17f, false), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        formation?.let { row.addView(text(act, it, 15f, true).also { t -> t.setTextColor(MainActivity.DIM_TEXT) }) }
+        return row
+    }
+
+    private fun pitchRow(act: MainActivity, line: List<Player>): View {
+        val row = LinearLayout(act)
+        row.gravity = Gravity.CENTER
+        row.setPadding(0, (6 * act.density).toInt(), 0, (6 * act.density).toInt())
+        for (p in line) row.addView(pitchPlayer(act, p), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        return row
+    }
+
+    /** One player on the pitch: round photo (or shirt number), badges for goals, assists, cards, off; name under. */
+    private fun pitchPlayer(act: MainActivity, p: Player): View {
+        val d = act.density
+        fun dp(v: Int) = (v * d).toInt()
+        val cell = LinearLayout(act)
+        cell.orientation = LinearLayout.VERTICAL
+        cell.gravity = Gravity.CENTER_HORIZONTAL
+
+        val face = FrameLayout(act)
+        val ring = dp(46)
+        val num = TextView(act)
+        num.text = p.jersey
+        num.gravity = Gravity.CENTER
+        num.textSize = 16f
+        num.setTextColor(Color.WHITE)
+        num.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF1F3D2A.toInt()) }
+        face.addView(num, FrameLayout.LayoutParams(ring, ring, Gravity.CENTER))
+        val img = ImageView(act)
+        img.scaleType = ImageView.ScaleType.CENTER_CROP
+        img.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFDADADA.toInt()) }
+        img.clipToOutline = true
+        img.visibility = View.INVISIBLE
+        face.addView(img, FrameLayout.LayoutParams(ring, ring, Gravity.CENTER))
+        if (p.id.isNotBlank()) loadPhoto(p.id, img, num)
+
+        fun badge(v: View, g: Int, w: Int, h: Int) = face.addView(v, FrameLayout.LayoutParams(w, h, g))
+        if (p.subOut) {
+            badge(TextView(act).apply {
+                text = "↓"
+                gravity = Gravity.CENTER
+                textSize = 11f
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFB71C1C.toInt()) }
+            }, Gravity.TOP or Gravity.START, dp(18), dp(18))
+        }
+        if (p.red || p.yellow) {
+            badge(View(act).apply {
+                background = GradientDrawable().apply {
+                    cornerRadius = 2 * d
+                    setColor(if (p.red) 0xFFE53935.toInt() else 0xFFFDD835.toInt())
+                }
+            }, Gravity.TOP or Gravity.END, dp(11), dp(15))
+        }
+        if (p.goals > 0) {
+            badge(TextView(act).apply {
+                text = if (p.goals > 1) "⚽${p.goals}" else "⚽"
+                gravity = Gravity.CENTER
+                textSize = 11f
+                setTextColor(Color.WHITE)
+                setPadding(dp(2), 0, dp(2), 0)
+                background = GradientDrawable().apply { cornerRadius = 9 * d; setColor(0xFF1A1A1A.toInt()) }
+            }, Gravity.BOTTOM or Gravity.END, ViewGroup.LayoutParams.WRAP_CONTENT, dp(18))
+        }
+        if (p.assists > 0) {
+            badge(TextView(act).apply {
+                text = if (p.assists > 1) "👟${p.assists}" else "👟"
+                gravity = Gravity.CENTER
+                textSize = 10f
+                setPadding(dp(2), 0, dp(2), 0)
+                background = GradientDrawable().apply { cornerRadius = 9 * d; setColor(0xFF1A1A1A.toInt()) }
+            }, Gravity.BOTTOM or Gravity.START, ViewGroup.LayoutParams.WRAP_CONTENT, dp(18))
+        }
+        cell.addView(face, LinearLayout.LayoutParams(dp(64), dp(54)))
+
+        val name = TextView(act)
+        name.text = "${p.jersey} ${p.short}".trim()
+        name.textSize = 12f
+        name.setTextColor(Color.WHITE)
+        name.setSingleLine(true)
+        name.ellipsize = TextUtils.TruncateAt.END
+        name.gravity = Gravity.CENTER
+        name.setShadowLayer(3 * d, 0f, 1 * d, 0x99000000.toInt())
+        name.setPadding(dp(2), dp(2), dp(2), 0)
+        cell.addView(name, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        return cell
+    }
+
+    /** ESPN's player headshot; players without one keep their shirt number. */
+    private fun loadPhoto(id: String, into: ImageView, num: TextView) {
+        photos.get(id)?.let { bmp ->
+            into.setImageBitmap(bmp)
+            into.visibility = View.VISIBLE
+            num.visibility = View.INVISIBLE
+            return
+        }
+        if (id in missing) return
+        into.tag = id
+        photoIo.execute {
+            val bmp = runCatching {
+                val c = URL("https://a.espncdn.com/i/headshots/soccer/players/full/$id.png").openConnection() as HttpURLConnection
+                c.connectTimeout = 8_000
+                c.readTimeout = 10_000
+                try {
+                    if (c.responseCode != 200) null
+                    else {
+                        val bytes = c.inputStream.use { it.readBytes() }
+                        val o = BitmapFactory.Options().apply { inSampleSize = 2 }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+                    }
+                } finally {
+                    c.disconnect()
+                }
+            }.getOrNull()
+            main.post {
+                if (bmp == null) {
+                    missing.add(id)
+                    return@post
+                }
+                photos.put(id, bmp)
+                if (into.tag == id) {
+                    into.setImageBitmap(bmp)
+                    into.visibility = View.VISIBLE
+                    num.visibility = View.INVISIBLE
+                }
+            }
+        }
+    }
+
+    private fun benchCol(act: MainActivity, l: Lineup): View {
+        val c = LinearLayout(act)
+        c.orientation = LinearLayout.VERTICAL
+        for (p in l.bench) c.addView(player(act, p))
+        return c
+    }
+
+    /** Half a football pitch: grass stripes, the box and six-yard box at the goal end, half the centre circle at the other. */
+    private class PitchHalf(private val d: Float, private val goalAtTop: Boolean) : Drawable() {
+        private val grass = Paint().apply { color = 0xFF3F7A50.toInt() }
+        private val stripe = Paint().apply { color = 0xFF447F55.toInt() }
+        private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.5f * d
+            color = 0x88FFFFFF.toInt()
+        }
+
+        override fun draw(c: Canvas) {
+            val b = bounds
+            val w = b.width().toFloat()
+            val h = b.height().toFloat()
+            c.save()
+            c.translate(b.left.toFloat(), b.top.toFloat())
+            if (!goalAtTop) {
+                // draw it as the top half, flipped
+                c.scale(1f, -1f, w / 2f, h / 2f)
+            }
+            c.drawRect(0f, 0f, w, h, grass)
+            val bands = 6
+            val bh = h / bands
+            for (i in 0 until bands step 2) c.drawRect(0f, i * bh, w, (i + 1) * bh, stripe)
+            val m = line.strokeWidth / 2f
+            // touch lines and goal line
+            c.drawLine(m, 0f, m, h, line)
+            c.drawLine(w - m, 0f, w - m, h, line)
+            c.drawLine(0f, m, w, m, line)
+            // penalty box and six-yard box
+            val boxW = w * 0.59f
+            val boxH = h * 0.26f
+            c.drawRect((w - boxW) / 2f, m, (w + boxW) / 2f, boxH, line)
+            val sixW = w * 0.27f
+            val sixH = h * 0.09f
+            c.drawRect((w - sixW) / 2f, m, (w + sixW) / 2f, sixH, line)
+            // the arc on top of the box
+            val r = w * 0.13f
+            c.drawArc(w / 2f - r, boxH - r * 1.1f, w / 2f + r, boxH + r * 0.9f, 20f, 140f, false, line)
+            // halfway line and half the centre circle
+            c.drawLine(0f, h - m, w, h - m, line)
+            c.drawArc(w / 2f - r, h - r, w / 2f + r, h + r, 180f, 180f, false, line)
+            c.restore()
+        }
+
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(cf: ColorFilter?) {}
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.OPAQUE
     }
 }

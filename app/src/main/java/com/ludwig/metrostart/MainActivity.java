@@ -3642,7 +3642,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         } else if (pin.key.equals(ME)) {
             MeTile.tap(this, tile);
         } else if (SportTile.INSTANCE.isTeam(pin.key)) {
-            pager.setPage(-2, true); // the sports page
+            SportTile.INSTANCE.tap(this, tile); // the match card, or the sports page
 
         } else if (pin.key.equals(PEOPLE)) {
             if (!PeopleTile.INSTANCE.allowed(this)) {

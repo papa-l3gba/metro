@@ -12,6 +12,7 @@ import android.text.TextUtils
 import android.text.format.DateFormat
 import android.util.LruCache
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -83,6 +84,13 @@ object SportTile {
         val venue: String,
         val place: String,
         val league: String,
+        /** For the match card: ESPN event id, league slug and sport, both team ids. */
+        val eventId: String = "",
+        val slug: String = "",
+        val sport: String = "soccer",
+        val homeId: String = "",
+        val awayId: String = "",
+        val link: String? = null,
     ) {
         /** When this answer was fetched: the live minute moves on from there between fetches. */
         var at = 0L
@@ -94,6 +102,24 @@ object SportTile {
     private val crests = LruCache<String, Bitmap>(20)
 
     private fun store(ctx: Context) = ctx.getSharedPreferences("sport_tiles", Context.MODE_PRIVATE)
+
+    /**
+     * Tap on the tile: the match it shows opens in the match card (line-ups, goals, cards);
+     * with no match on it, the sports page.
+     */
+    fun tap(act: MainActivity, tile: View?) {
+        val tv = findTeamView(tile)
+        val page = act.sportPage
+        val m = tv?.currentMatch()
+        if (m != null && page != null) MatchCard.show(act, page, m) else act.pager.setPage(-2, true)
+    }
+
+    private fun findTeamView(v: View?): TeamView? {
+        if (v is TeamView) return v
+        val g = v as? ViewGroup ?: return null
+        for (i in 0 until g.childCount) findTeamView(g.getChildAt(i))?.let { return it }
+        return null
+    }
 
     /** Pins the one "my teams" tile to Start; with no team followed, says where to add one. */
     fun pinMenu(act: MainActivity) {
@@ -158,6 +184,22 @@ object SportTile {
         /** (match, stadium page?) in the order they flip. */
         private var pages: List<Pair<Next, Boolean>> = emptyList()
         private var idx = 0
+
+        /** The match showing now, as the sports page's match, for the match card. */
+        fun currentMatch(): SportsPage.Match? {
+            val n = pages.getOrNull(idx)?.first ?: return null
+            if (n.eventId.isBlank()) return null
+            val lg = SportsPage.LEAGUES.firstOrNull { it.slug == n.slug }
+                ?: SportsPage.League(n.sport, n.slug, n.league)
+            val hw = n.state == "post" && (n.homeScore?.toIntOrNull() ?: 0) > (n.awayScore?.toIntOrNull() ?: 0)
+            val aw = n.state == "post" && (n.awayScore?.toIntOrNull() ?: 0) > (n.homeScore?.toIntOrNull() ?: 0)
+            return SportsPage.Match(
+                n.eventId, lg, n.start, n.state, n.detail, n.clock,
+                SportsPage.Side(n.homeId, n.homeName, n.homeScore, n.homeLogo, hw),
+                SportsPage.Side(n.awayId, n.awayName, n.awayScore, n.awayLogo, aw),
+                n.link,
+            )
+        }
         private var pulse: android.animation.ObjectAnimator? = null
         private val again = Runnable { update(true) }
         private val flip = Runnable { flipNow() }
@@ -371,7 +413,7 @@ object SportTile {
                 val k = "$slug:$id"
                 val body = st.getString("json_$k", null) ?: continue
                 val team = runCatching { JSONObject(body).optJSONObject("team") }.getOrNull() ?: continue
-                val n = next(team, league(slug)?.name.orEmpty()) ?: continue
+                val n = next(team, league(slug)?.name.orEmpty(), slug) ?: continue
                 n.at = st.getLong("at_$k", 0L)
                 st.edit().putBoolean("live_$k", n.state == "in").putLong("start_$k", n.start).apply()
                 all.add(n)
@@ -386,7 +428,7 @@ object SportTile {
                 for (i in 0 until evs.length()) {
                     val ev = evs.optJSONObject(i) ?: continue
                     if (teamIds(ev).none { it in ids }) continue
-                    event(ev, league(slug)?.name.orEmpty())?.let {
+                    event(ev, league(slug)?.name.orEmpty(), slug)?.let {
                         it.at = st.getLong("sbat_$slug", 0L)
                         todays.add(it)
                     }
@@ -583,9 +625,9 @@ object SportTile {
         }
     }
 
-    private fun next(team: JSONObject, ourLeague: String): Next? {
+    private fun next(team: JSONObject, ourLeague: String, slug: String): Next? {
         val ev = team.optJSONArray("nextEvent")?.optJSONObject(0) ?: return null
-        return event(ev, ourLeague)
+        return event(ev, ourLeague, slug)
     }
 
     /** Ids of both teams in a scoreboard event. */
@@ -594,7 +636,7 @@ object SportTile {
         return (0 until cs.length()).mapNotNull { cs.optJSONObject(it)?.optJSONObject("team")?.optString("id") }.toSet()
     }
 
-    private fun event(ev: JSONObject, ourLeague: String): Next? {
+    private fun event(ev: JSONObject, ourLeague: String, slug: String): Next? {
         val comp = ev.optJSONArray("competitions")?.optJSONObject(0) ?: return null
         val cs = comp.optJSONArray("competitors") ?: return null
         var home: JSONObject? = null
@@ -635,6 +677,14 @@ object SportTile {
             venue?.optString("fullName").orEmpty(),
             place,
             lgName,
+            ev.optString("id"),
+            // a team's next game can be in another competition (Champions League for a LaLiga team)
+            (ev.optJSONObject("league") ?: comp.optJSONObject("league"))?.optString("slug")
+                ?.takeIf { s -> SportsPage.LEAGUES.any { it.slug == s } } ?: slug,
+            league(slug)?.sport ?: "soccer",
+            h.optJSONObject("team")?.optString("id").orEmpty(),
+            a.optJSONObject("team")?.optString("id").orEmpty(),
+            ev.optJSONArray("links")?.optJSONObject(0)?.optString("href")?.takeIf { it.startsWith("http") },
         )
     }
 
