@@ -9,6 +9,10 @@ on:
   schedule:
     - cron: "17 */6 * * *"
   workflow_dispatch:
+    inputs:
+      budget:
+        description: "Minutes to spend on lookups"
+        default: "48"
 
 permissions:
   contents: write
@@ -35,7 +39,7 @@ jobs:
 
       - name: Look up faces
         env:
-          BUDGET_MIN: "48"
+          BUDGET_MIN: ${{ github.event.inputs.budget || '48' }}
         run: python3 tools/faces_index.py out/faces.json
 
       - name: Publish

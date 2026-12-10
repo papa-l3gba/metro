@@ -8,9 +8,13 @@ ESPN athlete id, so the phone never has to do the slow lookups itself:
   "c:<path>" TheSportsDB cutout  (https://r2.thesportsdb.com/images/media/player/<path>)
   "t:<path>" TheSportsDB photo   (same host)
   "w:<url>"  the player's own Wikipedia page picture
-TheSportsDB's free key allows 30 lookups a minute, so this runs slowly within a time budget and
-keeps what it already has: each run only looks up players it has not found yet (misses are
-retried after a week). A full first pass takes a few runs; after that only new players.
+Order, so every player gets a face in the first run:
+  1. ESPN headshots, checked 16 at a time (no limit).
+  2. Wikipedia, 50 players per request (a few hundred requests for everyone): the page named like
+     the player (or "<name> (footballer)"), only when its description says footballer/soccer player.
+  3. TheSportsDB (30 lookups a minute on the free key) with the time left: first players with no
+     face at all, then upgrading Wikipedia pictures to studio cutouts. Later runs carry on.
+Misses are retried after a week.
 """
 import json
 import os
@@ -18,6 +22,7 @@ import re
 import sys
 import time
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -164,6 +169,36 @@ def wikipedia(name):
             return "w:" + src
     return None
 
+def wiki_batch(titles):
+    """{asked title: picture url} for pages that are about a footballer; 50 titles per request."""
+    out = {}
+    for i in range(0, len(titles), 50):
+        chunk = titles[i:i + 50]
+        q = urllib.parse.quote("|".join(chunk))
+        data = get_json("https://en.wikipedia.org/w/api.php?action=query&format=json&redirects=1"
+                        f"&prop=pageimages|description&piprop=thumbnail&pithumbsize=300&titles={q}", BOT_UA)
+        query = (data or {}).get("query") or {}
+        # follow how Wikipedia renamed each asked title (normalized, then redirected)
+        step = {}
+        for kind in ("normalized", "redirects"):
+            for m in query.get(kind) or []:
+                step[m.get("from")] = m.get("to")
+        by_title = {}
+        for page in (query.get("pages") or {}).values():
+            desc = (page.get("description") or "").lower()
+            src = (page.get("thumbnail") or {}).get("source")
+            if src and ("footballer" in desc or "soccer" in desc or "football player" in desc):
+                by_title[page.get("title")] = src
+        for t in chunk:
+            cur, hops = t, 0
+            while cur in step and hops < 3:
+                cur = step[cur]
+                hops += 1
+            if cur in by_title:
+                out[t] = by_title[cur]
+        time.sleep(0.5)
+    return out
+
 
 def main():
     out = sys.argv[1]
@@ -176,7 +211,21 @@ def main():
         idx = {}
     faces = idx.get("faces") or {}
     none = idx.get("none") or {}
+    db_tried = idx.get("db") or {}
     today = date.today()
+
+    def save():
+        idx.update({
+            "v": 1,
+            "updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "faces": faces,
+            "none": none,
+            "db": db_tried,
+        })
+        tmp = out + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(idx, f, separators=(",", ":"), ensure_ascii=False, sort_keys=True)
+        os.replace(tmp, out)
 
     print("squads:")
     players = squads()
@@ -189,51 +238,56 @@ def main():
             continue
         todo.append((pid, name, club))
     print(f"{len(players)} players, {len(faces)} already have a face, {len(todo)} to look up")
-
     found = {"e": 0, "c": 0, "t": 0, "w": 0}
-    missed_now = 0
+
+    # 1. ESPN headshots, in parallel
+    with ThreadPoolExecutor(16) as pool:
+        for (pid, _, _), v in zip(todo, pool.map(lambda p: espn(p[0]), todo)):
+            if v:
+                faces[pid] = v
+                found["e"] += 1
+    left = [p for p in todo if p[0] not in faces]
+    print(f"espn: {found['e']} headshots, {len(left)} left")
+
+    # 2. Wikipedia in batches: the player's name, then "<name> (footballer)"
+    got = wiki_batch([n for _, n, _ in left])
+    alt_titles = [f"{n} (footballer)" for _, n, _ in left if n not in got]
+    alt = wiki_batch(alt_titles)
+    for pid, name, _ in left:
+        u = got.get(name) or alt.get(f"{name} (footballer)")
+        if u:
+            faces[pid] = "w:" + u
+            found["w"] += 1
+    left = [p for p in left if p[0] not in faces]
+    print(f"wikipedia: {found['w']} pictures, {len(left)} left")
+    save()
+
+    # 3. TheSportsDB with the time left: players with nothing first, then Wikipedia upgrades
+    upgrades = [p for p in players if faces.get(p[0], "").startswith("w:") and p[0] not in db_tried]
+    queue = left + upgrades
     done = 0
-
-    def save():
-        idx.update({
-            "v": 1,
-            "updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "faces": faces,
-            "none": none,
-        })
-        tmp = out + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump(idx, f, separators=(",", ":"), ensure_ascii=False, sort_keys=True)
-        os.replace(tmp, out)
-
-    for pid, name, club in todo:
+    for pid, name, club in queue:
         if time.time() - start > budget:
             print("time budget used, the next run carries on")
             break
-        v = espn(pid)
-        answered = True
-        if not v:
-            db = sportsdb(name, club)
-            if db is None:
-                answered = False
-            v = db or None
-        if not v:
-            v = wikipedia(name)
-        if v:
-            faces[pid] = v
-            none.pop(pid, None)
-            found[v[0]] += 1
-        elif answered:
-            none[pid] = today.isoformat()
-            missed_now += 1
+        db = sportsdb(name, club)
         done += 1
+        if db is None:
+            continue  # no answer: try again next run
+        db_tried[pid] = today.isoformat()
+        if db:
+            faces[pid] = db
+            none.pop(pid, None)
+            found[db[0]] += 1
+        elif pid not in faces:
+            none[pid] = today.isoformat()
         if done % 50 == 0:
             save()
-            print(f"  {done}/{len(todo)} looked up, found {sum(found.values())}")
+            print(f"  thesportsdb: {done}/{len(queue)} looked up")
     save()
     covered = sum(1 for p in players if p[0] in faces)
-    print(f"this run: {done} looked up, found espn {found['e']}, cutout {found['c']}, photo {found['t']}, "
-          f"wikipedia {found['w']}, none {missed_now}")
+    print(f"this run: espn {found['e']}, wikipedia {found['w']}, cutout {found['c']}, photo {found['t']}; "
+          f"thesportsdb looked up {done} of {len(queue)}")
     print(f"coverage: {covered}/{len(players)} players have a face ({100 * covered // max(1, len(players))}%)")
 
 
