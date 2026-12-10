@@ -1,13 +1,13 @@
 name: Player faces index
 
 # Builds faces.json (player id -> picture) for the match card, on its own branch faces-data,
-# so the phone never waits on TheSportsDB's 30-lookups-a-minute limit. Runs every 6 hours; each
+# so the phone never waits on TheSportsDB's 30-lookups-a-minute limit. Runs every 2 hours; each
 # run only looks up players not found yet, so it stays quick once the first passes are done.
 # Pushing to faces-data does not start the APK build (that only runs for main).
 
 on:
   schedule:
-    - cron: "17 */6 * * *"
+    - cron: "17 */2 * * *"
   workflow_dispatch:
     inputs:
       budget:
@@ -40,7 +40,7 @@ jobs:
       - name: Look up faces
         env:
           BUDGET_MIN: ${{ github.event.inputs.budget || '48' }}
-        run: python3 tools/faces_index.py out/faces.json
+        run: python3 -u tools/faces_index.py out/faces.json
 
       - name: Publish
         run: |
