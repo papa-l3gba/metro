@@ -286,6 +286,8 @@ def main():
     for pid, name, club in queue:
         if time.time() - start > budget:
             print("time budget used, the next run carries on")
+            # tells the workflow to start the next run right away (scheduled runs can be skipped)
+            open(os.path.join(os.path.dirname(out) or ".", "more"), "w").close()
             break
         db = sportsdb(name, club)
         done += 1
