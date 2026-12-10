@@ -86,11 +86,11 @@ object MusicPage {
         scroll.overScrollMode = View.OVER_SCROLL_NEVER
         val col = LinearLayout(act)
         col.orientation = LinearLayout.VERTICAL
-        col.setPadding(dp(20), dp(18), dp(20), dp(28))
+        col.setPadding(dp(18), dp(18), dp(12), dp(28))
         scroll.addView(col)
 
         // big light header that runs off the right edge, like a WP panorama title
-        val header = text(act, "music", 62f, "sans-serif-light")
+        val header = text(act, "music", 66f, "sans-serif-light")
         header.setSingleLine(true)
         header.setHorizontallyScrolling(true)
         header.ellipsize = null
@@ -99,26 +99,30 @@ object MusicPage {
 
         val label = text(act, "NOW PLAYING", 15f, "sans-serif-medium")
         label.letterSpacing = 0.04f
-        label.setPadding(dp(4), dp(10), 0, dp(8))
+        label.setPadding(dp(6), dp(8), 0, dp(14))
         col.addView(label)
 
-        val title = text(act, "", 19f, "sans-serif-medium")
+        val title = text(act, "", 16f, "sans-serif-medium")
+        title.includeFontPadding = false
         title.setSingleLine(true)
         title.ellipsize = TextUtils.TruncateAt.END
-        title.setPadding(dp(4), 0, 0, 0)
+        title.setPadding(dp(30), 0, 0, dp(2))
         col.addView(title)
-        val artist = text(act, "", 17f, "sans-serif-light")
+        val artist = text(act, "", 16f, "sans-serif-light")
+        artist.includeFontPadding = false
         artist.setSingleLine(true)
         artist.ellipsize = TextUtils.TruncateAt.END
         artist.alpha = 0.85f
-        artist.setPadding(dp(4), 0, 0, dp(10))
+        artist.setPadding(dp(30), 0, 0, dp(6))
         col.addView(artist)
 
         // cover, with shuffle / repeat on top of a side column and the queue at its foot
         val screenW = act.resources.displayMetrics.widthPixels
-        val side = dp(48)
-        val artSize = (screenW - dp(40) - side - dp(10)).coerceAtMost(dp(420))
+        val side = dp(44)
+        val artSize = (screenW * 0.62f).toInt().coerceAtMost(dp(360))
+        val indent = dp(30)
         val row = LinearLayout(act)
+        row.setPadding(indent, 0, 0, 0)
         val coverBox = FrameLayout(act)
         coverBox.setBackgroundColor(0xFF1E1E1E.toInt())
         val art = ImageView(act)
@@ -135,35 +139,39 @@ object MusicPage {
         val shuffle = Glyph(act, Glyph.SHUFFLE)
         val repeat = Glyph(act, Glyph.REPEAT)
         val queue = Glyph(act, Glyph.QUEUE)
-        sideCol.addView(shuffle, LinearLayout.LayoutParams(dp(40), dp(40)))
-        val gapLp = LinearLayout.LayoutParams(dp(40), dp(40))
-        gapLp.topMargin = dp(12)
+        sideCol.addView(shuffle, LinearLayout.LayoutParams(dp(34), dp(34)))
+        val gapLp = LinearLayout.LayoutParams(dp(34), dp(34))
+        gapLp.topMargin = dp(18)
         sideCol.addView(repeat, gapLp)
         sideCol.addView(View(act), LinearLayout.LayoutParams(1, 0, 1f))
-        sideCol.addView(queue, LinearLayout.LayoutParams(dp(40), dp(40)))
+        sideCol.addView(queue, LinearLayout.LayoutParams(dp(34), dp(34)))
         val sideLp = LinearLayout.LayoutParams(side, artSize)
-        sideLp.leftMargin = dp(10)
+        sideLp.leftMargin = dp(8)
         row.addView(sideCol, sideLp)
         col.addView(row)
 
-        // thin progress line, elapsed under its start, time left at its end
+        // WP progress: time left above the right end, elapsed at the start of the line
         val seek = SeekLine(act)
-        val seekLp = LinearLayout.LayoutParams(artSize, dp(24))
-        seekLp.topMargin = dp(6)
-        col.addView(seek, seekLp)
-        val times = LinearLayout(act)
         val elapsed = text(act, "0:00", 13f, "sans-serif")
-        elapsed.alpha = 0.8f
+        elapsed.alpha = 0.85f
         val remain = text(act, "", 13f, "sans-serif")
-        remain.alpha = 0.8f
+        remain.alpha = 0.85f
         remain.gravity = Gravity.END
-        times.addView(elapsed, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        times.addView(remain, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        col.addView(times, LinearLayout.LayoutParams(artSize, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val remainLp = LinearLayout.LayoutParams(indent + artSize, ViewGroup.LayoutParams.WRAP_CONTENT)
+        remainLp.topMargin = dp(2)
+        col.addView(remain, remainLp)
+        val line = LinearLayout(act)
+        line.gravity = Gravity.CENTER_VERTICAL
+        elapsed.gravity = Gravity.END
+        line.addView(elapsed, LinearLayout.LayoutParams(indent + dp(8), ViewGroup.LayoutParams.WRAP_CONTENT))
+        val seekLp = LinearLayout.LayoutParams(artSize - dp(8), dp(24))
+        seekLp.leftMargin = dp(4)
+        line.addView(seek, seekLp)
+        col.addView(line)
 
         val upNextBox = LinearLayout(act)
         upNextBox.orientation = LinearLayout.VERTICAL
-        upNextBox.setPadding(dp(4), dp(10), 0, 0)
+        upNextBox.setPadding(indent, dp(8), 0, 0)
         upNextBox.addView(text(act, "Up next:", 15f, "sans-serif-light"))
         val upNext = text(act, "", 16f, "sans-serif-medium")
         upNext.setSingleLine(true)
@@ -174,12 +182,12 @@ object MusicPage {
         // the three round Windows Phone buttons
         val btns = LinearLayout(act)
         btns.gravity = Gravity.CENTER_VERTICAL
-        btns.setPadding(0, dp(18), 0, dp(6))
-        val bs = dp(64)
+        btns.setPadding(indent - dp(4), dp(14), 0, dp(6))
+        val bs = dp(54)
         val prev = Icon(act, Icon.PREV, RoundIcon.PAD)
         val play = Icon(act, Icon.PLAY, RoundIcon.PAD)
         val next = Icon(act, Icon.NEXT, RoundIcon.PAD)
-        val bGap = ((artSize - 3 * bs) / 2).coerceIn(dp(12), dp(48))
+        val bGap = ((artSize + dp(8) - 3 * bs) / 2).coerceIn(dp(12), dp(60))
         for ((i, b) in listOf(prev, play, next).withIndex()) {
             RoundIcon.ring(b)
             val lp = LinearLayout.LayoutParams(bs, bs)
@@ -195,7 +203,7 @@ object MusicPage {
 
         val open = text(act, "open player", 18f, "sans-serif")
         open.setTextColor(act.accent)
-        open.setPadding(dp(4), dp(22), 0, dp(10))
+        open.setPadding(indent, dp(22), 0, dp(10))
         col.addView(open)
 
         val u = Ui(
@@ -263,6 +271,11 @@ object MusicPage {
         var art: Bitmap? = if (idle) null else np.art()
         if (art != null && (act.isPlaceholderArt(art) || MainActivity.isBlankArt(art))) art = null
         if (art == null) art = if (idle) act.lastArt else u.shownArt ?: act.lastArt
+        // the session's cover is often small: use the player's full size picture when it shares one
+        if (!idle) {
+            val big = sharpCover(u, np.controller())
+            if (big != null && (art == null || big.width > art.width)) art = big
+        }
         if (art !== u.shownArt) {
             u.shownArt = art
             u.art.setImageBitmap(art)
@@ -291,6 +304,50 @@ object MusicPage {
         u.repeat.mode = act.sp.getInt("rep_$pkg", 0)
         if (u.queueList.visibility == View.VISIBLE) fillQueue(u)
         progress(u)
+    }
+
+    private val io = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var bigUri: String? = null
+    private var bigArt: Bitmap? = null
+    private var bigLoading: String? = null
+
+    /** The full size cover behind the session's ART_URI, loaded once per song (null until ready). */
+    private fun sharpCover(u: Ui, c: MediaController?): Bitmap? {
+        val m = c?.metadata ?: return null
+        val uri = listOf(
+            android.media.MediaMetadata.METADATA_KEY_ALBUM_ART_URI,
+            android.media.MediaMetadata.METADATA_KEY_ART_URI,
+            android.media.MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI,
+        ).firstNotNullOfOrNull { k -> m.getString(k)?.takeIf { it.isNotBlank() } } ?: return null
+        if (uri == bigUri) return bigArt
+        if (uri == bigLoading) return null
+        bigLoading = uri
+        val res = u.act.contentResolver
+        io.execute {
+            val b = runCatching {
+                val parsed = android.net.Uri.parse(uri)
+                val stream = when (parsed.scheme) {
+                    "http", "https" -> java.net.URL(uri).openConnection().apply {
+                        connectTimeout = 6000
+                        readTimeout = 8000
+                    }.getInputStream()
+                    else -> res.openInputStream(parsed)
+                }
+                stream?.use { android.graphics.BitmapFactory.decodeStream(it) }
+            }.getOrNull()
+            main.post {
+                if (bigLoading == uri) bigLoading = null
+                if (b != null && !NowPlaying.isPlaceholder(b) && !MainActivity.isBlankArt(b)) {
+                    bigUri = uri
+                    bigArt = b
+                    refresh()
+                } else {
+                    bigUri = uri
+                    bigArt = null
+                }
+            }
+        }
+        return null
     }
 
     private fun Ui.queueListVisible(can: Boolean) {
