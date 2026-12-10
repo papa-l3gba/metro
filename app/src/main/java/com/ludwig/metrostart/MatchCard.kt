@@ -66,6 +66,27 @@ object MatchCard {
         val subIn: Boolean,
     )
 
+    /** Each team's shirt colour from ESPN (by the team name the card uses), for numbers without a face. */
+    private val kits = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    private fun hexColor(s: String?): Int? {
+        val h = s?.trim()?.removePrefix("#").orEmpty()
+        if (h.length != 6) return null
+        return h.toLongOrNull(16)?.let { (0xFF000000 or it).toInt() }
+    }
+
+    /** Shirt number on the team's colour, in black or white, whichever reads better. */
+    private fun styleNumber(num: TextView, team: String) {
+        val bg = kits[team] ?: 0xFF1F3D2A.toInt()
+        val lum = (0.299 * Color.red(bg) + 0.587 * Color.green(bg) + 0.114 * Color.blue(bg)) / 255
+        num.setTextColor(if (lum > 0.6) Color.BLACK else Color.WHITE)
+        num.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(bg)
+            if (lum > 0.85) setStroke((1.5f * num.resources.displayMetrics.density).toInt(), 0x33000000)
+        }
+    }
+
     private class Lineup(val formation: String?, val starters: List<Player>, val bench: List<Player>)
 
     private class Info(
@@ -198,7 +219,12 @@ object MatchCard {
             for (i in 0 until cs.length()) {
                 val c = cs.optJSONObject(i) ?: continue
                 val sc = c.optString("score").takeIf { it.isNotBlank() }
-                if (c.optString("homeAway") == "away") aws = sc else hs = sc
+                val isAway = c.optString("homeAway") == "away"
+                if (isAway) aws = sc else hs = sc
+                val tm = c.optJSONObject("team")
+                (hexColor(tm?.optString("color")) ?: hexColor(tm?.optString("alternateColor")))?.let {
+                    kits[if (isAway) m.away.name else m.home.name] = it
+                }
             }
         }
         val venue = root.optJSONObject("gameInfo")?.optJSONObject("venue")?.let { v ->
@@ -435,6 +461,10 @@ object MatchCard {
             val t = teams.optJSONObject(i) ?: continue
             val isAway = t.optString("homeAway") == "away" || t.optJSONObject("team")?.optString("id") == m.away.id
             if (isAway) a = t.optJSONArray("statistics") else h = t.optJSONArray("statistics")
+            val tm = t.optJSONObject("team")
+            (hexColor(tm?.optString("color")) ?: hexColor(tm?.optString("alternateColor")))?.let {
+                kits.putIfAbsent(if (isAway) m.away.name else m.home.name, it)
+            }
         }
         val hs = statMap(h ?: return emptyList())
         val ass = statMap(a ?: return emptyList())
@@ -776,8 +806,7 @@ object MatchCard {
         num.text = p.jersey
         num.gravity = Gravity.CENTER
         num.textSize = 40f
-        num.setTextColor(Color.WHITE)
-        num.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF1F3D2A.toInt()) }
+        styleNumber(num, team)
         face.addView(num, FrameLayout.LayoutParams(dp(128), dp(128)))
         val img = ImageView(act)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
@@ -942,8 +971,7 @@ object MatchCard {
         num.text = p.jersey
         num.gravity = Gravity.CENTER
         num.textSize = 16f
-        num.setTextColor(Color.WHITE)
-        num.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF1F3D2A.toInt()) }
+        styleNumber(num, team)
         face.addView(num, FrameLayout.LayoutParams(ring, ring, Gravity.CENTER))
         val img = ImageView(act)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
