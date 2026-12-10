@@ -91,6 +91,8 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         private const val PREF_TAB = "sportTab"
         private const val DAYS_BACK = 3L
         private const val DAYS_AHEAD = 7L
+        /** Each tap on "earlier games" reaches this many more days back. */
+        private const val OLDER_STEP = 14L
         private const val LIVE_REFRESH_MS = 45_000L
         private const val IDLE_REFRESH_MS = 10 * 60_000L
         private val crests = LruCache<String, Bitmap>(80)
@@ -102,6 +104,11 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     private val main = Handler(Looper.getMainLooper())
 
     private var matches: List<Match> = emptyList()
+    /** Older results loaded with "earlier games", kept across refreshes. */
+    private var older: List<Match> = emptyList()
+    /** How many days back the results reach now. */
+    private var olderBack = DAYS_BACK
+    private var olderLoading = false
     private var loadedAt = 0L
     private var loading = false
     private var failed = false
@@ -287,6 +294,8 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             acts.add(Runnable {
                 if (!on.remove(lg.slug)) on.add(lg.slug)
                 act.sp.edit().putString(PREF_LEAGUES, LEAGUES.filter { it.slug in on }.joinToString(",") { it.slug }).apply()
+                older = emptyList()
+                olderBack = DAYS_BACK
                 load()
                 pickLeagues() // stays open so several can be ticked
             })
@@ -559,7 +568,11 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         }
 
         val teams = followed().map { it.second }.toSet()
-        val shown = if (mine) matches.filter { it.home.id in teams || it.away.id in teams } else matches
+        val all = if (older.isEmpty()) matches else {
+            val ids = matches.map { it.id }.toHashSet()
+            matches + older.filter { it.id !in ids }
+        }
+        val shown = if (mine) all.filter { it.home.id in teams || it.away.id in teams } else all
 
         status.text = when {
             loading && matches.isEmpty() -> "loading matches…"
@@ -604,6 +617,55 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
                 list.addView(row(m))
             }
         }
+        list.addView(earlierButton())
+    }
+
+    /** At the bottom of the results: tap to load two more weeks of past games. */
+    private fun earlierButton() = TextView(act).apply {
+        text = if (olderLoading) "loading earlier games…" else "earlier games"
+        setTextColor(if (olderLoading) act.accent else MainActivity.DIM_TEXT)
+        textSize = 18f
+        typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        setPadding(0, dp(20), 0, dp(20))
+        setOnClickListener { loadOlder() }
+    }
+
+    private fun loadOlder() {
+        if (olderLoading) return
+        val leagues = chosenLeagues()
+        if (leagues.isEmpty()) return
+        olderLoading = true
+        render()
+        val fmt = DateTimeFormatter.BASIC_ISO_DATE
+        val today = LocalDate.now()
+        val from = olderBack + OLDER_STEP
+        val days = (from downTo olderBack + 1).map { today.minusDays(it).format(fmt) }.reversed()
+        val got = java.util.Collections.synchronizedList(ArrayList<Match>())
+        var left = leagues.size
+        for (lg in leagues) {
+            io.execute {
+                runCatching { fetchPast(lg, days) }.onSuccess { got.addAll(it) }
+                main.post {
+                    left--
+                    if (left == 0) {
+                        olderLoading = false
+                        olderBack = from
+                        val have = older.map { it.id }.toHashSet()
+                        older = older + got.filter { it.state == "post" && have.add(it.id) }
+                        render()
+                    }
+                }
+            }
+        }
+    }
+
+    /** Finished games on the given days: one range call, or day by day when ESPN refuses ranges. */
+    private fun fetchPast(lg: League, days: List<String>): List<Match> {
+        val base = "https://site.api.espn.com/apis/site/v2/sports/${lg.sport}/${lg.slug}/scoreboard"
+        runCatching { parse(lg, get("$base?dates=${days.first()}-${days.last()}")) }.onSuccess { return it }
+        val out = ArrayList<Match>()
+        for (day in days) runCatching { parse(lg, get("$base?dates=$day")) }.onSuccess { out.addAll(it) }
+        return out
     }
 
     private fun day(m: Match): LocalDate = Instant.ofEpochMilli(m.start).atZone(zone).toLocalDate()
