@@ -1,8 +1,6 @@
 package com.ludwig.metrostart
 
 import android.app.Dialog
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
@@ -17,7 +15,6 @@ import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
 import android.text.format.DateFormat
-import android.util.LruCache
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -29,8 +26,6 @@ import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -226,7 +221,10 @@ object MatchCard {
             if (scorer != null && scorer.goals < evGoals) scorer.goals = evGoals
             val ex = e.extra
             val helper = if (ex != null && ex.startsWith("assist ")) ex.removePrefix("assist ") else null
-            if (helper != null) all.firstOrNull { it.name == helper }?.let { it.assists++ }
+            if (helper != null) {
+                val evAssists = events.count { it.home == e.home && it.extra == "assist $helper" }
+                all.firstOrNull { it.name == helper }?.let { if (it.assists < evAssists) it.assists = evAssists }
+            }
         }
         return Info(
             type?.optString("state")?.takeIf { it.isNotBlank() },
@@ -326,6 +324,7 @@ object MatchCard {
             val subOut = didSub(p, "subbedOut")
             // goals, cards and the sub minute from the player's own plays
             var goals = 0
+            var assists = 0
             var yellow = false
             var red = false
             var subMinute = ""
@@ -334,7 +333,9 @@ object MatchCard {
                 for (k in 0 until plays.length()) {
                     val pl = plays.optJSONObject(k) ?: continue
                     val min = pl.optJSONObject("clock")?.optString("displayValue").orEmpty()
-                    if (pl.optBoolean("didScore") || (pl.optBoolean("scoringPlay") && !pl.optBoolean("substitution"))) goals++
+                    // didScore/didAssist are this player's own; scoringPlay is also set on the assist
+                    if (pl.optBoolean("didScore")) goals++
+                    if (pl.optBoolean("didAssist")) assists++
                     if (pl.optBoolean("redCard")) red = true
                     else if (pl.optBoolean("yellowCard")) yellow = true
                     if (pl.optBoolean("substitution") && min.isNotBlank()) subMinute = min
@@ -349,7 +350,7 @@ object MatchCard {
             val pos = p.optJSONObject("position")?.optString("abbreviation").orEmpty().uppercase(Locale.ROOT)
             val pl = Player(
                 a.optString("id"), p.optString("jersey"), name, shortName(a, name), pos, order, starter,
-                marks, goals, 0, yellow, red, subOut && starter,
+                marks, goals, assists, yellow, red, subOut && starter,
             )
             if (starter) starters.add(pl) else if (subIn) bench.add(pl)
         }
@@ -624,9 +625,6 @@ object MatchCard {
 
     // ------------------------------------------------------------------ the pitch
 
-    private val photos = LruCache<String, Bitmap>(60)
-    private val missing = HashSet<String>()
-    private val photoIo = Executors.newFixedThreadPool(4)
 
     /** Which line of the team a position code belongs to: keeper 0 up to forwards 5. */
     private fun lineOf(pos: String): Int = when {
@@ -738,7 +736,7 @@ object MatchCard {
         img.clipToOutline = true
         img.visibility = View.INVISIBLE
         face.addView(img, FrameLayout.LayoutParams(ring, ring, Gravity.CENTER))
-        if (p.id.isNotBlank()) loadPhoto(p.id, img, num)
+        loadPhoto(act, p, img, num)
 
         fun badge(v: View, g: Int, w: Int, h: Int) = face.addView(v, FrameLayout.LayoutParams(w, h, g))
         if (p.subOut) {
@@ -792,43 +790,15 @@ object MatchCard {
         return cell
     }
 
-    /** ESPN's player headshot; players without one keep their shirt number. */
-    private fun loadPhoto(id: String, into: ImageView, num: TextView) {
-        photos.get(id)?.let { bmp ->
-            into.setImageBitmap(bmp)
-            into.visibility = View.VISIBLE
-            num.visibility = View.INVISIBLE
-            return
-        }
-        if (id in missing) return
-        into.tag = id
-        photoIo.execute {
-            val bmp = runCatching {
-                val c = URL("https://a.espncdn.com/i/headshots/soccer/players/full/$id.png").openConnection() as HttpURLConnection
-                c.connectTimeout = 8_000
-                c.readTimeout = 10_000
-                try {
-                    if (c.responseCode != 200) null
-                    else {
-                        val bytes = c.inputStream.use { it.readBytes() }
-                        val o = BitmapFactory.Options().apply { inSampleSize = 2 }
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-                    }
-                } finally {
-                    c.disconnect()
-                }
-            }.getOrNull()
-            main.post {
-                if (bmp == null) {
-                    missing.add(id)
-                    return@post
-                }
-                photos.put(id, bmp)
-                if (into.tag == id) {
-                    into.setImageBitmap(bmp)
-                    into.visibility = View.VISIBLE
-                    num.visibility = View.INVISIBLE
-                }
+    /** The player's face from the first source that has one; players without one keep their shirt number. */
+    private fun loadPhoto(act: MainActivity, p: Player, into: ImageView, num: TextView) {
+        val key = p.id.ifBlank { p.name }
+        into.tag = key
+        PlayerPhotos.load(act, p.id, p.name) { bmp ->
+            if (bmp != null && into.tag == key) {
+                into.setImageBitmap(bmp)
+                into.visibility = View.VISIBLE
+                num.visibility = View.INVISIBLE
             }
         }
     }
