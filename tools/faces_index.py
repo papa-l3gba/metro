@@ -12,10 +12,13 @@ Order, so every player gets a face in the first run:
   1. ESPN headshots, checked 16 at a time (no limit).
   2. Wikipedia, 50 players per request (a few hundred requests for everyone): the page named like
      the player (or "<name> (footballer)"), only when its description says footballer/soccer player.
+  2b. Wikidata: one query for every player whose item has an ESPN FC id (P3681) and a picture
+     (P18), so players whose Wikipedia page has another name are found too.
   3. TheSportsDB (30 lookups a minute on the free key) with the time left: first players with no
      face at all, then upgrading Wikipedia pictures to studio cutouts. Later runs carry on.
 Misses are retried after a week.
 """
+import hashlib
 import json
 import os
 import re
@@ -200,6 +203,35 @@ def wiki_batch(titles):
     return out
 
 
+def wikidata_by_espn():
+    """{espn id: 300px Commons thumbnail} for every Wikidata item with an ESPN FC id and a picture."""
+    q = "SELECT ?id ?img WHERE { ?p wdt:P3681 ?id ; wdt:P18 ?img . }"
+    url = "https://query.wikidata.org/sparql?format=json&query=" + urllib.parse.quote(q)
+    code, body = get(url, BOT_UA, tries=3)
+    if code != 200 or body is None:
+        print(f"wikidata: failed ({code})")
+        return {}
+    try:
+        rows = json.loads(body)["results"]["bindings"]
+    except (ValueError, KeyError):
+        return {}
+    out = {}
+    for r in rows:
+        pid = r.get("id", {}).get("value", "").strip()
+        img = r.get("img", {}).get("value", "")
+        if not pid.isdigit() or "/Special:FilePath/" not in img or pid in out:
+            continue
+        name = urllib.parse.unquote(img.split("/Special:FilePath/", 1)[1]).replace(" ", "_")
+        h = hashlib.md5(name.encode("utf-8")).hexdigest()
+        enc = urllib.parse.quote(name)
+        thumb = f"https://upload.wikimedia.org/wikipedia/commons/thumb/{h[0]}/{h[:2]}/{enc}/300px-{enc}"
+        if name.lower().endswith((".svg", ".tif", ".tiff")):
+            thumb += ".png"
+        out[pid] = thumb
+    print(f"wikidata: {len(out)} players with an ESPN id and a picture")
+    return out
+
+
 def main():
     out = sys.argv[1]
     budget = float(os.environ.get("BUDGET_MIN", "45")) * 60
@@ -260,6 +292,15 @@ def main():
             found["w"] += 1
     left = [p for p in left if p[0] not in faces]
     print(f"wikipedia: {found['w']} pictures, {len(left)} left")
+
+    # 2b. Wikidata by ESPN id: catches pages whose title is not the player's ESPN name
+    wd = wikidata_by_espn()
+    for pid, _, _ in left:
+        if pid in wd:
+            faces[pid] = "w:" + wd[pid]
+            found["w"] += 1
+    left = [p for p in left if p[0] not in faces]
+    print(f"after wikidata: {found['w']} pictures, {len(left)} left")
     save()
 
     # 3. TheSportsDB with the time left: players with nothing first, then Wikipedia upgrades
