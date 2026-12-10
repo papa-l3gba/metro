@@ -77,12 +77,40 @@ def key(s):
     return re.sub(r"[^a-z0-9]+", " ", ascii_(s or "").lower()).strip()
 
 
+# Club names that ESPN and TheSportsDB spell differently.
+CLUB_ALIASES = {
+    "inter milan": "internazionale", "fc internazionale milano": "internazionale", "inter": "internazionale",
+    "paris saint germain": "psg", "paris sg": "psg",
+    "manchester united": "man united", "man utd": "man united", "manchester city": "man city",
+    "wolverhampton wanderers": "wolves", "tottenham hotspur": "tottenham",
+    "bayern munich": "bayern", "bayern munchen": "bayern", "fc bayern munchen": "bayern",
+    "brighton hove albion": "brighton", "brighton and hove albion": "brighton",
+    "nott m forest": "nottingham forest",
+}
+# Words many clubs share: matching on them alone would pair Real Madrid with Real Betis.
+CLUB_COMMON = {
+    "real", "united", "city", "club", "sporting", "athletic", "atletico", "deportivo", "racing",
+    "olympique", "manchester", "madrid", "milan", "borussia", "football", "futbol", "calcio",
+    "union", "dynamo", "wanderers", "rovers", "albion", "town", "county", "hotspur", "young",
+    "athletico", "saint", "forest", "sankt", "royal", "lokomotiv", "spartak", "nacional", "independiente",
+}
+
+
+def club_key(s):
+    k = re.sub(r"\b(fc|cf|afc|sc|ac|cd|ud|sd|rc|ssc|as|sv|vfb|vfl|tsg|1)\b", " ", key(s))
+    k = re.sub(r"\s+", " ", k).strip()
+    return CLUB_ALIASES.get(k, CLUB_ALIASES.get(key(s), k))
+
+
 def same_club(a, b):
-    x = re.sub(r"\b(fc|cf|afc|sc|ac)\b", "", key(a)).replace(" ", "")
-    y = re.sub(r"\b(fc|cf|afc|sc|ac)\b", "", key(b)).replace(" ", "")
-    if len(x) < 3 or len(y) < 3:
+    x, y = club_key(a), club_key(b)
+    xs, ys = x.replace(" ", ""), y.replace(" ", "")
+    if len(xs) < 3 or len(ys) < 3:
         return False
-    return x == y or x in y or y in x
+    if xs == ys or xs in ys or ys in xs:
+        return True
+    shared = (set(x.split()) & set(y.split())) - CLUB_COMMON
+    return any(len(w) >= 5 for w in shared)
 
 
 def squads():
@@ -139,8 +167,11 @@ def sportsdb(name, club):
             if (p.get("strSport") or "").lower() != "soccer":
                 continue
             theirs = key(p.get("strPlayer"))
-            nick = " " not in theirs and len(theirs) >= 3 and theirs in want.split(" ") and same_club(club, p.get("strTeam"))
+            nick = " " not in theirs and len(theirs) >= 3 and theirs in want.split(" ")
             if theirs != want and not nick:
+                continue
+            # the cutout must be at the club he plays for now, or it shows an old kit
+            if not same_club(club, p.get("strTeam")):
                 continue
             # cutouts only: studio shots in the current club's kit (Ludwig wants every face to match)
             u = p.get("strCutout") or ""
@@ -161,6 +192,7 @@ def main():
     faces = idx.get("faces") or {}
     none = idx.get("none") or {}
     db_tried = idx.get("db") or {}
+    club_ok = idx.get("club") or {}  # players whose cutout was checked against their current club
     today = date.today()
     # only current-kit pictures: drop Wikipedia ("w:") and TheSportsDB action photos ("t:")
     for pid in [k for k, v in faces.items() if v.startswith(("w:", "t:"))]:
@@ -175,6 +207,7 @@ def main():
             "faces": faces,
             "none": none,
             "db": db_tried,
+            "club": club_ok,
         })
         tmp = out + ".tmp"
         with open(tmp, "w") as f:
@@ -205,8 +238,11 @@ def main():
 
     save()
 
-    # 2. TheSportsDB cutouts with the time left, in league order
-    queue = left
+    # 2. TheSportsDB cutouts with the time left, in league order: players with nothing first,
+    #    then cutouts found before the club check, which may show an old club
+    recheck = [p for p in players if faces.get(p[0], "").startswith("c:") and p[0] not in club_ok]
+    queue = left + recheck
+    print(f"{len(recheck)} cutouts to check against the current club")
     done = 0
     for pid, name, club in queue:
         if time.time() - start > budget:
@@ -220,9 +256,14 @@ def main():
         if db:
             faces[pid] = db
             none.pop(pid, None)
+            club_ok[pid] = today.isoformat()
             found[db[0]] += 1
-        elif pid not in faces:
-            none[pid] = today.isoformat()
+        else:
+            if faces.get(pid, "").startswith("c:"):
+                del faces[pid]  # only a cutout at another club: the shirt number looks cleaner
+                club_ok.pop(pid, None)
+            if pid not in faces:
+                none[pid] = today.isoformat()
         if done % 50 == 0:
             save()
             print(f"  thesportsdb: {done}/{len(queue)} looked up")

@@ -269,8 +269,10 @@ object PlayerPhotos {
             val p = arr.optJSONObject(i) ?: continue
             if (!p.optString("strSport").equals("Soccer", true)) continue
             val theirs = key(p.optString("strPlayer"))
-            val nickname = !theirs.contains(' ') && theirs.length >= 3 && theirs in want.split(" ") && sameClub(team, p.optString("strTeam"))
+            val nickname = !theirs.contains(' ') && theirs.length >= 3 && theirs in want.split(" ")
             if (theirs != want && !nickname) continue
+            // only a cutout at the club he plays for now; otherwise the shirt number looks cleaner
+            if (!sameClub(team, p.optString("strTeam"))) continue
             p.optString("strCutout").takeIf { it.startsWith("http") }?.let { out.add(it) }
             if (out.isNotEmpty()) break
         }
@@ -345,11 +347,41 @@ object PlayerPhotos {
 
     // ------------------------------------------------------------------ sources and helpers
 
+    /** Club names that ESPN and TheSportsDB spell differently (same list as tools/faces_index.py). */
+    private val CLUB_ALIASES = mapOf(
+        "inter milan" to "internazionale", "fc internazionale milano" to "internazionale", "inter" to "internazionale",
+        "paris saint germain" to "psg", "paris sg" to "psg",
+        "manchester united" to "man united", "man utd" to "man united", "manchester city" to "man city",
+        "wolverhampton wanderers" to "wolves", "tottenham hotspur" to "tottenham",
+        "bayern munich" to "bayern", "bayern munchen" to "bayern", "fc bayern munchen" to "bayern",
+        "brighton hove albion" to "brighton", "brighton and hove albion" to "brighton",
+        "nott m forest" to "nottingham forest",
+    )
+
+    /** Words many clubs share: matching on them alone would pair Real Madrid with Real Betis. */
+    private val CLUB_COMMON = setOf(
+        "real", "united", "city", "club", "sporting", "athletic", "atletico", "deportivo", "racing",
+        "olympique", "manchester", "madrid", "milan", "borussia", "football", "futbol", "calcio",
+        "union", "dynamo", "wanderers", "rovers", "albion", "town", "county", "hotspur", "young",
+        "athletico", "saint", "forest", "sankt", "royal", "lokomotiv", "spartak", "nacional", "independiente",
+    )
+
+    private fun clubKey(s: String): String {
+        val k = key(s).replace(Regex("\\b(fc|cf|afc|sc|ac|cd|ud|sd|rc|ssc|as|sv|vfb|vfl|tsg|1)\\b"), " ")
+            .replace(Regex("\\s+"), " ").trim()
+        return CLUB_ALIASES[k] ?: CLUB_ALIASES[key(s)] ?: k
+    }
+
+    /** Same club, so a cutout shows the kit he wears now (not an old club's). */
     private fun sameClub(a: String, b: String): Boolean {
-        val x = key(a).replace(Regex("\\b(fc|cf|afc|sc|ac)\\b"), "").replace(" ", "")
-        val y = key(b).replace(Regex("\\b(fc|cf|afc|sc|ac)\\b"), "").replace(" ", "")
-        if (x.length < 3 || y.length < 3) return false
-        return x == y || x.contains(y) || y.contains(x) || x.replace("man", "manchester") == y || y.replace("man", "manchester") == x
+        val x = clubKey(a)
+        val y = clubKey(b)
+        val xs = x.replace(" ", "")
+        val ys = y.replace(" ", "")
+        if (xs.length < 3 || ys.length < 3) return false
+        if (xs == ys || xs.contains(ys) || ys.contains(xs)) return true
+        val shared = x.split(" ").toSet().intersect(y.split(" ").toSet()) - CLUB_COMMON
+        return shared.any { it.length >= 5 }
     }
 
     /** A name for comparing: no accents, no case, no punctuation. */
