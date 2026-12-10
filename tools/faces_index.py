@@ -3,22 +3,16 @@
 Builds the player face index the app reads (faces.json on the faces-data branch).
 
 For every squad in the football leagues Fenêtres shows, finds one picture per player, keyed by
-ESPN athlete id, so the phone never has to do the slow lookups itself:
+ESPN athlete id, so the phone never has to do the slow lookups itself. Only pictures in the
+player's current kit (Ludwig: every face should wear the team's jersey, so it looks clean):
   "e"        ESPN has a headshot (a.espncdn.com/i/headshots/soccer/players/full/<id>.png)
-  "c:<path>" TheSportsDB cutout  (https://r2.thesportsdb.com/images/media/player/<path>)
-  "t:<path>" TheSportsDB photo   (same host)
-  "w:<url>"  the player's own Wikipedia page picture
-Order, so every player gets a face in the first run:
+  "c:<path>" TheSportsDB studio cutout (https://r2.thesportsdb.com/images/media/player/<path>)
+Order:
   1. ESPN headshots, checked 16 at a time (no limit).
-  2. Wikipedia, 50 players per request (a few hundred requests for everyone): the page named like
-     the player (or "<name> (footballer)"), only when its description says footballer/soccer player.
-  2b. Wikidata: one query for every player whose item has an ESPN FC id (P3681) and a picture
-     (P18), so players whose Wikipedia page has another name are found too.
-  3. TheSportsDB (30 lookups a minute on the free key) with the time left: first players with no
-     face at all, then upgrading Wikipedia pictures to studio cutouts. Later runs carry on.
+  2. TheSportsDB (30 lookups a minute on the free key) with the time left, in league order.
+     Later runs carry on. Players without either show their shirt number in the app.
 Misses are retried after a week.
 """
-import hashlib
 import json
 import os
 import re
@@ -148,88 +142,11 @@ def sportsdb(name, club):
             nick = " " not in theirs and len(theirs) >= 3 and theirs in want.split(" ") and same_club(club, p.get("strTeam"))
             if theirs != want and not nick:
                 continue
-            for field, tag in (("strCutout", "c"), ("strThumb", "t")):
-                u = p.get(field) or ""
-                if u.startswith(R2):
-                    return f"{tag}:{u[len(R2):]}"
+            # cutouts only: studio shots in the current club's kit (Ludwig wants every face to match)
+            u = p.get("strCutout") or ""
+            if u.startswith(R2):
+                return f"c:{u[len(R2):]}"
     return ""
-
-
-def wikipedia(name):
-    want = key(name)
-    if " " not in want:
-        return None  # one-word names can match the wrong person
-    q = urllib.parse.quote(f"{name} footballer")
-    data = get_json("https://en.wikipedia.org/w/api.php?action=query&format=json&redirects=1&generator=search"
-                    f"&gsrlimit=3&prop=pageimages&piprop=thumbnail&pithumbsize=300&gsrsearch={q}", BOT_UA)
-    pages = ((data or {}).get("query") or {}).get("pages") or {}
-    for page in pages.values():
-        title = key(page.get("title"))
-        if title != want and not title.startswith(want + " footballer"):
-            continue
-        src = (page.get("thumbnail") or {}).get("source")
-        if src:
-            return "w:" + src
-    return None
-
-def wiki_batch(titles):
-    """{asked title: picture url} for pages that are about a footballer; 50 titles per request."""
-    out = {}
-    for i in range(0, len(titles), 50):
-        chunk = titles[i:i + 50]
-        q = urllib.parse.quote("|".join(chunk))
-        data = get_json("https://en.wikipedia.org/w/api.php?action=query&format=json&redirects=1"
-                        f"&prop=pageimages|description&piprop=thumbnail&pithumbsize=300&titles={q}", BOT_UA)
-        query = (data or {}).get("query") or {}
-        # follow how Wikipedia renamed each asked title (normalized, then redirected)
-        step = {}
-        for kind in ("normalized", "redirects"):
-            for m in query.get(kind) or []:
-                step[m.get("from")] = m.get("to")
-        by_title = {}
-        for page in (query.get("pages") or {}).values():
-            desc = (page.get("description") or "").lower()
-            src = (page.get("thumbnail") or {}).get("source")
-            if src and ("footballer" in desc or "soccer" in desc or "football player" in desc):
-                by_title[page.get("title")] = src
-        for t in chunk:
-            cur, hops = t, 0
-            while cur in step and hops < 3:
-                cur = step[cur]
-                hops += 1
-            if cur in by_title:
-                out[t] = by_title[cur]
-        time.sleep(0.5)
-    return out
-
-
-def wikidata_by_espn():
-    """{espn id: 300px Commons thumbnail} for every Wikidata item with an ESPN FC id and a picture."""
-    q = "SELECT ?id ?img WHERE { ?p wdt:P3681 ?id ; wdt:P18 ?img . }"
-    url = "https://query.wikidata.org/sparql?format=json&query=" + urllib.parse.quote(q)
-    code, body = get(url, BOT_UA, tries=3)
-    if code != 200 or body is None:
-        print(f"wikidata: failed ({code})")
-        return {}
-    try:
-        rows = json.loads(body)["results"]["bindings"]
-    except (ValueError, KeyError):
-        return {}
-    out = {}
-    for r in rows:
-        pid = r.get("id", {}).get("value", "").strip()
-        img = r.get("img", {}).get("value", "")
-        if not pid.isdigit() or "/Special:FilePath/" not in img or pid in out:
-            continue
-        name = urllib.parse.unquote(img.split("/Special:FilePath/", 1)[1]).replace(" ", "_")
-        h = hashlib.md5(name.encode("utf-8")).hexdigest()
-        enc = urllib.parse.quote(name)
-        thumb = f"https://upload.wikimedia.org/wikipedia/commons/thumb/{h[0]}/{h[:2]}/{enc}/300px-{enc}"
-        if name.lower().endswith((".svg", ".tif", ".tiff")):
-            thumb += ".png"
-        out[pid] = thumb
-    print(f"wikidata: {len(out)} players with an ESPN id and a picture")
-    return out
 
 
 def main():
@@ -245,6 +162,11 @@ def main():
     none = idx.get("none") or {}
     db_tried = idx.get("db") or {}
     today = date.today()
+    # only current-kit pictures: drop Wikipedia ("w:") and TheSportsDB action photos ("t:")
+    for pid in [k for k, v in faces.items() if v.startswith(("w:", "t:"))]:
+        del faces[pid]
+        if pid in db_tried:
+            none[pid] = db_tried[pid]  # TheSportsDB had no cutout then: retried after a week
 
     def save():
         idx.update({
@@ -270,7 +192,7 @@ def main():
             continue
         todo.append((pid, name, club))
     print(f"{len(players)} players, {len(faces)} already have a face, {len(todo)} to look up")
-    found = {"e": 0, "c": 0, "t": 0, "w": 0}
+    found = {"e": 0, "c": 0}
 
     # 1. ESPN headshots, in parallel
     with ThreadPoolExecutor(16) as pool:
@@ -281,31 +203,10 @@ def main():
     left = [p for p in todo if p[0] not in faces]
     print(f"espn: {found['e']} headshots, {len(left)} left")
 
-    # 2. Wikipedia in batches: the player's name, then "<name> (footballer)"
-    got = wiki_batch([n for _, n, _ in left])
-    alt_titles = [f"{n} (footballer)" for _, n, _ in left if n not in got]
-    alt = wiki_batch(alt_titles)
-    for pid, name, _ in left:
-        u = got.get(name) or alt.get(f"{name} (footballer)")
-        if u:
-            faces[pid] = "w:" + u
-            found["w"] += 1
-    left = [p for p in left if p[0] not in faces]
-    print(f"wikipedia: {found['w']} pictures, {len(left)} left")
-
-    # 2b. Wikidata by ESPN id: catches pages whose title is not the player's ESPN name
-    wd = wikidata_by_espn()
-    for pid, _, _ in left:
-        if pid in wd:
-            faces[pid] = "w:" + wd[pid]
-            found["w"] += 1
-    left = [p for p in left if p[0] not in faces]
-    print(f"after wikidata: {found['w']} pictures, {len(left)} left")
     save()
 
-    # 3. TheSportsDB with the time left: players with nothing first, then Wikipedia upgrades
-    upgrades = [p for p in players if faces.get(p[0], "").startswith("w:") and p[0] not in db_tried]
-    queue = left + upgrades
+    # 2. TheSportsDB cutouts with the time left, in league order
+    queue = left
     done = 0
     for pid, name, club in queue:
         if time.time() - start > budget:
@@ -327,7 +228,7 @@ def main():
             print(f"  thesportsdb: {done}/{len(queue)} looked up")
     save()
     covered = sum(1 for p in players if p[0] in faces)
-    print(f"this run: espn {found['e']}, wikipedia {found['w']}, cutout {found['c']}, photo {found['t']}; "
+    print(f"this run: espn {found['e']}, cutout {found['c']}; "
           f"thesportsdb looked up {done} of {len(queue)}")
     print(f"coverage: {covered}/{len(players)} players have a face ({100 * covered // max(1, len(players))}%)")
 
