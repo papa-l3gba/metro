@@ -16,16 +16,22 @@ import java.util.concurrent.Executors
 
 /**
  * Faces for the match card. ESPN has headshots for few players, so this tries, in order:
- * ESPN's headshot by player id, TheSportsDB (free public key 123) by full name, then by the
- * name without accents, then by surname checked against the club, and last Wikipedia's page
- * picture. The picture found is remembered for good. "No face" is only remembered when every
- * source really answered (not on a network error or a "too many requests"), and only for a day.
+ * ESPN's headshot by player id, TheSportsDB (free public key 123) by the exact full name (then
+ * the same name without accents), and last Wikipedia's page picture. A face is only used when
+ * the source's name really is that player (no surname-only guesses: a wrong face is worse than
+ * the shirt number).
+ *
+ * TheSportsDB allows 30 lookups a minute on the free key, and a line-up is 22 players, so its
+ * lookups go one at a time, at least 2.2 s apart (build 303 fired them all at once and most were
+ * refused). Faces therefore fill in over the first minute of the first visit; every face found
+ * is remembered for good, so the next visit shows them all at once. "No face" is only remembered
+ * when every source really answered, and only for a day.
  * Every picture comes back as a square crop around the head.
  */
 object PlayerPhotos {
 
-    /** v2: drops the "no face" answers build 301 saved while its lookups were being refused. */
-    private const val PREFS = "player_photos_v2"
+    /** v3: drops build 303's answers (Wikipedia stand-ins saved while TheSportsDB was refusing). */
+    private const val PREFS = "player_photos_v3"
     private const val NONE = "-"
     private const val RETRY_NONE_MS = 24 * 3_600_000L
     private const val BROWSER_UA =
@@ -33,7 +39,12 @@ object PlayerPhotos {
     private const val WIKI_UA = "FenetresLauncher/1.1 (Android home screen app)"
 
     private val mem = LruCache<String, Bitmap>(90)
-    private val io = Executors.newFixedThreadPool(3)
+    private val io = Executors.newFixedThreadPool(4)
+
+    /** One TheSportsDB lookup at a time, spaced out to stay under its free limit. */
+    private val dbGate = Any()
+    private var dbLast = 0L
+    private const val DB_GAP_MS = 2_200L
     private val main = Handler(Looper.getMainLooper())
     private val pending = HashMap<String, MutableList<(Bitmap?) -> Unit>>()
 
@@ -61,7 +72,7 @@ object PlayerPhotos {
             val noneIsFresh = saved == NONE && System.currentTimeMillis() - savedAt < RETRY_NONE_MS
             if (bmp == null && !noneIsFresh) {
                 val trouble = Trouble()
-                for (url in candidates(espnId, name, team, trouble)) {
+                for (url in candidates(espnId, name, trouble)) {
                     val got = fetch(url, trouble) ?: continue
                     bmp = got
                     sp.edit().putString("u_$key", url).putLong("t_$key", System.currentTimeMillis()).apply()
@@ -80,31 +91,31 @@ object PlayerPhotos {
     }
 
     /** Picture links to try, best first; each lookup only runs when the ones before found nothing. */
-    private fun candidates(espnId: String, name: String, team: String, t: Trouble): Sequence<String> = sequence {
+    private fun candidates(espnId: String, name: String, t: Trouble): Sequence<String> = sequence {
         if (espnId.isNotBlank()) yield("https://a.espncdn.com/i/headshots/soccer/players/full/$espnId.png")
         if (name.isBlank()) return@sequence
-        yieldAll(sportsDb(name, null, t))
+        yieldAll(sportsDb(name, t))
         val plain = ascii(name)
-        if (plain != name) yieldAll(sportsDb(plain, null, t))
-        // "Alisson Becker" is "Alisson" there: the surname alone, but only a player of this club
-        val last = plain.trim().split(Regex("\\s+")).lastOrNull().orEmpty()
-        if (last.length >= 3 && last != plain) yieldAll(sportsDb(last, team, t))
-        val first = plain.trim().split(Regex("\\s+")).firstOrNull().orEmpty()
-        if (first.length >= 3 && first != plain && first != last) yieldAll(sportsDb(first, team, t))
-        wikipedia("$name footballer", t)?.let { yield(it) }
-        if (team.isNotBlank()) wikipedia("$name $team", t)?.let { yield(it) }
+        if (plain != name) yieldAll(sportsDb(plain, t))
+        wikipedia(name, t)?.let { yield(it) }
     }
 
-    /** Cutout then photo of the first footballer found; with [team], only one whose club matches. */
-    private fun sportsDb(query: String, team: String?, t: Trouble): List<String> {
-        val body = get("https://www.thesportsdb.com/api/v1/json/123/searchplayers.php?p=" + Uri.encode(query.replace(' ', '_')), BROWSER_UA, t)
-            ?: return emptyList()
+    /** Cutout, then photo, of the footballer whose name is exactly [name] (accents and case aside). */
+    private fun sportsDb(name: String, t: Trouble): List<String> {
+        val body = synchronized(dbGate) {
+            val wait = dbLast + DB_GAP_MS - System.currentTimeMillis()
+            if (wait > 0) Thread.sleep(wait)
+            val r = get("https://www.thesportsdb.com/api/v1/json/123/searchplayers.php?p=" + Uri.encode(name.replace(' ', '_')), BROWSER_UA, t)
+            dbLast = System.currentTimeMillis()
+            r
+        } ?: return emptyList()
         val arr = runCatching { JSONObject(body).optJSONArray("player") }.getOrNull() ?: return emptyList()
+        val want = key(name)
         val out = ArrayList<String>()
         for (i in 0 until arr.length()) {
             val p = arr.optJSONObject(i) ?: continue
             if (!p.optString("strSport").equals("Soccer", true)) continue
-            if (team != null && !sameClub(team, p.optString("strTeam"))) continue
+            if (key(p.optString("strPlayer")) != want) continue
             p.optString("strCutout").takeIf { it.startsWith("http") }?.let { out.add(it) }
             p.optString("strThumb").takeIf { it.startsWith("http") }?.let { out.add(it) }
             if (out.isNotEmpty()) break
@@ -112,27 +123,23 @@ object PlayerPhotos {
         return out
     }
 
-    /** "Sporting CP" and "Sporting Lisbon", "Man United" and "Manchester United": a shared real word is enough. */
-    private fun sameClub(a: String, b: String): Boolean {
-        if (b.isBlank()) return false
-        val skip = setOf("fc", "cf", "sc", "cp", "ac", "afc", "club", "de", "the", "united", "city", "real", "sporting")
-        fun words(s: String) = ascii(s).lowercase(Locale.ROOT).split(Regex("[^a-z0-9]+")).filter { it.length >= 3 && it !in skip }.toSet()
-        val wa = words(a)
-        val wb = words(b)
-        if (wa.isEmpty() || wb.isEmpty()) return ascii(a).equals(ascii(b), true)
-        return wa.any { it in wb } || ascii(a).lowercase(Locale.ROOT).replace(" ", "") == ascii(b).lowercase(Locale.ROOT).replace(" ", "")
-    }
+    /** A name for comparing: no accents, no case, no punctuation. */
+    private fun key(s: String): String = ascii(s).lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), " ").trim()
 
-    private fun wikipedia(search: String, t: Trouble): String? {
+    /** The picture of the footballer's own Wikipedia page: the page title must carry the player's surname. */
+    private fun wikipedia(name: String, t: Trouble): String? {
         val body = get(
             "https://en.wikipedia.org/w/api.php?action=query&format=json&generator=search&gsrlimit=1" +
-                "&prop=pageimages&piprop=thumbnail&pithumbsize=300&gsrsearch=" + Uri.encode(search),
+                "&prop=pageimages&piprop=thumbnail&pithumbsize=300&gsrsearch=" + Uri.encode("$name footballer"),
             WIKI_UA, t,
         ) ?: return null
+        val surname = key(name).split(" ").lastOrNull().orEmpty()
         val pages = runCatching { JSONObject(body).optJSONObject("query")?.optJSONObject("pages") }.getOrNull() ?: return null
         val keys = pages.keys()
         while (keys.hasNext()) {
-            val src = pages.optJSONObject(keys.next())?.optJSONObject("thumbnail")?.optString("source")
+            val page = pages.optJSONObject(keys.next()) ?: continue
+            if (surname.isBlank() || !key(page.optString("title")).split(" ").contains(surname)) continue
+            val src = page.optJSONObject("thumbnail")?.optString("source")
             if (!src.isNullOrBlank()) return src
         }
         return null
@@ -163,7 +170,7 @@ object PlayerPhotos {
                 } finally {
                     c.disconnect()
                 }
-                Thread.sleep(2_500L * (attempt + 1))
+                Thread.sleep(6_000L * (attempt + 1))
             } catch (e: Exception) {
                 t.any = true
                 return null
