@@ -90,6 +90,7 @@ object Forecast {
 
         dlg.setContentView(scroll, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         dlg.show()
+        CardMotion.rise(scroll)
 
         val lat = act.sp.getFloat("wxLat", 0f)
         val lon = act.sp.getFloat("wxLon", 0f)

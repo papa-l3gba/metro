@@ -5365,10 +5365,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
         dlg.setContentView(sv);
         dlg.show();
-        sv.setAlpha(0f);
-        sv.setTranslationY(dp(40));
-        sv.animate().alpha(1f).translationY(0).setDuration(170)
-                .setInterpolator(new DecelerateInterpolator(1.5f)).start();
+        CardMotion.rise(sv);
     }
 
     /** A rounded horizontal colour strip used as a slider track. */
@@ -5389,10 +5386,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         dlg.setContentView(sv);
         fillSettings(dlg, sv);
         dlg.show();
-        sv.setAlpha(0f);
-        sv.setTranslationY(dp(40));
-        sv.animate().alpha(1f).translationY(0).setDuration(170)
-                .setInterpolator(new DecelerateInterpolator(1.5f)).start();
+        CardMotion.rise(sv);
     }
 
     Dialog settingsDlg;
@@ -6286,10 +6280,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT);
         }
-        content.setAlpha(0f);
-        content.setTranslationY(dp(30));
-        content.animate().alpha(1f).translationY(0).setDuration(160)
-                .setInterpolator(new DecelerateInterpolator(1.5f)).start();
+        CardMotion.rise(content);
     }
 
     void showMenu(String title, List<String> labels, final List<Runnable> actions) {

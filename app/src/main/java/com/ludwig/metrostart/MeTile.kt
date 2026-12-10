@@ -259,8 +259,7 @@ object MeTile {
         dlg.show()
         dlg.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        card.alpha = 0f
-        card.animate().alpha(1f).setDuration(200).setInterpolator(METRO).start()
+        CardMotion.rise(card)
     }
 
     private fun findTileView(v: View): TileView? {
@@ -1142,11 +1141,8 @@ object MeTile {
         dlg.show()
         dlg.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        // it grows in from the tile, Windows Phone ease
-        card.alpha = 0f
-        card.scaleX = 0.9f
-        card.scaleY = 0.9f
-        card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(METRO).start()
+        // opens exactly like every other card (CardMotion)
+        CardMotion.rise(card)
     }
 
     private fun button(act: MainActivity, s: String, filled: Boolean) = TextView(act).apply {
@@ -1243,9 +1239,7 @@ object MeTile {
         dlg.setContentView(root)
         dlg.show()
         dlg.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        col.alpha = 0f
-        col.translationY = dp(30).toFloat()
-        col.animate().alpha(1f).translationY(0f).setDuration(180).setInterpolator(METRO).start()
+        CardMotion.rise(col)
     }
 
     @SuppressLint("ClickableViewAccessibility")
