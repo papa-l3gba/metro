@@ -114,6 +114,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     private val tabAll = TextView(act)
     private val tabMine = TextView(act)
     private val tabTable = TextView(act)
+    private val tabScroll = TabScroll(act)
     private val standings = Standings(act, this)
     private val list = LinearLayout(act)
     private val status = TextView(act)
@@ -172,7 +173,9 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         tabAll.setOnClickListener { setTab(0) }
         tabMine.setOnClickListener { setTab(1) }
         tabTable.setOnClickListener { setTab(2) }
-        col.addView(tabs)
+        // the names scroll sideways when they don't all fit (Ludwig: "table" was cut off)
+        tabScroll.addView(tabs)
+        col.addView(tabScroll)
 
         status.setTextColor(MainActivity.DIM_TEXT)
         status.textSize = 15f
@@ -226,6 +229,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         val was = tab()
         act.sp.edit().putInt(PREF_TAB, t).putBoolean(PREF_MINE, t == 1).apply()
         render()
+        tabScroll.reveal(listOf(tabAll, tabMine, tabTable).getOrNull(t))
         if (t == was) return
         list.alpha = 0f
         list.translationX = dp(if (t > was) 40 else -40).toFloat()
@@ -238,6 +242,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     /** Called when the page comes into view and when Fenêtres comes back. */
     fun refresh() {
         render()
+        tabScroll.reveal(listOf(tabAll, tabMine, tabTable).getOrNull(tab()))
         if (SystemClock.elapsedRealtime() - loadedAt > 60_000L || matches.isEmpty()) load()
         main.removeCallbacks(tick)
         main.postDelayed(tick, 15_000L)
