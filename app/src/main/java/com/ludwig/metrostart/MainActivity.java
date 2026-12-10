@@ -2109,6 +2109,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             LinearLayout.LayoutParams nlp2 = new LinearLayout.LayoutParams(rd, rd);
             ctl.addView(roundControl(Icon.PREV, v -> np.prev()), plp);
             musicPlay = roundControl(Icon.PLAY, v -> np.playPause());
+            musicPlay.setOnLongClickListener(v -> openMusicPage());
             ctl.addView(musicPlay, mlp);
             ctl.addView(roundControl(Icon.NEXT, v -> np.next()), nlp2);
             musicControls = ctl;
@@ -2126,6 +2127,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                     Gravity.BOTTOM));
             musicPlay = roundControl(Icon.PLAY, v -> np.playPause());
+            musicPlay.setOnLongClickListener(v -> openMusicPage());
             FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(dp(34), dp(34), Gravity.TOP | Gravity.END);
             rlp.setMargins(0, dp(6), dp(6), 0);
             t.addView(musicPlay, rlp);
@@ -3147,6 +3149,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         return i;
     }
 
+    /** Long press on the music card's play button: the Windows Phone now playing page. */
+    boolean openMusicPage() {
+        if (editMode) return false;
+        MusicPage.show(this);
+        return true;
+    }
+
     void updateMusic() {
         MusicPage.refresh();
         applyPlayerTiles();
@@ -3676,7 +3685,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             launchGlyph = null;
         } else if (pin.key.equals(MUSIC)) {
             if (!np.hasAccess() && !np.hasSession()) showMusicSetup();
-            else MusicPage.show(this); // Windows Phone style now playing page
+            else openPlayer(tile); // tap opens the playing app, as always (Ludwig)
         } else if (pin.key.equals(ME)) {
             MeTile.tap(this, tile);
         } else if (SportTile.INSTANCE.isTeam(pin.key)) {
