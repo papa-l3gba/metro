@@ -38,6 +38,9 @@ DB_GAP = 2.1
 RETRY_NONE_DAYS = 7
 
 _last_db = 0.0
+_db_gap = DB_GAP
+_db_429 = 0
+_db_fail = 0
 
 
 def get(url, ua=BROWSER_UA, method="GET", tries=3):
@@ -159,8 +162,14 @@ def playing_soon():
     span = f"{(today - timedelta(days=1)).strftime('%Y%m%d')}-{(today + timedelta(days=3)).strftime('%Y%m%d')}"
     clubs = set()
     for slug in LEAGUES:
-        data = get_json(f"https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreboard?dates={span}")
-        for ev in (data or {}).get("events") or []:
+        base = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreboard"
+        data = get_json(f"{base}?dates={span}")
+        evs = list((data or {}).get("events") or [])
+        if data is None:  # some leagues refuse date ranges: day by day
+            for i in range(-1, 4):
+                day = (today + timedelta(days=i)).strftime("%Y%m%d")
+                evs += (get_json(f"{base}?dates={day}") or {}).get("events") or []
+        for ev in evs:
             for comp in ev.get("competitions") or []:
                 for c in comp.get("competitors") or []:
                     name = (c.get("team") or {}).get("displayName")
@@ -183,16 +192,37 @@ def espn(pid):
     return "e" if code == 200 else None
 
 
+def sportsdb_get(url):
+    """TheSportsDB with backoff: over the limit, wait out the minute and slow down for the rest of the run."""
+    global _db_gap, _db_429, _last_db, _db_fail
+    for _ in range(3):
+        code, body = get(url, tries=1)
+        if code == 429:
+            _db_429 += 1
+            _db_gap = min(_db_gap + 0.5, 6.0)
+            time.sleep(61)
+            _last_db = time.time()
+            continue
+        if code != 200 or body is None:
+            _db_fail += 1
+            return None
+        try:
+            return json.loads(body)
+        except ValueError:
+            return None
+    return None
+
+
 def sportsdb(name, club):
     """'c:path' / 't:path' for the exact name (or a one-word name of theirs at the same club),
     '' when the site answered without one, None when it gave no answer."""
     global _last_db
     for query in dict.fromkeys([name, ascii_(name)]):
-        wait = _last_db + DB_GAP - time.time()
+        wait = _last_db + _db_gap - time.time()
         if wait > 0:
             time.sleep(wait)
-        data = get_json("https://www.thesportsdb.com/api/v1/json/123/searchplayers.php?p="
-                        + urllib.parse.quote(query.replace(" ", "_")))
+        data = sportsdb_get("https://www.thesportsdb.com/api/v1/json/123/searchplayers.php?p="
+                            + urllib.parse.quote(query.replace(" ", "_")))
         _last_db = time.time()
         if data is None:
             return None
@@ -310,6 +340,7 @@ def main():
             print(f"  thesportsdb: {done}/{len(queue)} looked up")
     save()
     covered = sum(1 for p in players if p[0] in faces)
+    print(f"thesportsdb: over the limit {_db_429} times, {_db_fail} errors/timeouts, ended {_db_gap:.1f}s apart")
     print(f"this run: espn {found['e']}, cutout {found['c']}; "
           f"thesportsdb looked up {done} of {len(queue)}")
     print(f"coverage: {covered}/{len(players)} players have a face ({100 * covered // max(1, len(players))}%)")
