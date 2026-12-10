@@ -121,7 +121,6 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     private val tabAll = TextView(act)
     private val tabMine = TextView(act)
     private val tabTable = TextView(act)
-    private val tabResults = TextView(act)
     private val tabScroll = TabScroll(act)
     private val standings = Standings(act, this)
     private val list = LinearLayout(act)
@@ -168,7 +167,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         // Windows Phone pivot headers: the one showing is white, the other dim
         val tabs = LinearLayout(act)
         tabs.gravity = Gravity.BOTTOM
-        for (t in listOf(tabAll, tabResults, tabMine, tabTable)) {
+        for (t in listOf(tabAll, tabMine, tabTable)) {
             t.textSize = 30f
             t.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
             t.setSingleLine(true)
@@ -178,11 +177,9 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         tabAll.text = "matches"
         tabMine.text = "my teams"
         tabTable.text = "table"
-        tabResults.text = "results"
         tabAll.setOnClickListener { setTab(0) }
         tabMine.setOnClickListener { setTab(1) }
         tabTable.setOnClickListener { setTab(2) }
-        tabResults.setOnClickListener { setTab(3) }
         // the names scroll sideways when they don't all fit (Ludwig: "table" was cut off)
         tabScroll.addView(tabs)
         col.addView(tabScroll)
@@ -235,19 +232,14 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
 
     private fun mineOnly() = tab() == 1
 
-    /** Pivot ids stay as saved (0 matches, 1 my teams, 2 table, 3 results); this is their order on screen. */
-    private fun tabView(t: Int): TextView? = when (t) { 0 -> tabAll; 1 -> tabMine; 2 -> tabTable; 3 -> tabResults; else -> null }
-
-    private fun tabPos(t: Int): Int = when (t) { 0 -> 0; 3 -> 1; 1 -> 2; else -> 3 }
-
     private fun setTab(t: Int) {
         val was = tab()
         act.sp.edit().putInt(PREF_TAB, t).putBoolean(PREF_MINE, t == 1).apply()
         render()
-        tabScroll.reveal(tabView(t))
+        tabScroll.reveal(listOf(tabAll, tabMine, tabTable).getOrNull(t))
         if (t == was) return
         list.alpha = 0f
-        list.translationX = dp(if (tabPos(t) > tabPos(was)) 40 else -40).toFloat()
+        list.translationX = dp(if (t > was) 40 else -40).toFloat()
         list.animate().alpha(1f).translationX(0f).setDuration(220).start()
     }
 
@@ -257,7 +249,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     /** Called when the page comes into view and when Fenêtres comes back. */
     fun refresh() {
         render()
-        tabScroll.reveal(tabView(tab()))
+        tabScroll.reveal(listOf(tabAll, tabMine, tabTable).getOrNull(tab()))
         if (SystemClock.elapsedRealtime() - loadedAt > 60_000L || matches.isEmpty()) load()
         main.removeCallbacks(tick)
         main.postDelayed(tick, 15_000L)
@@ -564,7 +556,6 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         tabAll.setTextColor(if (t == 0) Color.WHITE else 0xFF5A5A5A.toInt())
         tabMine.setTextColor(if (t == 1) Color.WHITE else 0xFF5A5A5A.toInt())
         tabTable.setTextColor(if (t == 2) Color.WHITE else 0xFF5A5A5A.toInt())
-        tabResults.setTextColor(if (t == 3) Color.WHITE else 0xFF5A5A5A.toInt())
         addTeam.visibility = if (mine) View.VISIBLE else View.GONE
         pinTeam.visibility = if (mine && followed().isNotEmpty()) View.VISIBLE else View.GONE
         list.removeAllViews()
@@ -595,15 +586,13 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         if (matches.isEmpty()) return
 
         val today = LocalDate.now()
-        // matches: live and coming games; results: past games newest first; my teams: both
-        val pastOnly = t == 3
-        val live = if (pastOnly) emptyList() else shown.filter { it.state == "in" || starting(it) }
+        val live = shown.filter { it.state == "in" || starting(it) }
         if (live.isNotEmpty()) {
             list.addView(header("live now", act.accent))
             for (m in live) list.addView(row(m))
         }
         // today and the coming days: everything not finished, plus today's finished games
-        val ahead = if (pastOnly) emptyList() else shown.filter { (it.state == "pre" && !starting(it)) || (it.state == "post" && day(it) == today) }
+        val ahead = shown.filter { (it.state == "pre" && !starting(it)) || (it.state == "post" && day(it) == today) }
         var lastDay: LocalDate? = null
         for (m in ahead) {
             val dd = day(m)
@@ -613,13 +602,11 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             }
             list.addView(row(m))
         }
-        if (!pastOnly && ahead.isEmpty() && live.isEmpty()) list.addView(nothing("no matches this week"))
-        if (t == 0) return
+        if (ahead.isEmpty() && live.isEmpty()) list.addView(nothing("no matches this week"))
 
-        val results = shown.filter { it.state == "post" && (day(it).isBefore(today) || pastOnly && day(it) == today) }.sortedByDescending { it.start }
-        if (pastOnly && results.isEmpty() && !olderLoading) list.addView(nothing("no results yet"))
+        val results = shown.filter { it.state == "post" && day(it).isBefore(today) }.sortedByDescending { it.start }
         if (results.isNotEmpty()) {
-            if (!pastOnly) list.addView(header("results", Color.WHITE).apply { textSize = 24f; setPadding(0, dp(28), 0, 0) })
+            list.addView(header("results", Color.WHITE).apply { textSize = 24f; setPadding(0, dp(28), 0, 0) })
             lastDay = null
             for (m in results) {
                 val dd = day(m)
