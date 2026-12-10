@@ -23,7 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 # Ludwig's leagues first, so his matches are covered on the first run.
 LEAGUES = [
@@ -144,6 +144,40 @@ def squads():
     return list(seen.values())
 
 
+# The most followed clubs: their players go right after the teams playing in the next days.
+BIG_CLUBS = [
+    "Real Madrid", "Barcelona", "Manchester United", "Manchester City", "Liverpool", "Arsenal",
+    "Chelsea", "Tottenham Hotspur", "Bayern Munich", "Borussia Dortmund", "Paris Saint-Germain",
+    "Juventus", "Internazionale", "AC Milan", "Atletico Madrid", "Napoli", "Benfica", "Porto",
+    "Ajax", "Newcastle United", "Inter Miami CF", "Bayer Leverkusen", "Marseille", "AS Roma",
+]
+
+
+def playing_soon():
+    """Club names in matches from yesterday to three days ahead, in every league."""
+    today = date.today()
+    span = f"{(today - timedelta(days=1)).strftime('%Y%m%d')}-{(today + timedelta(days=3)).strftime('%Y%m%d')}"
+    clubs = set()
+    for slug in LEAGUES:
+        data = get_json(f"https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreboard?dates={span}")
+        for ev in (data or {}).get("events") or []:
+            for comp in ev.get("competitions") or []:
+                for c in comp.get("competitors") or []:
+                    name = (c.get("team") or {}).get("displayName")
+                    if name:
+                        clubs.add(name)
+    print(f"{len(clubs)} clubs play from yesterday to 3 days ahead")
+    return clubs
+
+
+def priority(club, soon):
+    if club in soon:
+        return 0
+    if any(same_club(club, b) for b in BIG_CLUBS):
+        return 1
+    return 2
+
+
 def espn(pid):
     code, _ = get(f"https://a.espncdn.com/i/headshots/soccer/players/full/{pid}.png", method="HEAD", tries=2)
     return "e" if code == 200 else None
@@ -241,7 +275,12 @@ def main():
     # 2. TheSportsDB cutouts with the time left, in league order: players with nothing first,
     #    then cutouts found before the club check, which may show an old club
     recheck = [p for p in players if faces.get(p[0], "").startswith("c:") and p[0] not in club_ok]
-    queue = left + recheck
+    # most wanted first: clubs playing in the next days, then the big clubs, then everyone else;
+    # within each, players with no face before re-checks
+    soon = playing_soon()
+    queue = sorted([(p, 0) for p in left] + [(p, 1) for p in recheck],
+                   key=lambda pr: (priority(pr[0][2], soon), pr[1]))
+    queue = [p for p, _ in queue]
     print(f"{len(recheck)} cutouts to check against the current club")
     done = 0
     for pid, name, club in queue:
