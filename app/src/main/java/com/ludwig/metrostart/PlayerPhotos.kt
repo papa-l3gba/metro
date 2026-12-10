@@ -21,6 +21,11 @@ import java.util.concurrent.TimeUnit
 /**
  * Faces for the match card, in two steps so the card fills at once:
  *
+ * 0. The face index: a list (player id -> picture link) built every 6 hours by the repo's
+ *    "Player faces index" GitHub Action (tools/faces_index.py), which does the slow
+ *    TheSportsDB lookups there instead of on the phone. The app downloads it twice a day and
+ *    then loads every face straight from the picture hosts, all at once.
+ *
  * 1. Right away, from sources with no rate limit: the face saved on the phone, else ESPN's
  *    headshot by player id, else the picture of the player's own Wikipedia page (only when the
  *    page title is the player's full name: a wrong face is worse than the shirt number).
@@ -46,7 +51,7 @@ object PlayerPhotos {
     private const val DB_GAP_MS = 2_200L
 
     private val mem = LruCache<String, Bitmap>(120)
-    private val fast = Executors.newFixedThreadPool(4)
+    private val fast = Executors.newFixedThreadPool(6)
     private val main = Handler(Looper.getMainLooper())
     private val waiting = HashMap<String, MutableList<(Bitmap?) -> Unit>>()
 
@@ -90,12 +95,61 @@ object PlayerPhotos {
         }
     }
 
+    // ------------------------------------------------------------------ step 0: the face index
+
+    private const val INDEX_URL = "https://raw.githubusercontent.com/papa-l3gba/metro/faces-data/faces.json"
+    private const val INDEX_EVERY_MS = 12 * 3_600_000L
+    private const val R2 = "https://r2.thesportsdb.com/images/media/player/"
+    private val indexLock = Any()
+    @Volatile private var indexFaces: JSONObject? = null
+    @Volatile private var indexNone: JSONObject? = null
+    @Volatile private var indexCheckedAt = 0L
+
+    /** The index's faces (id -> entry): read from the phone, refreshed from GitHub when old. Blocking. */
+    private fun index(app: Context): JSONObject? {
+        synchronized(indexLock) {
+            val file = File(app.filesDir, "faces_index.json")
+            if (indexFaces == null && file.exists()) parseIndex(runCatching { file.readText() }.getOrNull())
+            val now = System.currentTimeMillis()
+            val age = if (file.exists()) now - file.lastModified() else Long.MAX_VALUE
+            if (age > INDEX_EVERY_MS && now - indexCheckedAt > 10 * 60_000L) {
+                indexCheckedAt = now
+                val (code, body) = get(INDEX_URL, BROWSER_UA)
+                if (code == 200 && body != null && parseIndex(body)) {
+                    runCatching { file.writeText(body) }
+                }
+            }
+            return indexFaces
+        }
+    }
+
+    private fun parseIndex(body: String?): Boolean {
+        val root = body?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return false
+        val faces = root.optJSONObject("faces") ?: return false
+        indexFaces = faces
+        indexNone = root.optJSONObject("none")
+        return true
+    }
+
     // ------------------------------------------------------------------ step 1: no rate limit
 
     /** Blocking: saved face, else ESPN headshot, else Wikipedia. Saves what it finds. */
     private fun quick(app: Context, espnId: String, name: String): Bitmap? {
         val key = keyOf(espnId, name)
         readDisk(app, key)?.let { return it }
+        // the index built by the GitHub Action: no lookups at all
+        if (espnId.isNotBlank()) {
+            val entry = index(app)?.optString(espnId).orEmpty()
+            val url = when {
+                entry == "e" -> "https://a.espncdn.com/i/headshots/soccer/players/full/$espnId.png"
+                entry.startsWith("c:") || entry.startsWith("t:") -> R2 + entry.substring(2)
+                entry.startsWith("w:") -> entry.substring(2)
+                else -> null
+            }
+            if (url != null) {
+                fetch(url)?.let { b -> return keep(app, key, b, if (entry.startsWith("w:")) SRC_WIKI else SRC_DB) }
+            }
+        }
         if (espnId.isNotBlank()) {
             fetch("https://a.espncdn.com/i/headshots/soccer/players/full/$espnId.png")?.let { b ->
                 return keep(app, key, b, SRC_ESPN)
@@ -110,6 +164,8 @@ object PlayerPhotos {
         val sp = prefs(app)
         val src = sp.getString("s_$key", null)
         if (src == SRC_DB || src == SRC_ESPN) return false
+        // the index already tried TheSportsDB for this player (found it, or knows it has nothing)
+        if (indexNone?.has(key) == true || indexFaces?.has(key) == true) return false
         if (sp.getString("u_$key", null) == NONE && System.currentTimeMillis() - sp.getLong("t_$key", 0L) < RETRY_NONE_MS) return false
         return true
     }

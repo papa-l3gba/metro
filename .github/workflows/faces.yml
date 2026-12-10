@@ -1,0 +1,50 @@
+name: Player faces index
+
+# Builds faces.json (player id -> picture) for the match card, on its own branch faces-data,
+# so the phone never waits on TheSportsDB's 30-lookups-a-minute limit. Runs every 6 hours; each
+# run only looks up players not found yet, so it stays quick once the first passes are done.
+# Pushing to faces-data does not start the APK build (that only runs for main).
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: faces-index
+  cancel-in-progress: false
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 58
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get the current index
+        run: |
+          mkdir -p out
+          if git fetch --depth 1 origin faces-data; then
+            git show FETCH_HEAD:faces.json > out/faces.json || echo '{}' > out/faces.json
+          else
+            echo '{}' > out/faces.json
+          fi
+
+      - name: Look up faces
+        env:
+          BUDGET_MIN: "48"
+        run: python3 tools/faces_index.py out/faces.json
+
+      - name: Publish
+        run: |
+          cd out
+          git init -q
+          git checkout -q -b faces-data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add faces.json
+          git commit -qm "Player faces index $(date -u +%F)"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" faces-data
