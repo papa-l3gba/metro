@@ -104,14 +104,20 @@ object SportTile {
     private fun store(ctx: Context) = ctx.getSharedPreferences("sport_tiles", Context.MODE_PRIVATE)
 
     /**
-     * Tap on the tile: the match it shows opens in the match card (line-ups, goals, cards);
-     * with no match on it, the sports page.
+     * Tap on the tile: Google's own card for the match it shows (Ludwig: "if I see Real Madrid
+     * it opens the info on Google"); with no match on it, the sports page. Inside the sports page
+     * a tap on a match still opens the in-app match card.
      */
     fun tap(act: MainActivity, tile: View?) {
-        val tv = findTeamView(tile)
-        val page = act.sportPage
-        val m = tv?.currentMatch()
-        if (m != null && page != null) MatchCard.show(act, page, m) else act.pager.setPage(-2, true)
+        val m = findTeamView(tile)?.currentMatch()
+        if (m == null) {
+            act.pager.setPage(-2, true)
+            return
+        }
+        val q = android.net.Uri.encode("${m.home.name} vs ${m.away.name}")
+        val i = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/search?q=$q"))
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (!act.startFrom(i, tile, "no browser found")) act.pager.setPage(-2, true)
     }
 
     private fun findTeamView(v: View?): TeamView? {
