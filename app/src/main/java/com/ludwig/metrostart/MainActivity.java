@@ -1407,9 +1407,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             laid.add(pin);
             spans.add(new int[]{spanW(pin), spanH(pin)});
         }
-        List<int[]> packed = TilePacker.INSTANCE.pack(spans, cols);
+        List<String> keys = new ArrayList<>();
+        for (Pin pin : laid) keys.add(pin.key);
+        // each tile keeps its own spot, so it can be dropped anywhere (Windows Phone)
+        List<int[]> packed = FreeGrid.layout(sp, keys, spans, cols);
         // rows under a taller full-width tile (clock, Me) get pushed down by its extra height
         List<int[]> pushes = new ArrayList<>(); // {first row under it, extra px}
+        rowPushes = pushes;
         int extra = 0;
         for (int k = 0; k < laid.size(); k++) {
             int e = clockExtra(laid.get(k));
@@ -1441,6 +1445,24 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         // scrolling ends with the last row's bottom right at the screen bottom (or the dock)
         canvasBase = gap + rows * (unit + gap) + extra + dockSpace(); // one thin gap above the first row and under the last
         canvas.setMinimumHeight(canvasBase + (editMode ? dp(240) : 0));
+    }
+
+    List<int[]> rowPushes = new ArrayList<>();
+
+    /** The grid row whose top is closest to [y] on the canvas. */
+    int rowAt(float y) {
+        int best = 0;
+        float bestD = Float.MAX_VALUE;
+        for (int r = 0; r < 400; r++) {
+            int push = 0;
+            for (int[] pu : rowPushes) if (r >= pu[0]) push += pu[1];
+            float d = Math.abs(gap + r * (unit + gap) + push - y);
+            if (d < bestD) {
+                bestD = d;
+                best = r;
+            } else if (d > bestD + unit) break;
+        }
+        return best;
     }
 
     int[] place(boolean[][] occ, int cw, int ch) {
@@ -3399,6 +3421,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                         v.cancelLongPress();
                         v.setPressed(false);
                         v.animate().scaleX(1.08f).scaleY(1.08f).alpha(0.92f).setDuration(120).start();
+                        FreeGrid.beginDrag();
                         handler.post(autoScroll);
                     }
                     if (dragging) {
@@ -3534,35 +3557,28 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         v.setTranslationX(startTx + dx);
         v.setTranslationY(startTy + dy);
 
-        int[] loc = new int[2];
-        canvas.getLocationOnScreen(loc);
-        int fx = (int) (lastRawX - loc[0]);
-        int fy = (int) (lastRawY - loc[1]);
-        Pin over = null;
+        Pin pin = editing;
+        if (pin == null) return;
+        // the spot under the tile's top-left corner, Windows Phone style: drop it anywhere
+        List<String> keys = new ArrayList<>();
+        List<int[]> spans = new ArrayList<>();
         for (Pin p : pins) {
-            if (p == editing) continue;
-            Rect r = pinRects.get(p);
-            if (r != null && r.contains(fx, fy)) {
-                over = p;
-                break;
-            }
+            if (tileViews.get(p) == null) continue;
+            keys.add(p.key);
+            spans.add(new int[]{spanW(p), spanH(p)});
         }
-        if (over == null) {
-            swapGuard = null;
-            return;
-        }
-        if (over == swapGuard) return;
-        swapGuard = over;
-        int to = pins.indexOf(over);
-        pins.remove(editing);
-        pins.add(to, editing);
-        layoutTiles(true, v);
+        int col = Math.round((v.getTranslationX() - margin) / (float) (unit + gap));
+        int row = rowAt(v.getTranslationY());
+        if (FreeGrid.dragTo(keys, spans, cols, pin.key, row, col)) layoutTiles(true, v);
     }
 
     void endDrag() {
         dragging = false;
         handler.removeCallbacks(autoScroll);
         swapGuard = null;
+        FreeGrid.endDrag();
+        // keep the pin order the same as the spots, top to bottom
+        Collections.sort(pins, (a, b2) -> Integer.compare(FreeGrid.rank(a.key), FreeGrid.rank(b2.key)));
         if (dragView != null) {
             dragView.animate().scaleX(1.04f).scaleY(1.04f).alpha(1f).setDuration(150).start();
         }
@@ -3744,6 +3760,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             acts.add(() -> {
                 if (pin.size == code) return;
                 pin.size = code;
+                FreeGrid.anchorNext(pin.key);
                 savePins();
                 rebuildStart();
             });
@@ -4094,6 +4111,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             pin.size = pin.size == 's' ? 'm' : pin.size == 'm' ? 'w'
                     : pin.size == 'w' ? (canBeLarge(pin) ? 'l' : 'f')
                     : pin.size == 'l' ? 'f' : 's';
+            FreeGrid.anchorNext(pin.key);
             savePins();
             rebuildStart();
         });
