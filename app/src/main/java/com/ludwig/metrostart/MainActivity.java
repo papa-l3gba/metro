@@ -3140,6 +3140,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** A music control drawn as a Windows Phone round outline button. */
     Icon roundControl(int type, View.OnClickListener l) {
+        if (!sp.getBoolean("roundMusicButtons", true)) return control(type, l); // classic look (setting)
         Icon i = new Icon(this, type, RoundIcon.PAD);
         RoundIcon.ring(i);
         i.setOnClickListener(v -> {
@@ -5930,6 +5931,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 rebuildStart();
                 refresh.run();
             }
+        });
+        final boolean round = sp.getBoolean("roundMusicButtons", true);
+        settingsItem(col, "music buttons", round ? "round, like Windows Phone" : "classic", 0, () -> {
+            sp.edit().putBoolean("roundMusicButtons", !round).apply();
+            rebuildStart();
+            refresh.run();
         });
         settingsItem(col, "back up layout", "save tiles, colours, background and settings to a file", 0, () -> {
             String day = new SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(new Date());
