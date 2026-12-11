@@ -106,21 +106,22 @@ object MusicPage {
         title.includeFontPadding = false
         title.setSingleLine(true)
         title.ellipsize = TextUtils.TruncateAt.END
-        title.setPadding(dp(30), 0, 0, dp(2))
+        title.setPadding(dp(6), 0, 0, dp(2))
         col.addView(title)
         val artist = text(act, "", 16f, "sans-serif-light")
         artist.includeFontPadding = false
         artist.setSingleLine(true)
         artist.ellipsize = TextUtils.TruncateAt.END
         artist.alpha = 0.85f
-        artist.setPadding(dp(30), 0, 0, dp(6))
+        artist.setPadding(dp(6), 0, 0, dp(10))
         col.addView(artist)
 
         // cover, with shuffle / repeat on top of a side column and the queue at its foot
         val screenW = act.resources.displayMetrics.widthPixels
         val side = dp(44)
-        val artSize = (screenW * 0.62f).toInt().coerceAtMost(dp(360))
-        val indent = dp(30)
+        // big cover again (Ludwig), sharp thanks to the full size picture loaded below
+        val indent = dp(4)
+        val artSize = (screenW - dp(30) - indent - side - dp(8)).coerceAtMost(dp(460))
         val row = LinearLayout(act)
         row.setPadding(indent, 0, 0, 0)
         val coverBox = FrameLayout(act)
@@ -150,24 +151,21 @@ object MusicPage {
         row.addView(sideCol, sideLp)
         col.addView(row)
 
-        // WP progress: time left above the right end, elapsed at the start of the line
+        // thin progress line, elapsed under its start, time left under its end
         val seek = SeekLine(act)
+        val seekLp = LinearLayout.LayoutParams(indent + artSize, dp(24))
+        seekLp.topMargin = dp(6)
+        col.addView(seek, seekLp)
+        val times = LinearLayout(act)
+        times.setPadding(indent, 0, 0, 0)
         val elapsed = text(act, "0:00", 13f, "sans-serif")
         elapsed.alpha = 0.85f
         val remain = text(act, "", 13f, "sans-serif")
         remain.alpha = 0.85f
         remain.gravity = Gravity.END
-        val remainLp = LinearLayout.LayoutParams(indent + artSize, ViewGroup.LayoutParams.WRAP_CONTENT)
-        remainLp.topMargin = dp(2)
-        col.addView(remain, remainLp)
-        val line = LinearLayout(act)
-        line.gravity = Gravity.CENTER_VERTICAL
-        elapsed.gravity = Gravity.END
-        line.addView(elapsed, LinearLayout.LayoutParams(indent + dp(8), ViewGroup.LayoutParams.WRAP_CONTENT))
-        val seekLp = LinearLayout.LayoutParams(artSize - dp(8), dp(24))
-        seekLp.leftMargin = dp(4)
-        line.addView(seek, seekLp)
-        col.addView(line)
+        times.addView(elapsed, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        times.addView(remain, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        col.addView(times, LinearLayout.LayoutParams(indent + artSize, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val upNextBox = LinearLayout(act)
         upNextBox.orientation = LinearLayout.VERTICAL
@@ -182,8 +180,8 @@ object MusicPage {
         // the three round Windows Phone buttons
         val btns = LinearLayout(act)
         btns.gravity = Gravity.CENTER_VERTICAL
-        btns.setPadding(indent - dp(4), dp(14), 0, dp(6))
-        val bs = dp(54)
+        btns.setPadding(indent, dp(18), 0, dp(6))
+        val bs = dp(62)
         val prev = Icon(act, Icon.PREV, RoundIcon.PAD)
         val play = Icon(act, Icon.PLAY, RoundIcon.PAD)
         val next = Icon(act, Icon.NEXT, RoundIcon.PAD)
@@ -311,44 +309,81 @@ object MusicPage {
     private var bigArt: Bitmap? = null
     private var bigLoading: String? = null
 
-    /** The full size cover behind the session's ART_URI, loaded once per song (null until ready). */
+    /**
+     * The sharpest cover we can find for the playing song (null until ready), loaded once per song:
+     * the player's own full size picture (ART_URI, asked at 1000px for Deezer style links), else the
+     * same album's 1000px artwork from the iTunes catalogue when the artist matches.
+     * Android shrinks the session's cover bitmap, which is why it looked soft when shown big.
+     */
     private fun sharpCover(u: Ui, c: MediaController?): Bitmap? {
         val m = c?.metadata ?: return null
+        val title = m.getString(android.media.MediaMetadata.METADATA_KEY_TITLE) ?: return null
+        val artist = m.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST)
+            ?: m.getString(android.media.MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty()
+        val album = m.getString(android.media.MediaMetadata.METADATA_KEY_ALBUM).orEmpty()
+        val key = "$title\t$artist\t$album"
+        if (key == bigUri) return bigArt
+        if (key == bigLoading) return null
+        bigLoading = key
         val uri = listOf(
             android.media.MediaMetadata.METADATA_KEY_ALBUM_ART_URI,
             android.media.MediaMetadata.METADATA_KEY_ART_URI,
             android.media.MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI,
-        ).firstNotNullOfOrNull { k -> m.getString(k)?.takeIf { it.isNotBlank() } } ?: return null
-        if (uri == bigUri) return bigArt
-        if (uri == bigLoading) return null
-        bigLoading = uri
+        ).firstNotNullOfOrNull { k -> m.getString(k)?.takeIf { it.isNotBlank() } }
         val res = u.act.contentResolver
+        val small = u.act.np.art()?.width ?: 0
         io.execute {
-            val b = runCatching {
-                val parsed = android.net.Uri.parse(uri)
-                val stream = when (parsed.scheme) {
-                    "http", "https" -> java.net.URL(uri).openConnection().apply {
-                        connectTimeout = 6000
-                        readTimeout = 8000
-                    }.getInputStream()
-                    else -> res.openInputStream(parsed)
-                }
-                stream?.use { android.graphics.BitmapFactory.decodeStream(it) }
-            }.getOrNull()
+            var best: Bitmap? = null
+            if (uri != null) best = load(res, upsize(uri))
+            if (best == null && uri != null) best = load(res, uri)
+            if ((best?.width ?: small) < 900 && artist.isNotEmpty()) {
+                val web = itunesCover(artist, album.ifEmpty { title })?.let { load(res, it) }
+                if (web != null && web.width > (best?.width ?: small)) best = web
+            }
+            val ok = best?.takeIf { !NowPlaying.isPlaceholder(it) && !MainActivity.isBlankArt(it) }
             main.post {
-                if (bigLoading == uri) bigLoading = null
-                if (b != null && !NowPlaying.isPlaceholder(b) && !MainActivity.isBlankArt(b)) {
-                    bigUri = uri
-                    bigArt = b
-                    refresh()
-                } else {
-                    bigUri = uri
-                    bigArt = null
-                }
+                if (bigLoading == key) bigLoading = null
+                bigUri = key
+                bigArt = ok
+                if (ok != null) refresh()
             }
         }
         return null
     }
+
+    /** Deezer and similar CDNs put the size in the link: ask for 1000px. */
+    private fun upsize(uri: String): String =
+        if (uri.contains("dzcdn.net")) uri.replace(Regex("/\\d{2,4}x\\d{2,4}-"), "/1000x1000-") else uri
+
+    private fun load(res: android.content.ContentResolver, uri: String): Bitmap? = runCatching {
+        val parsed = android.net.Uri.parse(uri)
+        val stream = when (parsed.scheme) {
+            "http", "https" -> java.net.URL(uri).openConnection().apply {
+                connectTimeout = 6000
+                readTimeout = 8000
+            }.getInputStream()
+            else -> res.openInputStream(parsed)
+        }
+        stream?.use { android.graphics.BitmapFactory.decodeStream(it) }
+    }.getOrNull()
+
+    /** 1000px album artwork from the iTunes search API (no key), only when the artist matches. */
+    private fun itunesCover(artist: String, album: String): String? = runCatching {
+        val term = java.net.URLEncoder.encode("$artist $album", "UTF-8")
+        val url = "https://itunes.apple.com/search?media=music&entity=album&limit=5&term=$term"
+        val body = java.net.URL(url).openConnection().apply {
+            connectTimeout = 6000
+            readTimeout = 8000
+        }.getInputStream().use { it.bufferedReader().readText() }
+        val arr = org.json.JSONObject(body).optJSONArray("results") ?: return@runCatching null
+        val want = norm(artist)
+        (0 until arr.length()).map { arr.getJSONObject(it) }.firstOrNull { r ->
+            val a = norm(r.optString("artistName"))
+            a.isNotEmpty() && (a.contains(want) || want.contains(a))
+        }?.optString("artworkUrl100")?.takeIf { it.isNotEmpty() }?.replace("100x100", "1000x1000")
+    }.getOrNull()
+
+    private fun norm(s: String) = s.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
 
     private fun Ui.queueListVisible(can: Boolean) {
         if (!can) queueList.visibility = View.GONE
