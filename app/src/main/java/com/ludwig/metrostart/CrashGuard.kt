@@ -1,0 +1,102 @@
+package com.ludwig.metrostart
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import java.io.File
+import java.io.PrintWriter
+import java.io.StringWriter
+
+/**
+ * Keeps Fenêtres opening after an update, whatever is in the saved data (Ludwig, Dec 11: "I
+ * don't want to clean"). Nothing here ever clears the layout, colours or settings:
+ *  - [safe] runs one startup step or one tile; if it throws, that step is skipped and logged
+ *  - [install] keeps the home screen alive when a posted callback throws (it is logged instead)
+ *  - the last error is kept in files/last_error.txt and shown in Settings, so it can be fixed
+ */
+object CrashGuard {
+
+    private const val TAG = "Fenetres"
+    private const val FILE = "last_error.txt"
+
+    private var appDir: File? = null
+    private var build = ""
+    private var installed = false
+    private val recent = ArrayDeque<Long>()
+
+    @JvmStatic
+    fun install(ctx: Context) {
+        appDir = ctx.applicationContext.filesDir
+        build = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty()
+        if (installed) return
+        installed = true
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            record("crash", e)
+            previous?.uncaughtException(t, e)
+        }
+        // Main thread: an exception in a posted callback (a tile refresh, an animation, a
+        // network answer) is logged and the loop goes on, instead of killing the launcher.
+        Handler(Looper.getMainLooper()).post {
+            while (true) {
+                try {
+                    Looper.loop()
+                    return@post // the loop only ends when the app quits
+                } catch (e: Throwable) {
+                    // starting the screen itself failed, or it keeps failing: let Android handle it
+                    if (fatal(e) || tooMany()) throw e
+                    record("caught", e)
+                }
+            }
+        }
+    }
+
+    private fun fatal(e: Throwable): Boolean {
+        if (e is OutOfMemoryError || e is StackOverflowError) return true
+        val msg = e.message.orEmpty()
+        return msg.startsWith("Unable to start activity") || msg.startsWith("Unable to resume activity") ||
+            msg.startsWith("Unable to create") || msg.startsWith("Unable to instantiate")
+    }
+
+    private fun tooMany(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        recent.addLast(now)
+        while (recent.isNotEmpty() && now - recent.first() > 10_000L) recent.removeFirst()
+        return recent.size > 20
+    }
+
+    /** Runs [step]; if it throws, logs it and goes on (used for startup steps and tiles). */
+    @JvmStatic
+    fun safe(where: String, step: Runnable): Boolean =
+        try {
+            step.run()
+            true
+        } catch (e: Exception) {
+            record(where, e)
+            false
+        }
+
+    @JvmStatic
+    fun record(where: String, e: Throwable) {
+        Log.e(TAG, "error in $where", e)
+        val dir = appDir ?: return
+        runCatching {
+            val sw = StringWriter()
+            e.printStackTrace(PrintWriter(sw))
+            val text = "${java.util.Date()} · version $build · $where\n${sw.toString().take(6000)}"
+            File(dir, FILE).writeText(text)
+        }
+    }
+
+    /** The last error, or null when there was none. */
+    @JvmStatic
+    fun lastError(ctx: Context): String? =
+        runCatching { File(ctx.filesDir, FILE).takeIf { it.exists() }?.readText() }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    @JvmStatic
+    fun clear(ctx: Context) {
+        runCatching { File(ctx.filesDir, FILE).delete() }
+    }
+}

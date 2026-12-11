@@ -439,7 +439,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         pm = getPackageManager();
+        // never needs "clear data" after an update: errors are logged and skipped, and a value
+        // saved in an old type is the only thing reset (CrashGuard, PrefRepair)
+        CrashGuard.install(this);
         sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        PrefRepair.repair(sp);
         density = getResources().getDisplayMetrics().density;
         slop = ViewConfiguration.get(this).getScaledTouchSlop();
         MaterialYou.INSTANCE.sync(this, sp, PALETTE[5]);
@@ -469,16 +473,16 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         notifTiles = sp.getBoolean("notifTiles", true);
         weather = new Weather(sp);
         cols = TileGrid.INSTANCE.columns(sp);
-        loadCustomColors();
+        CrashGuard.safe("colours", this::loadCustomColors);
         np = new NowPlaying(this, this);
 
         buildUi();
-        loadApps();
-        loadPins();
-        applyBackground();
-        rebuildStart();
-        rebuildAll();
-        animateTilesIn();
+        CrashGuard.safe("apps", this::loadApps);
+        CrashGuard.safe("pins", this::loadPins);
+        CrashGuard.safe("background", this::applyBackground);
+        CrashGuard.safe("start", this::rebuildStart);
+        CrashGuard.safe("lists", this::rebuildAll);
+        CrashGuard.safe("tiles in", this::animateTilesIn);
 
         pkgReceiver = new BroadcastReceiver() {
             @Override
@@ -504,6 +508,18 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        CrashGuard.safe("resume", this::resumeStart);
+        CrashGuard.safe("resume music", () -> {
+            np.start();
+            updateMusic();
+            settleTiles();
+        });
+        CrashGuard.safe("resume tiles", this::resumeTiles);
+        handler.postDelayed(this::askCalendarOnce, 800);
+    }
+
+    /** First half of onResume (each half is skipped on its own if it throws, see CrashGuard). */
+    void resumeStart() {
         PeopleTile.setActive(true);
         WidgetTiles.INSTANCE.startListening(this);
         if (pager != null) pager.snapToRest();
@@ -522,9 +538,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         handler.postDelayed(liveTick, 1000);
         long now0 = SystemClock.uptimeMillis();
         for (Live l : lives) l.nextAt = Math.max(l.nextAt, now0 + slideGap() / 2);
-        np.start();
-        updateMusic();
-        settleTiles();
+    }
+
+    void resumeTiles() {
         MediaListener.listener = this::onNotificationsChanged;
         updateBadges();
         if (MaterialYou.INSTANCE.sync(this, sp, PALETTE[5]) && songAccent == 0) {
@@ -540,13 +556,16 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         updateHome(true);
         if (page == -1 && calPage != null) calPage.refresh(); // new events, or calendar access just allowed
         if (page == -2 && sportPage != null) sportPage.refresh();
-        handler.postDelayed(this::askCalendarOnce, 800);
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         resumed = false;
+        CrashGuard.safe("pause", this::pauseSteps);
+    }
+
+    void pauseSteps() {
         PeopleTile.setActive(false);
         WidgetTiles.INSTANCE.stopListening(this);
         handler.removeCallbacks(tick);
@@ -1366,7 +1385,14 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             int haBefore = haPages.size();
             int tw = spanW(pin) * unit + (spanW(pin) - 1) * gap;
             int th = spanH(pin) * unit + (spanH(pin) - 1) * gap + clockExtra(pin);
-            View t = makeTile(pin, tw, th);
+            View t;
+            try {
+                t = makeTile(pin, tw, th);
+            } catch (Exception e) {
+                // one broken tile never stops Start from opening: it shows as a plain tile
+                CrashGuard.record("tile " + pin.key, e);
+                t = plainTile(pin);
+            }
             if (pin.key.equals(CLOCK) || pin.key.equals(MUSIC) || pin.key.equals(SYSTEM) || haPages.size() > haBefore) {
                 // compact info tiles on the smaller 6 and 8 column grids
                 TileGrid.INSTANCE.scaleText(t, textK);
@@ -1375,12 +1401,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             tileViews.put(pin, t);
         }
         layoutTiles(false, null);
-        updateClock();
-        updateAgenda(true);
-        fillHome();
-        updateMusic();
-        updateWeather();
-        updateBadges();
+        CrashGuard.safe("clock", this::updateClock);
+        CrashGuard.safe("agenda", () -> updateAgenda(true));
+        CrashGuard.safe("home", this::fillHome);
+        CrashGuard.safe("music", this::updateMusic);
+        CrashGuard.safe("weather", this::updateWeather);
+        CrashGuard.safe("badges", this::updateBadges);
         if (editMode) {
             if (editing != null && !tileViews.containsKey(editing)) editing = null;
             applyEditVisuals();
@@ -1490,6 +1516,32 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
         }
         return new int[]{0, 0};
+    }
+
+    /** A tile with only its colour and name, used when its real content fails to build. */
+    View plainTile(final Pin pin) {
+        FrameLayout t = new FrameLayout(this);
+        int c = accent;
+        try {
+            c = colorFor(pin.key);
+        } catch (Exception ignored) {
+        }
+        t.setBackgroundColor(c);
+        AppEntry e = byKey.get(pin.key);
+        TextView name = new TextView(this);
+        name.setText(e != null ? e.label : "");
+        name.setTextColor(Color.WHITE);
+        name.setTextSize(12);
+        name.setPadding(dp(8), 0, dp(8), dp(6));
+        t.addView(name, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.START));
+        if (e != null) t.setOnClickListener(v -> {
+            try {
+                Intent i = pm.getLaunchIntentForPackage(e.pkg);
+                if (i != null) startActivity(i);
+            } catch (Exception ignored) {
+            }
+        });
+        return t;
     }
 
     View makeTile(final Pin pin, int tw, int th) {
@@ -6000,6 +6052,18 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         settingsItem(col, "check for updates", updateStatus != null ? updateStatus
                 : "you have build " + Updater.installedBuild(this) + ". tap to look on github", 0, this::checkForUpdates);
         settingsItem(col, "about", "Fenêtres " + version + "\nMade by Ludwig Stephan Toussaint", 0, null);
+        final String lastError = CrashGuard.lastError(this);
+        if (lastError != null) {
+            String firstLines = lastError.length() > 160 ? lastError.substring(0, 160) + "…" : lastError;
+            settingsItem(col, "last error", firstLines + "\ntap to copy it, then send it to fix it", 0, () -> {
+                try {
+                    android.content.ClipboardManager cb = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    if (cb != null) cb.setPrimaryClip(android.content.ClipData.newPlainText("Fenêtres error", lastError));
+                    Toast.makeText(this, "error copied", Toast.LENGTH_SHORT).show();
+                } catch (Exception ignored) {
+                }
+            });
+        }
     }
 
     // ------------------------------------------------------------------ updates
