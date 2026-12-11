@@ -28,4 +28,40 @@ object AccentColors {
         val have = shown.filterNotNull().toHashSet()
         return WIN10.filter { it !in have }
     }
+
+    /**
+     * Ready-made colours in colour-family order (Ludwig, Dec 11: "blue with blue, red with red"):
+     * "auto" (null) stays first, exact duplicates are dropped, bright colours flow by hue (reds,
+     * oranges, yellows, greens, teals, blues, purples, pinks), lightest first inside a family,
+     * then browns, then greys / black / white from light to dark. Only the order changes.
+     */
+    @JvmStatic
+    fun byFamily(colors: List<Int?>): List<Int?> {
+        val hasAuto = colors.any { it == null }
+        val unique = LinkedHashSet<Int>()
+        colors.forEach { c -> if (c != null) unique.add(c) }
+        val sorted = unique.sortedWith(compareBy<Int>({ group(it) }, { bucket(it) }, { -value(it) }))
+        return if (hasAuto) listOf<Int?>(null) + sorted else sorted
+    }
+
+    private fun hsv(c: Int): FloatArray {
+        val out = FloatArray(3)
+        android.graphics.Color.colorToHSV(c, out)
+        return out
+    }
+
+    private fun value(c: Int): Float = hsv(c)[2]
+
+    /** 0 = bright colour, 1 = brown, 2 = grey / black / white. */
+    private fun group(c: Int): Int {
+        val (h, s, v) = hsv(c).let { Triple(it[0], it[1], it[2]) }
+        return when {
+            s < 0.22f || v < 0.25f || (s < 0.33f && v < 0.6f) -> 2
+            h >= 10f && h < 50f && v < 0.6f -> 1
+            else -> 0
+        }
+    }
+
+    /** 30 degree hue families, shifted so deep reds near 350 sit with the other reds. */
+    private fun bucket(c: Int): Int = (((hsv(c)[0] + 15f) % 360f) / 30f).toInt()
 }
