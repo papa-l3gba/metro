@@ -5963,7 +5963,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             exitEdit();
             defaultPins();
             savePins();
+            // a reset brings back the default windows phone colours (brand colours for your apps)
+            mixed = true;
+            sp.edit().putBoolean("mixed", true).apply();
+            autoColors.clear();
             rebuildStart();
+            rebuildAll();
             pager.setPage(0, true);
             animateTilesIn();
         });
