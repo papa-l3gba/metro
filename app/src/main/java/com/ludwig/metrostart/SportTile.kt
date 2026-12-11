@@ -548,7 +548,8 @@ object SportTile {
             // live games first; else today's games (done or not); else the next two days; else only the very next one
             val shown = when {
                 generic -> (live + ofToday.filter { it.state != "in" }).take(8)
-                live.isNotEmpty() -> live
+                // live first, then the rest of today's favourites of every sport, in time order
+                live.isNotEmpty() -> live + ofToday.filter { it.state != "in" }
                 ofToday.isNotEmpty() -> ofToday
                 soon.isNotEmpty() -> soon
                 else -> upcoming.take(1)
