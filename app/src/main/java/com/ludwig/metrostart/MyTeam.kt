@@ -56,7 +56,7 @@ class MyTeam(private val act: MainActivity, private val page: SportsPage, privat
 
     /** Adds one card per team to [into]; [matches] are the page's loaded games. */
     fun render(into: LinearLayout, teams: List<Team>, matches: List<SportsPage.Match>) {
-        for (t in teams.take(3)) into.addView(card(t, matches))
+        for (t in teams.take(8)) into.addView(card(t, matches))
     }
 
     private fun card(t: Team, matches: List<SportsPage.Match>): View {

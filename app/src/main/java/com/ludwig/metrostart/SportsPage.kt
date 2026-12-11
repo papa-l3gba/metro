@@ -251,7 +251,8 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         val others = LEAGUES.filter { it.sport != "soccer" && it.slug !in ALWAYS && it.slug in on }.map { it.slug }
         // Ludwig's order: football first, then boxing, UFC, NBA, NHL
         // no separate table pivot: each tab has its own "table" button beside "earlier games" (Ludwig)
-        return listOf(TAB_FOOTBALL, TAB_BOXING, TAB_UFC) + ALWAYS + others + listOf(TAB_MINE)
+        // favorites first (Ludwig), then the sports
+        return listOf(TAB_MINE, TAB_FOOTBALL, TAB_BOXING, TAB_UFC) + ALWAYS + others
     }
 
     private fun tabLabel(key: String) = when (key) {
@@ -705,19 +706,9 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         // the favourite cards (drawn after today's games: Ludwig wants today first): crest, place in the table, form, live or next match
         val cardTeams = followed().mapNotNull { (slug, id, name) ->
             val lg = LEAGUES.firstOrNull { it.slug == slug } ?: return@mapNotNull null
-            val fits = mine || (if (football) lg.sport == "soccer" else lg.slug == t)
-            if (fits) MyTeam.Team(lg, id, name) else null
+            // the cards live on the favorites pivot only; the sport tabs are just today onward
+            if (mine) MyTeam.Team(lg, id, name) else null
         }.distinctBy { it.id }
-        if (cardTeams.isEmpty() && football && followed().none { f -> LEAGUES.any { it.slug == f.first && it.sport == "soccer" } }) {
-            list.addView(TextView(act).apply {
-                text = "+ choose your team"
-                setTextColor(act.accent)
-                textSize = 20f
-                typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-                setPadding(0, dp(4), 0, dp(8))
-                setOnClickListener { chooseTeam() }
-            })
-        }
 
         var cardsDone = false
         val drawCards = {
