@@ -1537,7 +1537,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         t.setBackgroundColor(c);
         AppEntry e = byKey.get(pin.key);
         TextView name = new TextView(this);
-        name.setText(e != null ? e.label : "");
+        String title = "";
+        try {
+            title = titleOf(pin.key);
+        } catch (Exception ignored) {
+        }
+        // say what the tile is, so a live tile that failed is never a mystery blank box
+        name.setText(e != null ? e.label : title);
         name.setTextColor(Color.WHITE);
         name.setTextSize(12);
         name.setPadding(dp(8), 0, dp(8), dp(6));
@@ -1548,6 +1554,23 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 if (i != null) startActivity(i);
             } catch (Exception ignored) {
             }
+        });
+        else t.setOnClickListener(v -> {
+            try {
+                onTileClick(pin);
+            } catch (Exception ex) {
+                CrashGuard.record("tile tap " + pin.key, ex);
+            }
+        });
+        // a plain tile can still be moved, resized and removed like any other (Ludwig couldn't delete it)
+        t.setOnTouchListener((v, ev) -> onTileTouch(pin, v, ev));
+        t.setOnLongClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
+            editMode = true;
+            editing = pin;
+            applyEditVisuals();
+            return true;
         });
         return t;
     }
