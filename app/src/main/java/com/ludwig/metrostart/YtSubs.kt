@@ -67,6 +67,10 @@ object YtSubs {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
 
+    /** Android asked for memory back: thumbnails load again when shown. */
+    @JvmStatic
+    fun trim() = thumbs.evictAll()
+
     /** YouTube itself or a patched build (Morphe, ReVanced...), but not YouTube Music. */
     @JvmStatic
     fun isYouTube(pkg: String?, label: String?): Boolean {
@@ -378,6 +382,7 @@ object YtSubs {
         override fun onDetachedFromWindow() {
             super.onDetachedFromWindow()
             ticker.removeCallbacks(step)
+            Wake.cancel(step)
             views.removeAll { it.get() == null || it.get() === this }
         }
 
@@ -397,7 +402,7 @@ object YtSubs {
 
         private fun schedule(ms: Long) {
             ticker.removeCallbacks(step)
-            ticker.postDelayed(step, ms)
+            if (act.resumed) ticker.postDelayed(step, ms) else Wake.park(ticker, step, ms)
         }
 
         private fun advance() {

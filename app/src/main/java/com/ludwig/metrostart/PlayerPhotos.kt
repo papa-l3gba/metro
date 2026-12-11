@@ -47,7 +47,14 @@ object PlayerPhotos {
     private const val WIKI_UA = "FenetresLauncher/1.2 (Android home screen app)"
     private const val DB_GAP_MS = 2_200L
 
-    private val mem = LruCache<String, Bitmap>(120)
+    // measured in bytes, so a few big faces can't fill memory (faces stay on disk, they reload fast)
+    private val mem = object : LruCache<String, Bitmap>(10 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount.coerceAtLeast(1)
+    }
+
+    /** Android asked for memory back: drop the faces in memory, the disk copies stay. */
+    @JvmStatic
+    fun trim() = mem.evictAll()
     private val fast = Executors.newFixedThreadPool(6)
     private val main = Handler(Looper.getMainLooper())
     private val waiting = HashMap<String, MutableList<(Bitmap?) -> Unit>>()
@@ -285,6 +292,12 @@ object PlayerPhotos {
     // ------------------------------------------------------------------ ahead of time
 
     private const val WARM_PREFS = "player_photos_warm_v2"
+
+    /** True on Wi-Fi or another unmetered network; false on mobile data or when it can't tell. */
+    private fun unmetered(ctx: Context): Boolean = runCatching {
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+        cm != null && cm.activeNetwork != null && !cm.isActiveNetworkMetered
+    }.getOrDefault(false)
     private const val WARM_EVERY_MS = 20 * 3_600_000L
     private val warmIo = Executors.newSingleThreadExecutor()
     private val warming = HashSet<String>()
@@ -296,6 +309,8 @@ object PlayerPhotos {
      */
     fun warmTeams(ctx: Context, teams: Collection<Pair<String, String>>) {
         val app = ctx.applicationContext
+        // ahead-of-time squads only on Wi-Fi (or any unmetered network): no mobile data, it waits
+        if (!unmetered(app)) return
         val sp = app.getSharedPreferences(WARM_PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         for ((slug, teamId) in teams) {

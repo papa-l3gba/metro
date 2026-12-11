@@ -105,7 +105,8 @@ object ClockFace {
         private val tick = object : Runnable {
             override fun run() {
                 update()
-                ticker.postDelayed(this, 15_000L)
+                // hidden Start: no ticking, the clock updates the moment you come back
+                if (act.resumed) ticker.postDelayed(this, 15_000L) else Wake.park(ticker, this, 0L)
             }
         }
 
@@ -251,6 +252,7 @@ object ClockFace {
         override fun onDetachedFromWindow() {
             super.onDetachedFromWindow()
             ticker.removeCallbacks(tick)
+            Wake.cancel(tick)
             shown.removeAll { it.get() == null || it.get() === this }
         }
 
