@@ -280,8 +280,9 @@ class Fights(private val act: MainActivity, private val page: SportsPage) {
     // ------------------------------------------------------------------ the list
 
     /** Fills the page's list. Returns the status line to show above it ("" for none). */
-    fun render(list: LinearLayout): String {
+    fun render(list: LinearLayout, kind: String): String {
         if (stale() && !loading) load()
+        val events = this.events.filter { it.kind == kind }
         if (events.isEmpty()) {
             return when {
                 loading || loadedAt == 0L && !failed -> "loading fights…"
