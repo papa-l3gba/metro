@@ -27,6 +27,9 @@ import java.util.concurrent.Executors
  */
 object TeamPicker {
 
+    private const val UFC = "ufc"
+    private const val BOXING = "boxing"
+
     private class Club(val id: String, val name: String, val logo: String?)
 
     private val clubs = HashMap<String, List<Club>>()
@@ -59,7 +62,7 @@ object TeamPicker {
             textSize = 14f
         })
         col.addView(TextView(act).apply {
-            text = "choose your team"
+            text = "favorites"
             setTextColor(Color.WHITE)
             textSize = 38f
             typeface = light
@@ -85,9 +88,12 @@ object TeamPicker {
         col.addView(listBox)
 
         val leagues = SportsPage.LEAGUES
+        // the pivot: every league, then the fighters of UFC and boxing
+        val keys = leagues.map { it.slug } + listOf(UFC, BOXING)
         val startSlug = page.followed().firstOrNull()?.first
-        var current = leagues.firstOrNull { it.slug == startSlug } ?: leagues.first()
+        var current = keys.firstOrNull { it == startSlug } ?: keys.first()
         val pivotViews = LinkedHashMap<String, TextView>()
+        val feed = page.fightFeed
 
         fun crest(url: String?, size: Int): ImageView {
             val iv = ImageView(act)
@@ -103,9 +109,11 @@ object TeamPicker {
         drawMine = {
             mineBox.removeAllViews()
             val mine = page.followed()
+            val fighters = Favorites.fighters(act.sp)
+            val none = mine.isEmpty() && fighters.isEmpty()
             mineBox.addView(TextView(act).apply {
-                text = if (mine.isEmpty()) "pick a club below to follow it" else "my teams · tap to remove"
-                setTextColor(if (mine.isEmpty()) MainActivity.DIM_TEXT else act.accent)
+                text = if (none) "pick teams of any sport, or fighters, below" else "your favorites · tap to remove"
+                setTextColor(if (none) MainActivity.DIM_TEXT else act.accent)
                 textSize = 15f
                 setPadding(0, dp(10), 0, dp(4))
             })
@@ -143,11 +151,87 @@ object TeamPicker {
                 }
                 mineBox.addView(row)
             }
+            for ((kind, name) in fighters) {
+                val row = LinearLayout(act)
+                row.gravity = Gravity.CENTER_VERTICAL
+                row.setPadding(0, dp(8), 0, dp(8))
+                val bar = View(act)
+                bar.setBackgroundColor(act.accent)
+                row.addView(bar, LinearLayout.LayoutParams(dp(4), dp(40)).apply { rightMargin = dp(12) })
+                val texts = LinearLayout(act)
+                texts.orientation = LinearLayout.VERTICAL
+                texts.addView(TextView(act).apply {
+                    text = name.lowercase(Locale.getDefault())
+                    setTextColor(Color.WHITE)
+                    textSize = 24f
+                    typeface = light
+                    setSingleLine(true)
+                    ellipsize = TextUtils.TruncateAt.END
+                })
+                texts.addView(TextView(act).apply {
+                    text = kind.lowercase(Locale.ROOT)
+                    setTextColor(MainActivity.DIM_TEXT)
+                    textSize = 13f
+                })
+                row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                row.setOnClickListener {
+                    Favorites.toggleFighter(act.sp, kind, name)
+                    page.redraw()
+                    drawMine()
+                    drawList()
+                }
+                mineBox.addView(row)
+            }
         }
 
-        drawList = {
+        drawList = draw@{
             listBox.removeAllViews()
-            val lg = current
+            val key = current
+            if (key == UFC || key == BOXING) {
+                val kind = if (key == UFC) "UFC" else "BOXING"
+                val names = feed.fighters(kind)
+                if (names.isEmpty()) {
+                    listBox.addView(TextView(act).apply {
+                        text = if (feed.hasData) "no ${key} fights to pick from right now" else "loading fighters…"
+                        setTextColor(MainActivity.DIM_TEXT)
+                        textSize = 16f
+                        typeface = light
+                        setPadding(0, dp(14), 0, 0)
+                    })
+                    return@draw
+                }
+                for (n in names) {
+                    val on = Favorites.isFighter(act.sp, n)
+                    val row = LinearLayout(act)
+                    row.gravity = Gravity.CENTER_VERTICAL
+                    row.setPadding(0, dp(9), 0, dp(9))
+                    row.addView(TextView(act).apply {
+                        text = n.lowercase(Locale.getDefault())
+                        setTextColor(if (on) act.accent else Color.WHITE)
+                        textSize = 21f
+                        typeface = light
+                        setSingleLine(true)
+                        ellipsize = TextUtils.TruncateAt.END
+                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    if (on) {
+                        row.addView(TextView(act).apply {
+                            text = "★"
+                            setTextColor(act.accent)
+                            textSize = 18f
+                            setPadding(dp(8), 0, 0, 0)
+                        })
+                    }
+                    row.setOnClickListener {
+                        Favorites.toggleFighter(act.sp, kind, n)
+                        page.redraw()
+                        drawMine()
+                        drawList()
+                    }
+                    listBox.addView(row)
+                }
+                return@draw
+            }
+            val lg = leagues.firstOrNull { it.slug == key } ?: return@draw
             val have = clubs[lg.slug]
             if (have == null) {
                 listBox.addView(TextView(act).apply {
@@ -164,7 +248,7 @@ object TeamPicker {
                     textSize = 16f
                     typeface = light
                     setPadding(0, dp(14), 0, 0)
-                    setOnClickListener { clubs.remove(lg.slug); fetch(page, lg) { if (dlg.isShowing && current === lg) drawList() }; drawList() }
+                    setOnClickListener { clubs.remove(lg.slug); fetch(page, lg) { if (dlg.isShowing && current == lg.slug) drawList() }; drawList() }
                 })
             } else {
                 for (c in have) {
@@ -199,27 +283,29 @@ object TeamPicker {
             }
         }
 
-        fun select(lg: SportsPage.League) {
-            current = lg
-            for ((slug, v) in pivotViews) v.setTextColor(if (slug == lg.slug) Color.WHITE else 0xFF5A5A5A.toInt())
-            pivotScroll.reveal(pivotViews[lg.slug])
-            if (clubs[lg.slug] == null) fetch(page, lg) { if (dlg.isShowing && current === lg) drawList() }
+        fun select(key: String) {
+            current = key
+            for ((k, v) in pivotViews) v.setTextColor(if (k == key) Color.WHITE else 0xFF5A5A5A.toInt())
+            pivotScroll.reveal(pivotViews[key])
+            val lg = leagues.firstOrNull { it.slug == key }
+            if (lg != null && clubs[lg.slug] == null) fetch(page, lg) { if (dlg.isShowing && current == key) drawList() }
+            if (lg == null && !feed.hasData) feed.load { if (dlg.isShowing && current == key) drawList() }
             drawList()
         }
 
-        for (lg in leagues) {
+        for (key in keys) {
             val t = TextView(act)
-            t.text = lg.name.lowercase(Locale.getDefault())
+            t.text = leagues.firstOrNull { it.slug == key }?.name?.lowercase(Locale.getDefault()) ?: key
             t.textSize = 26f
             t.typeface = light
             t.setSingleLine(true)
             t.setPadding(0, 0, dp(18), 0)
             t.setOnClickListener {
-                select(lg)
+                select(key)
                 CardMotion.rise(listBox)
             }
             pivot.addView(t)
-            pivotViews[lg.slug] = t
+            pivotViews[key] = t
         }
 
         drawMine()

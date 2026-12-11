@@ -49,6 +49,8 @@ class MyTeam(private val act: MainActivity, private val page: SportsPage, privat
     private val io = Executors.newFixedThreadPool(2)
     private val main = Handler(Looper.getMainLooper())
     private val formLoading = HashSet<String>()
+    /** Teams whose earlier games are unfolded. */
+    private val opened = HashSet<String>()
 
     private fun dp(v: Int) = (v * d).toInt()
 
@@ -74,7 +76,7 @@ class MyTeam(private val act: MainActivity, private val page: SportsPage, privat
         val labelRow = LinearLayout(act)
         labelRow.gravity = Gravity.CENTER_VERTICAL
         labelRow.addView(TextView(act).apply {
-            text = "my team"
+            text = "favorite"
             setTextColor(act.accent)
             textSize = 14f
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -175,10 +177,51 @@ class MyTeam(private val act: MainActivity, private val page: SportsPage, privat
         // earlier games: the last five, newest first, each with its date; tap one to open it
         val results = form?.results.orEmpty()
         if (results.isNotEmpty()) {
-            box.addView(small("earlier games", act.accent))
-            for (r in results.asReversed()) box.addView(resultRow(t, r))
+            // folded: one slim line of W/D/L squares; tap it for the games with their dates
+            val open = t.id in opened
+            val head = LinearLayout(act)
+            head.gravity = Gravity.CENTER_VERTICAL
+            head.setPadding(0, dp(12), 0, dp(4))
+            head.addView(TextView(act).apply {
+                text = "earlier games"
+                setTextColor(act.accent)
+                textSize = 13f
+                setPadding(0, 0, dp(10), 0)
+            })
+            if (!open) {
+                for (r in results.asReversed()) head.addView(square(r.result, 16), LinearLayout.LayoutParams(dp(16), dp(16)).apply { rightMargin = dp(3) })
+            }
+            head.addView(TextView(act).apply {
+                text = if (open) "hide" else "show"
+                setTextColor(MainActivity.DIM_TEXT)
+                textSize = 13f
+                setPadding(dp(8), 0, 0, 0)
+            })
+            head.setOnClickListener {
+                if (!opened.remove(t.id)) opened.add(t.id)
+                page.redraw()
+            }
+            box.addView(head)
+            if (open) for (r in results.asReversed()) box.addView(resultRow(t, r))
         }
         return outer
+    }
+
+    /** A W/D/L square in its colour. */
+    private fun square(res: Char, size: Int) = TextView(act).apply {
+        text = res.toString()
+        gravity = Gravity.CENTER
+        textSize = if (size < 20) 9f else 11f
+        setTextColor(Color.WHITE)
+        typeface = Typeface.DEFAULT_BOLD
+        includeFontPadding = false
+        setBackgroundColor(
+            when (res) {
+                'W' -> WIN
+                'L' -> LOSS
+                else -> DRAW
+            },
+        )
     }
 
     private fun small(s: String, color: Int) = TextView(act).apply {
@@ -196,19 +239,7 @@ class MyTeam(private val act: MainActivity, private val page: SportsPage, privat
         val row = LinearLayout(act)
         row.gravity = Gravity.CENTER_VERTICAL
         row.setPadding(0, dp(5), 0, dp(5))
-        val sq = TextView(act)
-        sq.text = r.result.toString()
-        sq.gravity = Gravity.CENTER
-        sq.textSize = 11f
-        sq.setTextColor(Color.WHITE)
-        sq.typeface = Typeface.DEFAULT_BOLD
-        sq.setBackgroundColor(
-            when (r.result) {
-                'W' -> WIN
-                'L' -> LOSS
-                else -> DRAW
-            },
-        )
+        val sq = square(r.result, 20)
         row.addView(sq, LinearLayout.LayoutParams(dp(20), dp(20)).apply { rightMargin = dp(10) })
         val crest = ImageView(act)
         crest.scaleType = ImageView.ScaleType.FIT_CENTER

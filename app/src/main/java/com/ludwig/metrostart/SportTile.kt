@@ -60,8 +60,8 @@ object SportTile {
         }
 
     fun title(act: MainActivity, key: String): String {
-        if (key == ALL) return "my teams"
-        val (slug, id) = parts(key) ?: return "my teams"
+        if (key == ALL) return "favorites"
+        val (slug, id) = parts(key) ?: return "favorites"
         val cached = store(act).getString("name_$slug:$id", null)
         return cached ?: (act.sp.getString("sportTeams", "") ?: "").split("\n")
             .map { it.split("|") }
@@ -97,6 +97,9 @@ object SportTile {
     }
 
 
+    /** The sport of a favourite fighter's bout on the tile (no score, "vs" in the middle). */
+    private const val FIGHT = "fight"
+
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val crests = LruCache<String, Bitmap>(20)
@@ -109,12 +112,12 @@ object SportTile {
      * a tap on a match still opens the in-app match card.
      */
     fun tap(act: MainActivity, tile: View?) {
-        val m = findTeamView(tile)?.currentMatch()
-        if (m == null) {
+        val query = findTeamView(tile)?.currentQuery()
+        if (query == null) {
             act.pager.setPage(-2, true)
             return
         }
-        val q = android.net.Uri.encode("${m.home.name} vs ${m.away.name}")
+        val q = android.net.Uri.encode(query)
         val i = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/search?q=$q"))
             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
         if (!act.startFrom(i, tile, "no browser found")) act.pager.setPage(-2, true)
@@ -130,8 +133,8 @@ object SportTile {
     /** Pins the one "my teams" tile to Start; with no team followed, says where to add one. */
     fun pinMenu(act: MainActivity) {
         val teams = followedTeams(act)
-        if (teams.isEmpty()) {
-            android.widget.Toast.makeText(act, "follow a team on the sports page first (my teams, + add team)", android.widget.Toast.LENGTH_LONG).show()
+        if (teams.isEmpty() && Favorites.fighters(act.sp).isEmpty()) {
+            android.widget.Toast.makeText(act, "pick favorites on the sports page first (favorites, + add favorites)", android.widget.Toast.LENGTH_LONG).show()
             return
         }
         if (act.isPinned(ALL)) {
@@ -190,6 +193,13 @@ object SportTile {
         /** (match, stadium page?) in the order they flip. */
         private var pages: List<Pair<Next, Boolean>> = emptyList()
         private var idx = 0
+
+        /** What a tap searches on Google for the match or fight showing now. */
+        fun currentQuery(): String? {
+            val n = pages.getOrNull(idx)?.first ?: return null
+            val q = "${n.homeName} vs ${n.awayName}"
+            return if (n.sport == FIGHT) "$q ${n.league}" else q
+        }
 
         /** The match showing now, as the sports page's match, for the match card. */
         fun currentMatch(): SportsPage.Match? {
@@ -403,6 +413,25 @@ object SportTile {
                     }
                 }
             }
+            // favourite fighters: the UFC cards and boxing nights, kept like the teams' answers
+            if (Favorites.fighters(act.sp).isNotEmpty() && act.resumed) {
+                val fightLive = pages.any { it.first.sport == FIGHT && it.first.state == "in" }
+                val fightWait = if (fightLive) 60_000L else 30 * 60_000L
+                val age = System.currentTimeMillis() - st.getLong("fx_at", 0L)
+                if (force || age > fightWait) {
+                    io.execute {
+                        val ufc = runCatching { Fights.fetchUfc { u -> get(u) } }.getOrNull()
+                        val box = runCatching { Fights.fetchBoxing { u -> get(u) } }.getOrNull()
+                        main.post {
+                            if (ufc != null || box != null) {
+                                fightCache = (ufc ?: fightCache.filter { it.kind == "UFC" }) + (box ?: fightCache.filter { it.kind == "BOXING" })
+                                st.edit().putLong("fx_at", System.currentTimeMillis()).apply()
+                                if (isAttachedToWindow) rebuild()
+                            }
+                        }
+                    }
+                }
+            }
             // your teams' faces, ready before you open one of their matches (once a day per team)
             if (act.resumed) {
                 PlayerPhotos.warmTeams(act, teams.filter { (slug, _, _) -> league(slug)?.sport == "soccer" }.map { it.first to it.second })
@@ -415,6 +444,31 @@ object SportTile {
          * are shown (and stay up); otherwise each match is followed by its stadium page.
          */
         private var liveNow = false
+
+        /** The fight nights last fetched for favourite fighters. */
+        private var fightCache: List<Fights.Event> = emptyList()
+
+        /** Favourite fighters' bouts as tile pages: the bout they're in, both names and faces. */
+        private fun fightPages(): List<Next> {
+            if (Favorites.fighters(act.sp).isEmpty()) return emptyList()
+            val now = System.currentTimeMillis()
+            return fightCache.filter { Favorites.hasFavorite(act.sp, it) }.mapNotNull { e ->
+                val b = Favorites.favoriteBout(act.sp, e)
+                val names = if (b != null) listOf(b.a.name, b.b.name) else Favorites.fightersOf(e)
+                if (names.size < 2) return@mapNotNull null
+                // a card whose time came but still says "pre" counts as live
+                val state = if (e.state == "pre" && e.timed && e.start <= now && now - e.start < 6 * 3_600_000L) "in" else e.state
+                Next(
+                    state, e.start, b?.detail.orEmpty(), "",
+                    names[0], names[1],
+                    b?.a?.id?.takeIf { it.isNotBlank() }?.let { Fights.HEADSHOT + it + ".png" },
+                    b?.b?.id?.takeIf { it.isNotBlank() }?.let { Fights.HEADSHOT + it + ".png" },
+                    null, null,
+                    e.venue, "", if (e.kind == "UFC") "ufc" else "boxing",
+                    sport = FIGHT,
+                ).also { it.at = now }
+            }
+        }
 
         private fun rebuild() {
             val st = store(act)
@@ -450,7 +504,7 @@ object SportTile {
             // a game in both answers: keep the most advanced state
             fun rank(n: Next) = when (n.state) { "post" -> 2; "in" -> 1; else -> 0 }
             // same state in both: the newer answer wins (the minute and score move on)
-            val merged = (todays + all).groupBy { key(it) }.values
+            val merged = (todays + all + fightPages()).groupBy { key(it) }.values
                 .map { same -> same.maxWithOrNull(compareBy<Next>({ rank(it) }, { it.at })) ?: same.first() }
                 .sortedBy { it.start }
             val live = merged.filter { it.state == "in" }
@@ -491,7 +545,7 @@ object SportTile {
             if (page == null) {
                 matchFace.visibility = VISIBLE
                 placeFace.visibility = GONE
-                league.text = "my teams"
+                league.text = "favorites"
                 state.text = ""
                 dot.visibility = GONE
                 stopPulse()
@@ -499,8 +553,9 @@ object SportTile {
                 awayCrest.setImageDrawable(null)
                 homeName.text = ""
                 awayName.text = ""
-                center.text = if (followedTeams(act).isEmpty()) "" else "…"
-                under.text = if (followedTeams(act).isEmpty()) "follow teams on the sports page" else "no match planned"
+                val none = followedTeams(act).isEmpty() && Favorites.fighters(act.sp).isEmpty()
+                center.text = if (none) "" else "…"
+                under.text = if (none) "pick favorites on the sports page" else "no match planned"
                 return
             }
             val (n, place) = page
@@ -531,7 +586,7 @@ object SportTile {
                     }
                     dot.visibility = VISIBLE
                     startPulse()
-                    center.text = "${n.homeScore ?: "0"} – ${n.awayScore ?: "0"}"
+                    center.text = if (n.sport == FIGHT) "vs" else "${n.homeScore ?: "0"} – ${n.awayScore ?: "0"}"
                     center.typeface = Typeface.DEFAULT
                     under.text = n.venue
                 }
@@ -539,7 +594,7 @@ object SportTile {
                     state.text = "final"
                     dot.visibility = GONE
                     stopPulse()
-                    center.text = "${n.homeScore ?: ""} – ${n.awayScore ?: ""}"
+                    center.text = if (n.sport == FIGHT) "vs" else "${n.homeScore ?: ""} – ${n.awayScore ?: ""}"
                     center.typeface = light
                     under.text = dayText(n.start)
                 }
