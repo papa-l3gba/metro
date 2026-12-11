@@ -1624,11 +1624,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                     : pin.size == 'l' ? (int) (tw * 0.30f) : (int) (th * 0.40f);
             // YouTube (or Morphe...): the newest videos from your subscriptions, not past playback
             boolean yt = e != null && pin.size != 's' && YtSubs.isYouTube(e.pkg, e.label);
-            boolean player = !yt && e != null && isPlayerApp(e.pkg);
+            // Immich: a live photo tile, like the gallery's (ImmichTile.kt)
+            boolean immich = !yt && e != null && ImmichTile.isImmich(e.pkg, e.label);
+            boolean player = !yt && !immich && e != null && isPlayerApp(e.pkg);
             boolean home = !player && e != null && HomeAssistant.isApp(e.pkg) && HomeAssistant.configured(this);
             // medium, wide and large app tiles flip to their newest notification (Windows Phone live tile)
-            boolean notifLive = !yt && !player && !home && e != null && pin.size != 's';
-            FrameLayout front = yt || player || home || notifLive ? page() : t;
+            boolean notifLive = !yt && !immich && !player && !home && e != null && pin.size != 's';
+            FrameLayout front = yt || immich || player || home || notifLive ? page() : t;
             addGlyph(front, e, g, Gravity.CENTER, true);
             if (pin.size != 's') {
                 TextView lbl = label(e.label, 12);
@@ -1638,6 +1640,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                         Gravity.BOTTOM | Gravity.START));
             }
             if (yt) YtSubs.build(this, t, e.pkg, front, pin.size);
+            if (immich) ImmichTile.build(this, t, pin.key, front, pin.size);
             if (player) buildPlayerPages(t, pin, e, front, th);
             if (home) buildHomePages(t, pin, front, th);
             if (notifLive) buildNotifPages(t, pin, e, front, th);
@@ -6160,6 +6163,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         settingsItem(col, "home assistant", HomeAssistant.configured(this)
                 ? "connected to " + HomeAssistant.url(this) + ". tap to change"
                 : "show open doors and lights on its tile. tap to connect", 0, this::askHomeAssistant);
+        settingsItem(col, "immich", ImmichTile.status(this), 0, () -> ImmichTile.setup(this));
         settingsItem(col, "calendar on the clock", Agenda.allowed(this)
                 ? "on. today's events slide in on the clock tile"
                 : "off. tap to allow calendar access", 0, () -> {

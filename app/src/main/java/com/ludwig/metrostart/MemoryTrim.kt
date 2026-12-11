@@ -24,6 +24,7 @@ object MemoryTrim {
             runCatching { SportsPage.trim() }
             runCatching { SportTile.trim() }
             runCatching { YtSubs.trim() }
+            runCatching { ImmichTile.trim() }
         }
         return deep
     }
