@@ -322,7 +322,8 @@ object SportTile {
             placeFace.visibility = GONE
             addView(placeFace, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-            rebuild()
+            // never let saved data break the tile: it still shows its frame and fills in on the next answer
+            runCatching { rebuild() }.onFailure { CrashGuard.record("sport tile", it) }
         }
 
         override fun onAttachedToWindow() {
