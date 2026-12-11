@@ -446,7 +446,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         accent = sp.getInt("accent", PALETTE[5]);
         albumAccent = sp.getBoolean("albumAccent", true);
         if (sp.getBoolean("glance", false)) GlanceActivity.setEnabled(this, true);
-        mixed = sp.getBoolean("mixed", false);
+        mixed = sp.getBoolean("mixed", true); // fresh install or cleared data: brand colours by default
         whiteIcons = sp.getBoolean("whiteIcons", true);
         // the old system-wallpaper background is gone; "phone wallpaper" now lets Android draw it behind Metro
         bgMode = 0;
@@ -5963,7 +5963,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             exitEdit();
             defaultPins();
             savePins();
+            // a reset brings back the default windows phone colours (brand colours for your apps)
+            mixed = true;
+            sp.edit().putBoolean("mixed", true).apply();
+            autoColors.clear();
             rebuildStart();
+            rebuildAll();
             pager.setPage(0, true);
             animateTilesIn();
         });
