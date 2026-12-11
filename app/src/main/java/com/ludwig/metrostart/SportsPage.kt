@@ -209,7 +209,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         addTeam.textSize = 20f
         addTeam.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
         addTeam.setPadding(0, dp(12), 0, dp(4))
-        addTeam.setOnClickListener { pickTeamLeague() }
+        addTeam.setOnClickListener { chooseTeam() }
         col.addView(addTeam)
         pinTeam.text = "+ my teams tile on start"
         pinTeam.setTextColor(Color.WHITE)
@@ -247,7 +247,8 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         val on = chosenLeagues().map { it.slug }.toSet()
         val others = LEAGUES.filter { it.sport != "soccer" && (it.slug == NHL || it.slug in on) }.map { it.slug }
         // Ludwig's order: football first, then boxing, UFC, NHL
-        return listOf(TAB_FOOTBALL, TAB_BOXING, TAB_UFC) + others + listOf(TAB_MINE, TAB_TABLE)
+        // no separate table pivot: each tab has its own "table" button beside "earlier games" (Ludwig)
+        return listOf(TAB_FOOTBALL, TAB_BOXING, TAB_UFC) + others + listOf(TAB_MINE)
     }
 
     private fun tabLabel(key: String) = when (key) {
@@ -333,7 +334,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     }
 
     /** (league slug, team id, team name) of every followed team. */
-    private fun followed(): List<Triple<String, String, String>> =
+    internal fun followed(): List<Triple<String, String, String>> =
         (act.sp.getString(PREF_TEAMS, "") ?: "").split("\n").mapNotNull { line ->
             val p = line.split("|")
             if (p.size >= 3 && p[1].isNotEmpty()) Triple(p[0], p[1], p.drop(2).joinToString("|")) else null
@@ -376,55 +377,8 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         act.showMenu("leagues", labels, acts, -1)
     }
 
-    /** "+ add team": first the league, then its teams (followed ones in the accent; tap toggles). */
-    private fun pickTeamLeague() {
-        val labels = LEAGUES.map { it.name }
-        val acts = LEAGUES.map { lg -> Runnable { loadTeams(lg) } }
-        act.showMenu("add team: league", labels, acts, -1)
-    }
-
-    private fun loadTeams(lg: League) {
-        status.text = "loading ${lg.name} teams…"
-        status.visibility = View.VISIBLE
-        io.execute {
-            val teams = runCatching {
-                val root = JSONObject(get("https://site.api.espn.com/apis/site/v2/sports/${lg.sport}/${lg.slug}/teams?limit=200"))
-                val arr = root.optJSONArray("sports")?.optJSONObject(0)
-                    ?.optJSONArray("leagues")?.optJSONObject(0)?.optJSONArray("teams")
-                val out = ArrayList<Pair<String, String>>()
-                if (arr != null) {
-                    for (i in 0 until arr.length()) {
-                        val t = arr.optJSONObject(i)?.optJSONObject("team") ?: continue
-                        val id = t.optString("id")
-                        val name = t.optString("displayName").ifBlank { t.optString("shortDisplayName") }
-                        if (id.isNotEmpty() && name.isNotEmpty()) out.add(id to name)
-                    }
-                }
-                out.sortedBy { it.second.lowercase(Locale.getDefault()) }
-            }.getOrNull()
-            main.post {
-                render()
-                if (teams.isNullOrEmpty()) {
-                    status.text = "couldn't load ${lg.name} teams, try again"
-                    status.visibility = View.VISIBLE
-                } else {
-                    teamMenu(lg, teams)
-                }
-            }
-        }
-    }
-
-    private fun teamMenu(lg: League, teams: List<Pair<String, String>>) {
-        val labels = teams.map { (id, name) -> if (isFollowed(id)) "★ $name" else name }
-        val acts = teams.map { (id, name) ->
-            Runnable {
-                toggleFollow(lg, Side(id, name, null, null, false))
-                load() // the team's league is fetched from now on
-                teamMenu(lg, teams) // stays open to pick more
-            }
-        }
-        act.showMenu(lg.name, labels, acts, -1)
-    }
+    /** The full-screen Windows Phone style team chooser; the games reload when it closes. */
+    internal fun chooseTeam() = TeamPicker.show(act, this) { load() }
 
     private fun unfollowMenu() {
         val teams = followed()
@@ -748,6 +702,16 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             val fits = mine || (if (football) lg.sport == "soccer" else lg.slug == t)
             if (fits) MyTeam.Team(lg, id, name) else null
         }.distinctBy { it.id }
+        if (cardTeams.isEmpty() && football && followed().none { f -> LEAGUES.any { it.slug == f.first && it.sport == "soccer" } }) {
+            list.addView(TextView(act).apply {
+                text = "+ choose your team"
+                setTextColor(act.accent)
+                textSize = 20f
+                typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                setPadding(0, dp(4), 0, dp(8))
+                setOnClickListener { chooseTeam() }
+            })
+        }
         myTeam.render(list, cardTeams, all)
 
         val live = shown.filter { it.state == "in" || starting(it) }.sortedWith(compareBy<Match>({ !fav(it) }, { it.start }))
