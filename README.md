@@ -54,7 +54,7 @@ You don't have to make Fenêtres your home screen. It also runs as a normal app 
 3. Press Home to go back to your own launcher. Fenêtres keeps your tiles and settings.
 
 What works this way: all tiles, live tiles, the music card, the Me tile, the app list, search and settings (give notification access as below).
-What only works when Fenêtres is the Home app: it opening when you press Home, and swipe down on Start for the notification shade may behave differently inside other launchers.
+The only thing you lose: pressing Home takes you to your other launcher, not to Fenêtres.
 Fenêtres has no Android widgets of its own yet, so its tiles can't be placed on another launcher's home screen.
 
 To switch later, change Settings > Apps > Default apps > Home app.
