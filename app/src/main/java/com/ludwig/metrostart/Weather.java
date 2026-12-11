@@ -117,8 +117,8 @@ final class Weather {
                         "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
                                 + "&current=temperature_2m,weather_code,is_day"
                                 + "&hourly=temperature_2m,weather_code,is_day"
-                                + "&daily=temperature_2m_max,temperature_2m_min"
-                                + "&forecast_days=2&timezone=auto%s",
+                                + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
+                                + "&forecast_days=6&timezone=auto%s",
                         lat, lon, f ? "&temperature_unit=fahrenheit" : "");
                 JSONObject j = new JSONObject(get(url));
                 JSONObject cur = j.getJSONObject("current");
@@ -129,6 +129,7 @@ final class Weather {
                 final float hi = (float) daily.getJSONArray("temperature_2m_max").getDouble(0);
                 final float lo = (float) daily.getJSONArray("temperature_2m_min").getDouble(0);
                 HourlyWx.store(sp, j); // the clock tile's hourly strip
+                DailyWx.store(sp, j); // the weather tile's 5-day back
                 main.post(() -> {
                     busy = false;
                     sp.edit().putFloat("wxTemp", t).putInt("wxCode", c).putBoolean("wxDay", day)
