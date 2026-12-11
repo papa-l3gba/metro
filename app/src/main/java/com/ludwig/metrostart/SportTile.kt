@@ -100,6 +100,13 @@ object SportTile {
     /** The sport of a favourite fighter's bout on the tile (no score, "vs" in the middle). */
     private const val FIGHT = "fight"
 
+    /**
+     * The fight nights last fetched, shared by every sports tile and kept while Fenêtres runs
+     * (a time saved on disk with the nights only in memory left a rebuilt tile with none for 30 minutes).
+     */
+    private var fightCache: List<Fights.Event> = emptyList()
+    private var fightAt = 0L
+
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val crests = LruCache<String, Bitmap>(20)
@@ -234,9 +241,6 @@ object SportTile {
         // declared above init: init's rebuild() reads them, and Kotlin sets fields in order
         // (fightCache below init was still null there, so the tile broke for anyone with a favourite fighter)
         private var liveNow = false
-
-        /** The fight nights last fetched for favourite fighters. */
-        private var fightCache: List<Fights.Event> = emptyList()
 
         init {
             cameraDistance = 8000 * d
@@ -422,18 +426,19 @@ object SportTile {
                 }
             }
             // favourite fighters: the UFC cards and boxing nights, kept like the teams' answers
-            if (Favorites.fighters(act.sp).isNotEmpty() && act.resumed) {
+            // fights: your fighters' bouts, or today's big night for everyone (boxing and UFC)
+            if (act.resumed) {
                 val fightLive = pages.any { it.first.sport == FIGHT && it.first.state == "in" }
                 val fightWait = if (fightLive) 60_000L else 30 * 60_000L
-                val age = System.currentTimeMillis() - st.getLong("fx_at", 0L)
-                if (force || age > fightWait) {
+                val age = System.currentTimeMillis() - fightAt
+                if (force || age > fightWait || fightCache.isEmpty() && age > 60_000L) {
+                    fightAt = System.currentTimeMillis()
                     io.execute {
                         val ufc = runCatching { Fights.fetchUfc { u -> get(u) } }.getOrNull()
                         val box = runCatching { Fights.fetchBoxing { u -> get(u) } }.getOrNull()
                         main.post {
                             if (ufc != null || box != null) {
                                 fightCache = (ufc ?: fightCache.filter { it.kind == "UFC" }) + (box ?: fightCache.filter { it.kind == "BOXING" })
-                                st.edit().putLong("fx_at", System.currentTimeMillis()).apply()
                                 if (isAttachedToWindow) rebuild()
                             }
                         }
@@ -465,16 +470,27 @@ object SportTile {
 
         /** Favourite fighters' bouts as tile pages: the bout they're in, both names and faces. */
         private fun fightPages(): List<Next> {
-            if (Favorites.fighters(act.sp).isEmpty()) return emptyList()
             val now = System.currentTimeMillis()
-            return fightCache.filter { Favorites.hasFavorite(act.sp, it) }.mapNotNull { e ->
+            val today = LocalDate.now()
+            val zone = ZoneId.systemDefault()
+            // a date-only boxing night is that calendar date wherever you are: show it at noon local
+            fun startOf(e: Fights.Event): Long = if (e.timed) e.start else
+                Instant.ofEpochMilli(e.start).atZone(java.time.ZoneOffset.UTC).toLocalDate().atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+            fun liveNow(e: Fights.Event) = e.state == "in" || (e.state == "pre" && e.timed && e.start <= now && now - e.start < 6 * 3_600_000L)
+            val mine = Favorites.fighters(act.sp).isNotEmpty()
+            // your fighters' nights; with none picked, today's fight nights (main event) so boxing shows too
+            val nights = if (mine) fightCache.filter { Favorites.hasFavorite(act.sp, it) }
+            else fightCache.filter { liveNow(it) || Instant.ofEpochMilli(startOf(it)).atZone(zone).toLocalDate() == today }
+            return nights.mapNotNull { e ->
                 val b = Favorites.favoriteBout(act.sp, e)
                 val names = if (b != null) listOf(b.a.name, b.b.name) else Favorites.fightersOf(e)
                 if (names.size < 2) return@mapNotNull null
                 // a card whose time came but still says "pre" counts as live
-                val state = if (e.state == "pre" && e.timed && e.start <= now && now - e.start < 6 * 3_600_000L) "in" else e.state
+                val state = if (liveNow(e)) "in" else e.state
+                // live UFC: the round and its clock from ESPN ("round 2 · 3:12"); boxing data has no rounds
+                val round = if (state == "in" && b != null && b.round > 0) "round ${b.round}" + (b.clock.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "") else ""
                 Next(
-                    state, e.start, b?.detail.orEmpty(), "",
+                    state, startOf(e), b?.detail.orEmpty(), round,
                     names[0], names[1],
                     b?.a?.id?.takeIf { it.isNotBlank() }?.let { Fights.HEADSHOT + it + ".png" },
                     b?.b?.id?.takeIf { it.isNotBlank() }?.let { Fights.HEADSHOT + it + ".png" },
@@ -532,7 +548,8 @@ object SportTile {
             // live games first; else today's games (done or not); else the next two days; else only the very next one
             val shown = when {
                 generic -> (live + ofToday.filter { it.state != "in" }).take(8)
-                live.isNotEmpty() -> live
+                // live first, then the rest of today's favourites of every sport, in time order
+                live.isNotEmpty() -> live + ofToday.filter { it.state != "in" }
                 ofToday.isNotEmpty() -> ofToday
                 soon.isNotEmpty() -> soon
                 else -> upcoming.take(1)
@@ -603,6 +620,7 @@ object SportTile {
                 "in" -> {
                     val det = n.detail.lowercase(lc)
                     state.text = when {
+                        n.sport == FIGHT -> n.clock.ifBlank { "live" }
                         det.contains("half") || det == "ht" -> "half time"
                         n.clock.isNotBlank() -> minuteNow(n)
                         else -> "live"
