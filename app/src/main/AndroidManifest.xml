@@ -13,8 +13,6 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- weather tile (Open-Meteo) -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- whole-squad player photos download ahead of time on Wi-Fi only -->
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- glance screen over the lock screen, only when you turn it on -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
