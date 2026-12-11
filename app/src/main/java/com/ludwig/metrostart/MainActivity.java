@@ -1044,7 +1044,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         GradientDrawable grad = wallGradient(wall);
         // glass is see-through like Apple's (Ludwig): on plain black it gets a soft glow to show through
         if (grad == null && glass && !picture && !system) grad = wallGradient("glow");
-        if (grad != null) root.setBackground(grad);
+        // gradients drift slowly behind the tiles like a picture (WP parallax); glass blurs a still copy
+        if (grad != null) root.setBackground(glass ? grad : Parallax.wrap(grad));
         else root.setBackgroundColor(system ? Color.TRANSPARENT : Color.BLACK);
         final GradientDrawable fgrad = grad == null ? null : (GradientDrawable) grad.getConstantState().newDrawable().mutate();
         if (glass && !system) {
@@ -1415,6 +1416,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 // compact info tiles on the smaller 6 and 8 column grids
                 TileGrid.INSTANCE.scaleText(t, textK);
             }
+            TileShadow.apply(t, wall, glass, tileAlpha); // subtle shadow under each tile
             canvas.addView(t, new FrameLayout.LayoutParams(tw, th, Gravity.TOP | Gravity.START));
             tileViews.put(pin, t);
         }
@@ -2348,8 +2350,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             col.setOrientation(LinearLayout.VERTICAL);
             col.setGravity(Gravity.BOTTOM);
             col.setPadding(h + dp(10), dp(8), dp(10), dp(8));
-            ti = text(21, false);
-            ar = text(16, true);
+            ti = text(22, false);
+            ar = text(17, true);
             ar.setAlpha(0.85f);
             TextView src = label(e.label, 13);
             src.setAlpha(0.7f);
@@ -2368,8 +2370,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 col.setOrientation(LinearLayout.VERTICAL);
                 col.setGravity(Gravity.BOTTOM);
                 col.setPadding(dp(8), dp(6), dp(8), dp(6));
-                ti = text(17, false);
-                ar = text(14, true);
+                ti = text(18, false);
+                ar = text(15, true);
                 ar.setAlpha(0.85f);
                 col.addView(ti);
                 col.addView(ar);
@@ -4259,25 +4261,25 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         for (int i = t.getChildCount() - 1; i >= 0; i--) {
             if ("badge".equals(t.getChildAt(i).getTag())) t.removeViewAt(i);
         }
+        EditBar.hideFor(canvas, t); // the round Windows Phone buttons on the tile's corners
     }
 
     void addBadges(FrameLayout t, final Pin pin) {
-        badge(t, Icon.CLOSE, Gravity.TOP | Gravity.END, "unpin", v -> {
+        // Windows Phone style: round unpin / resize buttons half outside the tile's corners
+        EditBar.show(canvas, t, pin.size == 'f', () -> {
             if (WidgetTiles.isWidget(pin.key)) WidgetTiles.INSTANCE.remove(this, pin.key);
             pins.remove(pin);
             editing = null;
             savePins();
             rebuildStart();
-        });
-        badge(t, Icon.COLOR, Gravity.BOTTOM | Gravity.START, "shortcuts, colour, size, icon", v -> tileOptions(pin));
-        badge(t, Icon.RESIZE, Gravity.BOTTOM | Gravity.END, "resize", v -> {
+        }, () -> {
             pin.size = pin.size == 's' ? 'm' : pin.size == 'm' ? 'w'
                     : pin.size == 'w' ? (canBeLarge(pin) ? 'l' : 'f')
                     : pin.size == 'l' ? 'f' : 's';
             FreeGrid.anchorNext(pin.key);
             savePins();
             rebuildStart();
-        });
+        }, () -> tileOptions(pin));
     }
 
     void badge(FrameLayout t, int type, int gravity, String desc, View.OnClickListener l) {
@@ -4576,7 +4578,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             } else if ("letter".equals(tag) && box instanceof TextView) {
                 ((TextView) box).setTextColor(accent);
                 if (box.getBackground() instanceof GradientDrawable) {
-                    ((GradientDrawable) box.getBackground()).setStroke(dp(2), accent);
+                    ((GradientDrawable) box.getBackground()).setStroke(dp(3), accent);
                 }
             }
         }
@@ -4956,12 +4958,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         TextView box = new TextView(this);
         box.setText(String.valueOf(ch).toLowerCase(Locale.ROOT));
         box.setTextColor(accent); // follows the live accent (album cover too), like the tiles
-        box.setTextSize(26);
+        box.setTextSize(28);
         box.setGravity(Gravity.BOTTOM | Gravity.START);
         box.setPadding(dp(6), 0, 0, dp(2));
-        box.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        // bolder letters (Ludwig, Dec 11): a heavier letter and a stronger accent frame
+        box.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         GradientDrawable border = new GradientDrawable();
-        border.setStroke(dp(2), accent);
+        border.setStroke(dp(3), accent);
         box.setBackground(border);
         box.setTag("letter");
         box.setOnClickListener(v -> showJumpGrid());
@@ -5507,6 +5510,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (allowDefault) colors.add(null);
         for (int c : PALETTE) colors.add(c);
         for (int c : MORE_COLORS) colors.add(c);
+        colors.addAll(AccentColors.extra(colors)); // Windows 10 Mobile accent colours too
         LinearLayout row = null;
         for (int i = 0; i < colors.size(); i++) {
             if (i % per == 0) {
@@ -6601,6 +6605,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             list.setAlpha(0.5f + 0.5f * fr);
             // the list header slides a little slower than the page for depth
             list.setTranslationX(offset + w + (1f - fr) * w * 0.12f);
+            AppListMotion.follow(allList, allScroll, fr, w); // the rows glide in one after another
             if (calPage != null) {
                 float fl = Math.max(0f, Math.min(1f, -f));
                 float fs = Math.max(0f, Math.min(1f, -f - 1f)); // on towards the sports page

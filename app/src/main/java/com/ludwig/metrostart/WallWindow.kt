@@ -11,7 +11,7 @@ import android.view.View
 
 /**
  * "Wallpaper in tiles" (Windows Phone 8.1 style, Ludwig): the page is black and each tile is a
- * window onto one big picture that stays put, so the gaps between tiles stay black.
+ * window onto one big picture that drifts slowly behind them, so the gaps between tiles stay black.
  */
 class WallWindowDrawable(
     private val host: View,
@@ -40,10 +40,18 @@ class WallWindowDrawable(
         val y = hostLoc[1] - rootLoc[1]
         val w = bd.width() * host.scaleX
         val h = bd.height() * host.scaleY
-        // the picture is cropped to the screen: map the tile's spot on screen onto it
-        val kx = pic.width / rw.toFloat()
-        val ky = pic.height / rh.toFloat()
-        src.set((x * kx).toInt(), (y * ky).toInt(), ((x + w) * kx).toInt(), ((y + h) * ky).toInt())
+        // the picture covers a frame a bit larger than the screen and drifts slowly while you
+        // scroll (Windows Phone 8.1 parallax): map the tile's spot on screen onto it
+        val room = Parallax.ROOM
+        val ox = -room * rw + Parallax.dx
+        val oy = -room * rh + Parallax.dy
+        val kx = pic.width / (rw * (1f + 2f * room))
+        val ky = pic.height / (rh * (1f + 2f * room))
+        val l = ((x - ox) * kx).toInt().coerceIn(0, pic.width)
+        val t = ((y - oy) * ky).toInt().coerceIn(0, pic.height)
+        val r = ((x + w - ox) * kx).toInt().coerceIn(l, pic.width)
+        val btm = ((y + h - oy) * ky).toInt().coerceIn(t, pic.height)
+        src.set(l, t, r, btm)
         c.drawBitmap(pic, src, bd, paint)
         c.drawRect(bd, scrim)
     }
