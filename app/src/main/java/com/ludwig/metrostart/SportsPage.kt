@@ -702,7 +702,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             if (results.isEmpty() && !olderLoading) list.addView(nothing("no results in the last days"))
         }
 
-        // the "my team" cards: crest, place in the table, form, live or next match
+        // the favourite cards (drawn after today's games: Ludwig wants today first): crest, place in the table, form, live or next match
         val cardTeams = followed().mapNotNull { (slug, id, name) ->
             val lg = LEAGUES.firstOrNull { it.slug == slug } ?: return@mapNotNull null
             val fits = mine || (if (football) lg.sport == "soccer" else lg.slug == t)
@@ -718,8 +718,14 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
                 setOnClickListener { chooseTeam() }
             })
         }
-        myTeam.render(list, cardTeams, all)
 
+        var cardsDone = false
+        val drawCards = {
+            if (!cardsDone) {
+                cardsDone = true
+                myTeam.render(list, cardTeams, all)
+            }
+        }
         val live = shown.filter { it.state == "in" || starting(it) }.sortedWith(compareBy<Match>({ !fav(it) }, { it.start }))
         if (live.isNotEmpty()) {
             val h = header("live now", act.accent)
@@ -737,6 +743,8 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         for (m in ahead) {
             val dd = day(m)
             if (dd != lastDay) {
+                // today's games first, then the favourite cards, then the coming days
+                if (dd.isAfter(today)) drawCards()
                 val h = header(dayName(dd), act.accent)
                 if (anchor == null) anchor = h
                 list.addView(h)
@@ -744,6 +752,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             }
             list.addView(row(m))
         }
+        drawCards()
         // favourites: your fighters' nights too (UFC and boxing)
         val fightsShown = mine && fights.renderFavorites(list)
         if (ahead.isEmpty() && live.isEmpty() && !fightsShown) {
