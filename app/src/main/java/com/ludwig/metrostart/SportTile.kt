@@ -487,8 +487,10 @@ object SportTile {
                 if (names.size < 2) return@mapNotNull null
                 // a card whose time came but still says "pre" counts as live
                 val state = if (liveNow(e)) "in" else e.state
+                // live UFC: the round and its clock from ESPN ("round 2 · 3:12"); boxing data has no rounds
+                val round = if (state == "in" && b != null && b.round > 0) "round ${b.round}" + (b.clock.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "") else ""
                 Next(
-                    state, startOf(e), b?.detail.orEmpty(), "",
+                    state, startOf(e), b?.detail.orEmpty(), round,
                     names[0], names[1],
                     b?.a?.id?.takeIf { it.isNotBlank() }?.let { Fights.HEADSHOT + it + ".png" },
                     b?.b?.id?.takeIf { it.isNotBlank() }?.let { Fights.HEADSHOT + it + ".png" },
@@ -617,6 +619,7 @@ object SportTile {
                 "in" -> {
                     val det = n.detail.lowercase(lc)
                     state.text = when {
+                        n.sport == FIGHT -> n.clock.ifBlank { "live" }
                         det.contains("half") || det == "ht" -> "half time"
                         n.clock.isNotBlank() -> minuteNow(n)
                         else -> "live"
