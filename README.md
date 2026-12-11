@@ -47,6 +47,18 @@ Windows Phone style launcher for any Android phone (Android 8+), built for tall 
 
 To go back to your old launcher, set it again under Default apps > Home app, or just uninstall Fenêtres.
 
+## Use it with another launcher
+You don't have to make Fenêtres your home screen. It also runs as a normal app next to any other launcher (One UI Home, Nova, Pixel Launcher...):
+1. Install it as above, but when Android asks for a Home app, keep your current launcher.
+2. Open Fenêtres from its icon in your app drawer, or drag that icon onto your launcher's home screen or dock. It opens the full Start screen with your tiles, app list and pages.
+3. Press Home to go back to your own launcher. Fenêtres keeps your tiles and settings.
+
+What works this way: all tiles, live tiles, the music card, the Me tile, the app list, search and settings (give notification access as below).
+What only works when Fenêtres is the Home app: it opening when you press Home, and swipe down on Start for the notification shade may behave differently inside other launchers.
+Fenêtres has no Android widgets of its own yet, so its tiles can't be placed on another launcher's home screen.
+
+To switch later, change Settings > Apps > Default apps > Home app.
+
 ## Now playing setup
 Play / pause / skip work with any player straight away, and Poweramp (plus Spotify with "Device broadcast status" on) shows its song without any setup.
 
