@@ -147,5 +147,11 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/lock_service" />
         </service>
+        <!-- hands the layout backup to Google Drive / share targets, read only, nothing else -->
+        <provider
+            android:name=".BackupFileProvider"
+            android:authorities="com.ludwig.metrostart.backupfiles"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

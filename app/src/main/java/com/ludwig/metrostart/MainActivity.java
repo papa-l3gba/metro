@@ -5990,16 +5990,14 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             rebuildStart();
             refresh.run();
         });
-        settingsItem(col, "back up layout", "save tiles, colours, background and settings to a file", 0, () -> {
-            String day = new SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(new Date());
-            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("application/json").putExtra(Intent.EXTRA_TITLE, "fenetres-backup-" + day + ".json");
-            try {
-                startActivityForResult(i, REQ_BACKUP);
-            } catch (Exception ex) {
-                Toast.makeText(this, "no file picker found", Toast.LENGTH_SHORT).show();
-            }
-        });
+        settingsItem(col, "back up layout", "save tiles, colours, background and settings to a file", 0,
+                this::pickBackupFile);
+        settingsItem(col, "back up to Google Drive", "save the backup straight into your Drive", 0,
+                () -> DriveBackup.backUp(this, sp, this::pickBackupFile));
+        settingsItem(col, "restore from Google Drive", "pick a backup saved in your Drive", 0,
+                () -> DriveBackup.restore(this, REQ_RESTORE));
+        settingsItem(col, "share backup", "send the backup file to any app", 0,
+                () -> DriveBackup.share(this, sp));
         settingsItem(col, "restore layout", "load a backup file", 0, () -> {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("*/*");
@@ -6122,6 +6120,18 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (updateReceiver == null) updateReceiver = Updater.listen(this, this::setUpdateStatus);
         setUpdateStatus("downloading…", false);
         Updater.install(this, url, this::setUpdateStatus);
+    }
+
+    /** Lets you pick where to save a backup file (any folder, or Drive from the picker's menu). */
+    void pickBackupFile() {
+        String day = new SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(new Date());
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/json").putExtra(Intent.EXTRA_TITLE, "fenetres-backup-" + day + ".json");
+        try {
+            startActivityForResult(i, REQ_BACKUP);
+        } catch (Exception ex) {
+            Toast.makeText(this, "no file picker found", Toast.LENGTH_SHORT).show();
+        }
     }
 
     void settingsItem(LinearLayout col, String title, String value, int swatch, final Runnable action) {
