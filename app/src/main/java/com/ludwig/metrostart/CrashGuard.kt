@@ -67,6 +67,38 @@ object CrashGuard {
         return recent.size > 20
     }
 
+    // ---------------------------------------------------------------- safe mode
+
+    private const val STATE = "crashguard"
+    private const val STARTS = "unfinishedStarts"
+
+    /**
+     * Call at the very start of the home screen. Counts starts that never got to run steadily
+     * (they crashed). After two of those in a row the home screen opens in safe mode: every
+     * tile is a plain tile and live content is skipped, but nothing saved is touched.
+     */
+    @JvmStatic
+    fun beginStart(ctx: Context): Boolean {
+        val st = ctx.getSharedPreferences(STATE, Context.MODE_PRIVATE)
+        val n = runCatching { st.getInt(STARTS, 0) }.getOrDefault(0)
+        st.edit().putInt(STARTS, n + 1).commit()
+        return n >= 2
+    }
+
+    /** The home screen ran steadily for a while: in normal mode, that clears the crash count. */
+    @JvmStatic
+    fun markStable(ctx: Context, safeMode: Boolean) {
+        val st = ctx.getSharedPreferences(STATE, Context.MODE_PRIVATE)
+        // safe mode stays until you try normal again (Settings), so a crash can't loop
+        st.edit().putInt(STARTS, if (safeMode) 2 else 0).apply()
+    }
+
+    /** Leave safe mode: the next start is a normal one. */
+    @JvmStatic
+    fun tryNormal(ctx: Context) {
+        ctx.getSharedPreferences(STATE, Context.MODE_PRIVATE).edit().putInt(STARTS, 0).commit()
+    }
+
     /** Runs [step]; if it throws, logs it and goes on (used for startup steps and tiles). */
     @JvmStatic
     fun safe(where: String, step: Runnable): Boolean =

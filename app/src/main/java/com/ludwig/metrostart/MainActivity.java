@@ -435,6 +435,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     // ------------------------------------------------------------------ lifecycle
 
+    /** Two crashed starts in a row: plain tiles, no live content, until Settings says try again. */
+    boolean safeMode;
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -442,6 +445,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         // never needs "clear data" after an update: errors are logged and skipped, and a value
         // saved in an old type is the only thing reset (CrashGuard, PrefRepair)
         CrashGuard.install(this);
+        safeMode = CrashGuard.beginStart(this);
         sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         PrefRepair.repair(sp);
         density = getResources().getDisplayMetrics().density;
@@ -483,6 +487,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         CrashGuard.safe("start", this::rebuildStart);
         CrashGuard.safe("lists", this::rebuildAll);
         CrashGuard.safe("tiles in", this::animateTilesIn);
+        if (safeMode) Toast.makeText(this, "Fenêtres opened in safe mode after a crash. Settings > last error", Toast.LENGTH_LONG).show();
 
         pkgReceiver = new BroadcastReceiver() {
             @Override
@@ -508,6 +513,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        // running steadily for 8 seconds means this start didn't crash
+        handler.postDelayed(() -> CrashGuard.markStable(this, safeMode), 8000);
+        if (safeMode) return;
         CrashGuard.safe("resume", this::resumeStart);
         CrashGuard.safe("resume music", () -> {
             np.start();
@@ -1387,7 +1395,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             int th = spanH(pin) * unit + (spanH(pin) - 1) * gap + clockExtra(pin);
             View t;
             try {
-                t = makeTile(pin, tw, th);
+                t = safeMode ? plainTile(pin) : makeTile(pin, tw, th);
             } catch (Exception e) {
                 // one broken tile never stops Start from opening: it shows as a plain tile
                 CrashGuard.record("tile " + pin.key, e);
@@ -6052,6 +6060,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         settingsItem(col, "check for updates", updateStatus != null ? updateStatus
                 : "you have build " + Updater.installedBuild(this) + ". tap to look on github", 0, this::checkForUpdates);
         settingsItem(col, "about", "Fenêtres " + version + "\nMade by Ludwig Stephan Toussaint", 0, null);
+        if (safeMode) settingsItem(col, "safe mode", "on after a crash: tiles are plain. tap to start normally again", 0, () -> {
+            CrashGuard.tryNormal(this);
+            recreate();
+        });
         final String lastError = CrashGuard.lastError(this);
         if (lastError != null) {
             String firstLines = lastError.length() > 160 ? lastError.substring(0, 160) + "…" : lastError;
