@@ -446,7 +446,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         accent = sp.getInt("accent", PALETTE[5]);
         albumAccent = sp.getBoolean("albumAccent", true);
         if (sp.getBoolean("glance", false)) GlanceActivity.setEnabled(this, true);
-        mixed = sp.getBoolean("mixed", true) // fresh install or cleared data: windows phone colours (brand colours) by default;
+        mixed = sp.getBoolean("mixed", true); // fresh install or cleared data: brand colours by default
         whiteIcons = sp.getBoolean("whiteIcons", true);
         // the old system-wallpaper background is gone; "phone wallpaper" now lets Android draw it behind Metro
         bgMode = 0;
