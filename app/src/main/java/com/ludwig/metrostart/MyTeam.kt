@@ -32,7 +32,9 @@ class MyTeam(private val act: MainActivity, private val page: SportsPage, privat
 
     class Team(val league: SportsPage.League, val id: String, val name: String)
 
-    private class Form(val at: Long, val results: List<Char>, val logo: String?)
+    private class Result(val match: SportsPage.Match, val result: Char)
+
+    private class Form(val at: Long, val results: List<Result>, val logo: String?)
 
     companion object {
         private const val FORM_KEEP_MS = 30 * 60_000L
@@ -56,23 +58,39 @@ class MyTeam(private val act: MainActivity, private val page: SportsPage, privat
     }
 
     private fun card(t: Team, matches: List<SportsPage.Match>): View {
+        val light = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        // flat, Windows Phone style: an accent bar down the left, no box behind it
+        val outer = LinearLayout(act)
+        outer.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = dp(8); bottomMargin = dp(4) }
+        val bar = View(act)
+        bar.setBackgroundColor(act.accent)
+        outer.addView(bar, LinearLayout.LayoutParams(dp(4), ViewGroup.LayoutParams.MATCH_PARENT))
         val box = LinearLayout(act)
         box.orientation = LinearLayout.VERTICAL
-        box.setPadding(dp(14), dp(12), dp(14), dp(12))
-        box.setBackgroundColor(0xFF1C1C1C.toInt())
-        box.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            .apply { topMargin = dp(12) }
+        box.setPadding(dp(14), dp(2), 0, dp(4))
+        outer.addView(box, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
-        val label = TextView(act)
-        label.text = "my team"
-        label.setTextColor(act.accent)
-        label.textSize = 13f
-        box.addView(label)
+        val labelRow = LinearLayout(act)
+        labelRow.gravity = Gravity.CENTER_VERTICAL
+        labelRow.addView(TextView(act).apply {
+            text = "my team"
+            setTextColor(act.accent)
+            textSize = 14f
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        labelRow.addView(TextView(act).apply {
+            text = "change"
+            setTextColor(MainActivity.DIM_TEXT)
+            textSize = 14f
+            setPadding(dp(16), dp(4), 0, dp(4))
+            setOnClickListener { page.chooseTeam() }
+        })
+        box.addView(labelRow)
 
-        // crest, name, place in the table, form squares
+        // crest, name, place in the table
         val top = LinearLayout(act)
         top.gravity = Gravity.CENTER_VERTICAL
-        top.setPadding(0, dp(6), 0, 0)
+        top.setPadding(0, dp(4), 0, 0)
         val crest = ImageView(act)
         crest.scaleType = ImageView.ScaleType.FIT_CENTER
         top.addView(crest, LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(12) })
@@ -88,110 +106,164 @@ class MyTeam(private val act: MainActivity, private val page: SportsPage, privat
 
         val info = LinearLayout(act)
         info.orientation = LinearLayout.VERTICAL
-        val name = TextView(act)
-        name.text = t.name.lowercase(Locale.getDefault())
-        name.setTextColor(Color.WHITE)
-        name.textSize = 26f
-        name.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-        name.setSingleLine(true)
-        name.ellipsize = TextUtils.TruncateAt.END
-        info.addView(name)
+        info.addView(TextView(act).apply {
+            text = t.name.lowercase(Locale.getDefault())
+            setTextColor(Color.WHITE)
+            textSize = 30f
+            typeface = light
+            setSingleLine(true)
+            ellipsize = TextUtils.TruncateAt.END
+        })
         val pos = standings.position(t.league, t.id)
-        val place = TextView(act)
-        place.text = if (pos != null) {
-            val pts = if (t.league.sport == "soccer" && pos.second.isNotBlank()) " · ${pos.second} pts" else ""
-            "${ordinal(pos.first)} in ${t.league.name.lowercase(Locale.getDefault())}$pts"
-        } else {
-            t.league.name.lowercase(Locale.getDefault())
-        }
-        place.setTextColor(MainActivity.DIM_TEXT)
-        place.textSize = 14f
-        info.addView(place)
+        info.addView(TextView(act).apply {
+            text = if (pos != null) {
+                val pts = if (t.league.sport == "soccer" && pos.second.isNotBlank()) " · ${pos.second} pts" else ""
+                "${ordinal(pos.first)} in ${t.league.name.lowercase(Locale.getDefault())}$pts"
+            } else {
+                t.league.name.lowercase(Locale.getDefault())
+            }
+            setTextColor(MainActivity.DIM_TEXT)
+            textSize = 14f
+        })
         top.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         box.addView(top)
 
-        val results = form?.results.orEmpty()
-        if (results.isNotEmpty()) {
-            val row = LinearLayout(act)
-            row.gravity = Gravity.CENTER_VERTICAL
-            row.setPadding(0, dp(10), 0, 0)
-            row.addView(TextView(act).apply {
-                text = "form"
-                setTextColor(MainActivity.DIM_TEXT)
-                textSize = 13f
-                setPadding(0, 0, dp(10), 0)
-            })
-            for (r in results) {
-                val sq = TextView(act)
-                sq.text = r.toString()
-                sq.gravity = Gravity.CENTER
-                sq.textSize = 12f
-                sq.setTextColor(Color.WHITE)
-                sq.typeface = Typeface.DEFAULT_BOLD
-                sq.setBackgroundColor(
-                    when (r) {
-                        'W' -> WIN
-                        'L' -> LOSS
-                        else -> DRAW
-                    },
-                )
-                row.addView(sq, LinearLayout.LayoutParams(dp(22), dp(22)).apply { rightMargin = dp(4) })
-            }
-            box.addView(row)
-        }
-
-        // the live or next match
+        // the live or next match, with its full date
         val now = System.currentTimeMillis()
         val ours = matches.filter { it.home.id == t.id || it.away.id == t.id }
         val live = ours.firstOrNull { it.state == "in" || (it.state == "pre" && it.start <= now && now - it.start < 3 * 3_600_000L) }
         val next = live ?: ours.filter { it.state == "pre" && it.start > now }.minByOrNull { it.start }
-        val nextLine = TextView(act)
-        nextLine.textSize = 17f
-        nextLine.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-        nextLine.setPadding(0, dp(10), 0, 0)
-        nextLine.setSingleLine(true)
-        nextLine.ellipsize = TextUtils.TruncateAt.END
+        box.addView(small(if (next === live && live != null) "live now" else "next", act.accent))
         if (next == null) {
-            nextLine.text = "no match this week"
-            nextLine.setTextColor(MainActivity.DIM_TEXT)
+            box.addView(TextView(act).apply {
+                text = "no match this week"
+                setTextColor(MainActivity.DIM_TEXT)
+                textSize = 18f
+                typeface = light
+            })
         } else {
             val home = next.home.id == t.id
             val opp = if (home) next.away else next.home
             val where = if (home) "vs" else "at"
+            val line = TextView(act)
+            line.textSize = 21f
+            line.typeface = light
+            line.setSingleLine(true)
+            line.ellipsize = TextUtils.TruncateAt.END
+            val sub = TextView(act)
+            sub.textSize = 14f
+            sub.setTextColor(MainActivity.DIM_TEXT)
             if (next === live) {
                 val us = (if (home) next.home.score else next.away.score) ?: "0"
                 val them = opp.score ?: "0"
-                val clock = next.clock.takeIf { it.isNotBlank() && next.league.sport == "soccer" } ?: "live"
-                nextLine.text = "live $clock  $us–$them $where ${opp.name}"
-                nextLine.setTextColor(act.accent)
+                line.text = "$us–$them $where ${opp.name}"
+                line.setTextColor(act.accent)
+                sub.text = next.clock.takeIf { it.isNotBlank() && next.league.sport == "soccer" } ?: "live"
             } else {
-                nextLine.text = "next: $where ${opp.name} · ${whenText(next.start)}"
-                nextLine.setTextColor(Color.WHITE)
+                line.text = "$where ${opp.name}"
+                line.setTextColor(Color.WHITE)
+                sub.text = whenText(next.start)
             }
-            box.setOnClickListener { MatchCard.show(act, page, next) }
+            val nb = LinearLayout(act)
+            nb.orientation = LinearLayout.VERTICAL
+            nb.addView(line)
+            nb.addView(sub)
+            nb.setOnClickListener { MatchCard.show(act, page, next) }
+            box.addView(nb)
         }
-        box.addView(nextLine)
-        return box
+
+        // earlier games: the last five, newest first, each with its date; tap one to open it
+        val results = form?.results.orEmpty()
+        if (results.isNotEmpty()) {
+            box.addView(small("earlier games", act.accent))
+            for (r in results.asReversed()) box.addView(resultRow(t, r))
+        }
+        return outer
     }
 
+    private fun small(s: String, color: Int) = TextView(act).apply {
+        text = s
+        setTextColor(color)
+        textSize = 13f
+        setPadding(0, dp(12), 0, dp(2))
+    }
+
+    private fun resultRow(t: Team, r: Result): View {
+        val m = r.match
+        val home = m.home.id == t.id
+        val us = if (home) m.home else m.away
+        val opp = if (home) m.away else m.home
+        val row = LinearLayout(act)
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setPadding(0, dp(5), 0, dp(5))
+        val sq = TextView(act)
+        sq.text = r.result.toString()
+        sq.gravity = Gravity.CENTER
+        sq.textSize = 11f
+        sq.setTextColor(Color.WHITE)
+        sq.typeface = Typeface.DEFAULT_BOLD
+        sq.setBackgroundColor(
+            when (r.result) {
+                'W' -> WIN
+                'L' -> LOSS
+                else -> DRAW
+            },
+        )
+        row.addView(sq, LinearLayout.LayoutParams(dp(20), dp(20)).apply { rightMargin = dp(10) })
+        val crest = ImageView(act)
+        crest.scaleType = ImageView.ScaleType.FIT_CENTER
+        row.addView(crest, LinearLayout.LayoutParams(dp(18), dp(18)).apply { rightMargin = dp(8) })
+        opp.logo?.let { page.loadCrest(it, crest) }
+        row.addView(TextView(act).apply {
+            text = "${us.score ?: "–"}–${opp.score ?: "–"} ${if (home) "vs" else "at"} ${opp.name}"
+            setTextColor(Color.WHITE)
+            textSize = 17f
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            setSingleLine(true)
+            ellipsize = TextUtils.TruncateAt.END
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(TextView(act).apply {
+            text = shortDate(m.start)
+            setTextColor(MainActivity.DIM_TEXT)
+            textSize = 13f
+            setPadding(dp(8), 0, 0, 0)
+        })
+        row.setOnClickListener { MatchCard.show(act, page, m) }
+        return row
+    }
+
+    /** "sat 6 dec" */
+    private fun shortDate(at: Long): String {
+        val lc = Locale.getDefault()
+        val day = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()
+        val dow = day.dayOfWeek.getDisplayName(TextStyle.SHORT, lc).lowercase(lc).trimEnd('.')
+        val mon = day.month.getDisplayName(TextStyle.SHORT, lc).lowercase(lc).trimEnd('.')
+        return "$dow ${day.dayOfMonth} $mon"
+    }
+
+    /** "sunday 14 december · 3:00 p.m. · in 3 days" (today / tomorrow by name). */
     private fun whenText(start: Long): String {
         val zone = ZoneId.systemDefault()
         val lc = Locale.getDefault()
         val day = Instant.ofEpochMilli(start).atZone(zone).toLocalDate()
         val today = LocalDate.now()
+        val full = "${day.dayOfWeek.getDisplayName(TextStyle.FULL, lc).lowercase(lc)} ${day.dayOfMonth} " +
+            day.month.getDisplayName(TextStyle.FULL, lc).lowercase(lc)
         val dayName = when (day) {
             today -> "today"
-            today.plusDays(1) -> "tomorrow"
-            else -> day.dayOfWeek.getDisplayName(TextStyle.SHORT, lc).lowercase(lc)
+            today.plusDays(1) -> "tomorrow, $full"
+            else -> full
         }
         val time = DateFormat.getTimeFormat(act).format(Date(start))
         val mins = (start - System.currentTimeMillis()) / 60_000L
+        val days = today.until(day, java.time.temporal.ChronoUnit.DAYS)
         val left = when {
             mins < 60 -> "in $mins min"
             mins < 24 * 60 -> "in ${mins / 60} h ${mins % 60} min"
+            days > 1 -> "in $days days"
             else -> null
         }
-        return listOfNotNull("$dayName $time", left).joinToString(" · ")
+        return listOfNotNull(dayName, time, left).joinToString(" · ")
     }
 
     private fun ordinal(n: Int): String {
@@ -234,22 +306,36 @@ class MyTeam(private val act: MainActivity, private val page: SportsPage, privat
                 ?: tm.optJSONArray("logos")?.optJSONObject(0)?.optString("href")?.takeIf { it.startsWith("http") }
         }
         val evs = root.optJSONArray("events")
-        val done = ArrayList<Pair<Long, Char>>()
+        val done = ArrayList<Result>()
         if (evs != null) {
             for (i in 0 until evs.length()) {
                 val e = evs.optJSONObject(i) ?: continue
                 val comp = e.optJSONArray("competitions")?.optJSONObject(0) ?: continue
-                val state = comp.optJSONObject("status")?.optJSONObject("type")?.optString("state")
-                if (state != "post") continue
+                val type = comp.optJSONObject("status")?.optJSONObject("type")
+                if (type?.optString("state") != "post") continue
                 val cs = comp.optJSONArray("competitors") ?: continue
                 var us: JSONObject? = null
                 var them: JSONObject? = null
+                var home: SportsPage.Side? = null
+                var away: SportsPage.Side? = null
                 for (k in 0 until cs.length()) {
                     val c = cs.optJSONObject(k) ?: continue
-                    if (c.optJSONObject("team")?.optString("id") == t.id) us = c else them = c
+                    val tm = c.optJSONObject("team") ?: continue
+                    if (tm.optString("id") == t.id) us = c else them = c
+                    val side = SportsPage.Side(
+                        tm.optString("id"),
+                        tm.optString("shortDisplayName").ifBlank { tm.optString("displayName") },
+                        score(c),
+                        tm.optJSONArray("logos")?.optJSONObject(0)?.optString("href")?.takeIf { it.startsWith("http") }
+                            ?: tm.optString("logo").takeIf { it.startsWith("http") },
+                        c.optBoolean("winner", false),
+                    )
+                    if (c.optString("homeAway") == "away") away = side else home = side
                 }
                 val u = us ?: continue
                 val o = them ?: continue
+                val h = home ?: continue
+                val a = away ?: continue
                 val r = when {
                     u.optBoolean("winner", false) -> 'W'
                     o.optBoolean("winner", false) -> 'L'
@@ -258,10 +344,14 @@ class MyTeam(private val act: MainActivity, private val page: SportsPage, privat
                     else -> continue
                 }
                 val at = runCatching { Instant.parse(fixIso(e.optString("date"))).toEpochMilli() }.getOrNull() ?: continue
-                done.add(at to r)
+                val m = SportsPage.Match(
+                    e.optString("id"), t.league, at, "post",
+                    type?.optString("shortDetail").orEmpty().ifBlank { "FT" }, "", h, a, null,
+                )
+                done.add(Result(m, r))
             }
         }
-        return Form(SystemClock.elapsedRealtime(), done.sortedBy { it.first }.takeLast(5).map { it.second }, logo)
+        return Form(SystemClock.elapsedRealtime(), done.sortedBy { it.match.start }.takeLast(5), logo)
     }
 
     /** ESPN gives the score as an object here ({value, displayValue}) and as a string elsewhere. */
