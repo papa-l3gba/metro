@@ -47,8 +47,9 @@ object NotifTile {
         fun dp(v: Float) = (v * density).toInt()
         val large = size == 'l'
         val medium = size == 'm'
-        val titleSp = if (large) 18f else if (medium) 14f else 16f
-        val bodySp = if (large) 15f else if (medium) 13f else 14f
+        // a touch bigger than before, for easier reading (Ludwig, Dec 11)
+        val titleSp = if (large) 19f else if (medium) 15f else 17f
+        val bodySp = if (large) 16f else if (medium) 14f else 15f
         val pad = if (medium) 10f else 12f
         val bottom = if (large) 30f else 26f
         // never more lines than fit above the bottom bar
