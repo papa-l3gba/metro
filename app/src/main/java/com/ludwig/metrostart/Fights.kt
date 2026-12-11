@@ -100,6 +100,9 @@ class Fights(private val act: MainActivity, private val page: SportsPage) {
 
     val isLoading get() = loading
 
+    /** Past fights stay hidden until "earlier fights" is tapped, like "earlier games" on matches. */
+    var showPast = false
+
     /** Fetches both sources again; the page redraws when they are in. */
     fun load() {
         if (loading) return
@@ -287,6 +290,18 @@ class Fights(private val act: MainActivity, private val page: SportsPage) {
             }
         }
         val today = LocalDate.now()
+        // past fights hidden behind a button on top; tapped, they show above, oldest first
+        list.addView(earlierButton())
+        if (showPast) {
+            val from = today.minusDays(DAYS_BACK)
+            val done = events.filter { it.state == "post" && !day(it).isBefore(from) }.sortedBy { it.start }
+            if (done.isNotEmpty()) {
+                list.addView(header("results"))
+                for (e in done) list.addView(row(e))
+            } else {
+                list.addView(small("no fights in the last month", 16f).also { it.setPadding(0, dp(10), 0, dp(4)) })
+            }
+        }
         val live = events.filter { it.state == "in" || soon(it) }
         if (live.isNotEmpty()) {
             list.addView(header("live now"))
@@ -298,16 +313,25 @@ class Fights(private val act: MainActivity, private val page: SportsPage) {
             list.addView(header("coming up"))
             for (e in ahead) list.addView(row(e))
         }
-        val from = today.minusDays(DAYS_BACK)
-        val done = events.filter { it.state == "post" && !day(it).isBefore(from) }.sortedByDescending { it.start }
-        if (done.isNotEmpty()) {
-            list.addView(header("results"))
-            for (e in done) list.addView(row(e))
+        if (live.isEmpty() && ahead.isEmpty()) {
+            list.addView(small("no fights coming up", 16f).also { it.setPadding(0, dp(10), 0, dp(4)) })
         }
         return if (failed) "couldn't update, tap ↻ to try again" else ""
     }
 
     /** A date-only boxing night is that calendar date wherever you are. */
+    private fun earlierButton() = TextView(act).apply {
+        text = if (showPast) "hide earlier fights" else "earlier fights"
+        setTextColor(MainActivity.DIM_TEXT)
+        textSize = 18f
+        typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        setPadding(0, dp(20), 0, dp(20))
+        setOnClickListener {
+            showPast = !showPast
+            page.redraw()
+        }
+    }
+
     private fun day(e: Event): LocalDate =
         Instant.ofEpochMilli(e.start).atZone(if (e.timed) zone else java.time.ZoneOffset.UTC).toLocalDate()
 

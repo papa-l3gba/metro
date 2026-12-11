@@ -265,6 +265,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     /** Called when the page comes into view and when Fenêtres comes back. */
     fun refresh() {
         showPast = false
+        fights.showPast = false
         jump = JUMP_TOP
         render()
         tabScroll.reveal(listOf(tabAll, tabMine, tabTable, tabFights).getOrNull(tab()))
