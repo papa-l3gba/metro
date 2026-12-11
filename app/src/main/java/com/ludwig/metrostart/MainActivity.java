@@ -513,6 +513,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        CrashGuard.safe("wake tiles", Wake::resumed); // tile timers that slept while Start was hidden start again
         // running steadily for 8 seconds means this start didn't crash
         handler.postDelayed(() -> CrashGuard.markStable(this, safeMode), 8000);
         if (safeMode) return;
@@ -591,6 +592,15 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     protected void onStop() {
         super.onStop();
         cameBack = true;
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        // Android wants memory back: empty picture caches (they reload when shown), never saved data
+        CrashGuard.safe("trim memory", () -> {
+            if (MemoryTrim.trim(level)) glyphCache.clear();
+        });
     }
 
     @Override

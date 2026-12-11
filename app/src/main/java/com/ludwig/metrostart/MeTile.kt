@@ -583,6 +583,7 @@ object MeTile {
             super.onDetachedFromWindow()
             NotifStore.unwatch(watcher)
             ticker.removeCallbacks(step)
+            Wake.cancel(step)
             ticker.removeCallbacks(callTick)
         }
 
@@ -590,7 +591,7 @@ object MeTile {
         private fun firstDelay(): Long = gap() / 2 + rnd.nextLong(gap())
         private fun schedule(ms: Long) {
             ticker.removeCallbacks(step)
-            ticker.postDelayed(step, ms)
+            if (act.resumed) ticker.postDelayed(step, ms) else Wake.park(ticker, step, ms)
         }
 
         private fun mayMove(): Boolean =

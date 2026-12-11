@@ -109,7 +109,13 @@ object SportTile {
 
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
-    private val crests = LruCache<String, Bitmap>(20)
+    private val crests = object : LruCache<String, Bitmap>(3 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount.coerceAtLeast(1)
+    }
+
+    /** Android asked for memory back: crests load again when shown. */
+    @JvmStatic
+    fun trim() = crests.evictAll()
 
     private fun store(ctx: Context) = ctx.getSharedPreferences("sport_tiles", Context.MODE_PRIVATE)
 
@@ -225,6 +231,8 @@ object SportTile {
         }
         private var pulse: android.animation.ObjectAnimator? = null
         private val again = Runnable { update(true) }
+        /** Back on Start after a while away: fetch only what got old meanwhile. */
+        private val catchUp = Runnable { update(false) }
         private val flip = Runnable { flipNow() }
 
         private fun dp(v: Int) = (v * d).toInt()
@@ -340,6 +348,9 @@ object SportTile {
             super.onDetachedFromWindow()
             main.removeCallbacks(again)
             main.removeCallbacks(flip)
+            main.removeCallbacks(catchUp)
+            Wake.cancel(flip)
+            Wake.cancel(catchUp)
             pulse?.cancel()
             pulse = null
         }
@@ -347,7 +358,8 @@ object SportTile {
         private fun scheduleFlip() {
             main.removeCallbacks(flip)
             if (small && pages.size <= 1) return
-            main.postDelayed(flip, 5_000L + rnd.nextInt(5_000))
+            val ms = 5_000L + rnd.nextInt(5_000)
+            if (act.resumed) main.postDelayed(flip, ms) else Wake.park(main, flip, ms)
         }
 
         /** The live tile flip: this face folds away on its horizontal axis and the next one unfolds. */
@@ -449,7 +461,7 @@ object SportTile {
             if (act.resumed) {
                 PlayerPhotos.warmTeams(act, teams.filter { (slug, _, _) -> league(slug)?.sport == "soccer" }.map { it.first to it.second })
             }
-            main.postDelayed(again, wait)
+            if (act.resumed) main.postDelayed(again, wait) else Wake.park(main, catchUp, 0L)
         }
 
         /**

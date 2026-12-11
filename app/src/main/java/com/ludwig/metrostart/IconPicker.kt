@@ -151,7 +151,9 @@ object IconPicker {
     private class PackAdapter(val a: MainActivity, val pack: String, val cell: Int) : BaseAdapter() {
         private var all: List<String> = emptyList()
         private var shown: List<String> = emptyList()
-        private val cache = LruCache<String, Bitmap>(120)
+        private val cache = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
+            override fun sizeOf(key: String, value: Bitmap) = value.byteCount.coerceAtLeast(1)
+        }
 
         fun setAll(list: List<String>) {
             all = list

@@ -110,7 +110,13 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         private const val JUMP_PAST = 2
         private const val LIVE_REFRESH_MS = 45_000L
         private const val IDLE_REFRESH_MS = 10 * 60_000L
-        private val crests = LruCache<String, Bitmap>(80)
+        private val crests = object : LruCache<String, Bitmap>(6 * 1024 * 1024) {
+            override fun sizeOf(key: String, value: Bitmap) = value.byteCount.coerceAtLeast(1)
+        }
+
+        /** Android asked for memory back: crests load again when shown. */
+        @JvmStatic
+        fun trim() = crests.evictAll()
     }
 
     private val d = act.density
