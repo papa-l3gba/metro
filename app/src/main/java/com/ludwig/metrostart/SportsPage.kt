@@ -631,7 +631,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         for ((k, v) in tabViews) v.setTextColor(if (k == t) Color.WHITE else 0xFF5A5A5A.toInt())
         edit.visibility = if (fightTab()) View.GONE else View.VISIBLE
         addTeam.visibility = if (mine) View.VISIBLE else View.GONE
-        pinTeam.visibility = if (mine && followed().isNotEmpty()) View.VISIBLE else View.GONE
+        pinTeam.visibility = View.GONE // Ludwig: not on the favorites tab
         list.removeAllViews()
 
         if (fightTab()) {
@@ -673,7 +673,8 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         val today = LocalDate.now()
         // today on top; "earlier games" above it shows the past days (oldest first, scroll up for more),
         // and "table" right beside it shows this sport's league tables in place of the games
-        list.addView(topButtons(!mine))
+        // the favorites tab has no "earlier games": its cards carry their own
+        if (!mine) list.addView(topButtons(true))
         if (showTable && !mine) {
             val leagues = if (football) chosenLeagues().filter { it.sport == "soccer" } else LEAGUES.filter { it.slug == t }
             val box = LinearLayout(act)
