@@ -34,6 +34,19 @@ Windows Phone style launcher for any Android phone (Android 8+), built for tall 
 - Tap any letter to open the A to Z jump grid
 - Long-press an app: pin, tile colour, app info, uninstall
 
+## Install on any phone
+1. On the phone, open [Releases](https://github.com/papa-l3gba/metro/releases/latest) and download `Fenetres.apk`.
+2. Open it and allow "Install unknown apps" for your browser or Files app when Android asks.
+3. Make it your home screen: press Home and pick Fenêtres -> Always. If Android doesn't ask, go to Settings > Apps > Default apps > Home app (Samsung: Settings > Apps > Choose default apps > Home app) and pick Fenêtres.
+4. Optional permissions, each asked the first time you use the feature:
+   - Notification access: song info on the music tile, notification counts and the Me tile (see "Now playing setup" below for the Android 13+ restricted setting).
+   - Calendar and contacts: the calendar page and the People tile.
+   - Weather needs no permission: pick your city in settings.
+   - Accessibility (Fenêtres lock): only for double-tap to turn the screen off.
+5. Updates: Fenêtres checks GitHub for new builds; a new APK installs over the old one and keeps your tiles.
+
+To go back to your old launcher, set it again under Default apps > Home app, or just uninstall Fenêtres.
+
 ## Now playing setup
 Play / pause / skip work with any player straight away, and Poweramp (plus Spotify with "Device broadcast status" on) shows its song without any setup.
 
