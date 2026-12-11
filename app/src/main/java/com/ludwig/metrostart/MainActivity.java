@@ -3953,6 +3953,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                     appE.label.toLowerCase(Locale.getDefault()), () -> {
                         glyphCache.clear();
                         rebuildStart();
+                        rebuildAll(); // the app list shows the same icon
                     }));
         }
         if (byKey.containsKey(pin.key)) {
@@ -4986,7 +4987,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         FrameLayout box = new FrameLayout(this);
         box.setBackgroundColor(listColor(e));
         box.setTag(e); // so the list can be recoloured in place when the accent changes
-        addGlyph(box, e, dp(32), Gravity.CENTER);
+        // Ludwig (Dec 11): the list shows the same icon as the tile ("edit icon" choice included)
+        addGlyph(box, e, dp(32), Gravity.CENTER, true);
         row.addView(box, new LinearLayout.LayoutParams(dp(50), dp(50)));
 
         TextView name = new TextView(this);
@@ -5339,6 +5341,14 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
         labels.add("tile colour");
         acts.add(() -> showTileColor(e.key, e.label));
+        // same icon picker as the tile menu; writes the same icon_<key> pref so tile and list match
+        labels.add("edit icon...");
+        acts.add(() -> IconPicker.INSTANCE.open(this, e.key, e.cn,
+                e.label.toLowerCase(Locale.getDefault()), () -> {
+                    glyphCache.clear();
+                    rebuildStart();
+                    rebuildAll();
+                }));
         labels.add("app info");
         acts.add(() -> {
             try {
@@ -5358,7 +5368,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     void showTileColor(final String key, String title) {
-        showColorPicker(title + " colour", true, c -> {
+        showColorPicker(title + " colour", true, colorFor(key), c -> {
             if (c == null) customColors.remove(key);
             else customColors.put(key, c);
             saveCustomColors();
