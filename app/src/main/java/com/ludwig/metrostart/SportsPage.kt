@@ -87,7 +87,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         /** Followed teams: "slug|teamId|name" joined by newlines. */
         private const val PREF_TEAMS = "sportTeams"
         private const val PREF_MINE = "sportMineOnly"
-        /** Which pivot shows: 0 matches, 1 my teams, 2 table. */
+        /** Which pivot shows: 0 matches, 1 my teams, 2 table, 3 fights (UFC and boxing). */
         private const val PREF_TAB = "sportTab"
         private const val DAYS_BACK = 3L
         private const val DAYS_AHEAD = 7L
@@ -132,6 +132,9 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     private val tabAll = TextView(act)
     private val tabMine = TextView(act)
     private val tabTable = TextView(act)
+    private val tabFights = TextView(act)
+    private val fights = Fights(act, this)
+    private val edit = TextView(act)
     private val tabScroll = TabScroll(act)
     private val standings = Standings(act, this)
     private val list = LinearLayout(act)
@@ -171,14 +174,14 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         sync.setTextColor(MainActivity.DIM_TEXT)
         sync.textSize = 14f
         sync.setPadding(dp(12), dp(6), 0, dp(6))
-        sync.setOnClickListener { load() }
+        sync.setOnClickListener { if (tab() == 3) fights.load() else load() }
         headRow.addView(sync)
         col.addView(headRow)
 
         // Windows Phone pivot headers: the one showing is white, the other dim
         val tabs = LinearLayout(act)
         tabs.gravity = Gravity.BOTTOM
-        for (t in listOf(tabAll, tabMine, tabTable)) {
+        for (t in listOf(tabAll, tabMine, tabTable, tabFights)) {
             t.textSize = 30f
             t.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
             t.setSingleLine(true)
@@ -188,9 +191,11 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         tabAll.text = "matches"
         tabMine.text = "my teams"
         tabTable.text = "table"
+        tabFights.text = "fights"
         tabAll.setOnClickListener { setTab(0) }
         tabMine.setOnClickListener { setTab(1) }
         tabTable.setOnClickListener { setTab(2) }
+        tabFights.setOnClickListener { setTab(3) }
         // the names scroll sideways when they don't all fit (Ludwig: "table" was cut off)
         tabScroll.addView(tabs)
         col.addView(tabScroll)
@@ -199,7 +204,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         status.textSize = 15f
         status.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
         status.setPadding(0, dp(6), 0, 0)
-        status.setOnClickListener { load() }
+        status.setOnClickListener { if (tab() == 3) fights.load() else load() }
         col.addView(status)
 
         // on "my teams": pick a team straight from a league's list
@@ -221,7 +226,6 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         list.orientation = LinearLayout.VERTICAL
         col.addView(list)
 
-        val edit = TextView(act)
         edit.text = "+ leagues"
         edit.setTextColor(Color.WHITE)
         edit.textSize = 18f
@@ -248,7 +252,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         act.sp.edit().putInt(PREF_TAB, t).putBoolean(PREF_MINE, t == 1).apply()
         jump = JUMP_TOP
         render()
-        tabScroll.reveal(listOf(tabAll, tabMine, tabTable).getOrNull(t))
+        tabScroll.reveal(listOf(tabAll, tabMine, tabTable, tabFights).getOrNull(t))
         if (t == was) return
         list.alpha = 0f
         list.translationX = dp(if (t > was) 40 else -40).toFloat()
@@ -263,7 +267,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         showPast = false
         jump = JUMP_TOP
         render()
-        tabScroll.reveal(listOf(tabAll, tabMine, tabTable).getOrNull(tab()))
+        tabScroll.reveal(listOf(tabAll, tabMine, tabTable, tabFights).getOrNull(tab()))
         if (SystemClock.elapsedRealtime() - loadedAt > 60_000L || matches.isEmpty()) load()
         main.removeCallbacks(tick)
         main.postDelayed(tick, 15_000L)
@@ -565,7 +569,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         pastAnchor = null
         draw()
         val mode = jump
-        if (matches.isEmpty()) return // keep the jump for when the games arrive
+        if (matches.isEmpty() && tab() != 3) return // keep the jump for when the games arrive
         jump = JUMP_KEEP
         when (mode) {
             JUMP_TOP -> scroll.post { scroll.scrollTo(0, 0) }
@@ -598,19 +602,28 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     private fun draw() {
         val mine = mineOnly()
         val table = tab() == 2
+        val busy = if (tab() == 3) fights.isLoading else loading
         sync.text = when {
-            loading -> "↻ syncing…"
+            busy -> "↻ syncing…"
             syncedAt > 0 -> "↻ updated " + DateFormat.getTimeFormat(act).format(Date(syncedAt))
             else -> "↻ sync"
         }
-        sync.setTextColor(if (loading) act.accent else MainActivity.DIM_TEXT)
+        sync.setTextColor(if (busy) act.accent else MainActivity.DIM_TEXT)
         val t = tab()
         tabAll.setTextColor(if (t == 0) Color.WHITE else 0xFF5A5A5A.toInt())
         tabMine.setTextColor(if (t == 1) Color.WHITE else 0xFF5A5A5A.toInt())
         tabTable.setTextColor(if (t == 2) Color.WHITE else 0xFF5A5A5A.toInt())
+        tabFights.setTextColor(if (t == 3) Color.WHITE else 0xFF5A5A5A.toInt())
+        edit.visibility = if (t == 3) View.GONE else View.VISIBLE
         addTeam.visibility = if (mine) View.VISIBLE else View.GONE
         pinTeam.visibility = if (mine && followed().isNotEmpty()) View.VISIBLE else View.GONE
         list.removeAllViews()
+
+        if (t == 3) {
+            status.text = fights.render(list)
+            status.visibility = if (status.text.isNullOrEmpty()) View.GONE else View.VISIBLE
+            return
+        }
 
         if (table) {
             status.text = if (chosenLeagues().isEmpty()) "pick your leagues below" else ""
@@ -903,8 +916,10 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         return line
     }
 
-    internal fun loadCrest(url: String, into: ImageView) {
-        val have = crests.get(url)
+    /** [sample] 4 for small crests and flags, 1 for big pictures (fighters, posters). */
+    internal fun loadCrest(url: String, into: ImageView, sample: Int = 4) {
+        val key = if (sample == 4) url else "$url#$sample"
+        val have = crests.get(key)
         if (have != null) {
             into.setImageBitmap(have)
             return
@@ -917,14 +932,14 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
                 c.readTimeout = 10_000
                 try {
                     val bytes = c.inputStream.use { it.readBytes() }
-                    val o = BitmapFactory.Options().apply { inSampleSize = 4 }
+                    val o = BitmapFactory.Options().apply { inSampleSize = sample }
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
                 } finally {
                     c.disconnect()
                 }
             }.getOrNull() ?: return@execute
             main.post {
-                crests.put(url, bmp)
+                crests.put(key, bmp)
                 if (into.tag == url) into.setImageBitmap(bmp)
             }
         }
