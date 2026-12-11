@@ -307,7 +307,9 @@ class Fights(private val act: MainActivity, private val page: SportsPage) {
         return if (failed) "couldn't update, tap ↻ to try again" else ""
     }
 
-    private fun day(e: Event): LocalDate = Instant.ofEpochMilli(e.start).atZone(zone).toLocalDate()
+    /** A date-only boxing night is that calendar date wherever you are. */
+    private fun day(e: Event): LocalDate =
+        Instant.ofEpochMilli(e.start).atZone(if (e.timed) zone else java.time.ZoneOffset.UTC).toLocalDate()
 
     private fun dayText(e: Event): String {
         val dd = day(e)
