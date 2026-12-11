@@ -237,13 +237,14 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     private fun showing() = act.resumed && act.page == -2
 
     /**
-     * The pivots: football (matches), my teams, table, then one per other sport (NHL always,
-     * NBA/NFL/MLB when picked in leagues), then UFC and boxing.
+     * The pivots: football, boxing, UFC, then one per other sport (NHL always, NBA/NFL/MLB when
+     * picked in leagues), then my teams and table.
      */
     private fun tabKeys(): List<String> {
         val on = chosenLeagues().map { it.slug }.toSet()
         val others = LEAGUES.filter { it.sport != "soccer" && (it.slug == NHL || it.slug in on) }.map { it.slug }
-        return listOf(TAB_FOOTBALL, TAB_MINE, TAB_TABLE) + others + listOf(TAB_UFC, TAB_BOXING)
+        // Ludwig's order: football first, then boxing, UFC, NHL
+        return listOf(TAB_FOOTBALL, TAB_BOXING, TAB_UFC) + others + listOf(TAB_MINE, TAB_TABLE)
     }
 
     private fun tabLabel(key: String) = when (key) {
