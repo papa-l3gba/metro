@@ -28,15 +28,16 @@ object WeatherTile {
     /** One forecast fetch per app start when the tile has no days saved yet. */
     private var askedDaily = false
 
+    /** The tile's two faces (front, then the forecast); MainActivity adds them as a live tile. */
     @JvmStatic
-    fun build(act: MainActivity, t: FrameLayout, pin: MainActivity.Pin, tw: Int, th: Int) {
-        val faces = Faces(act, pin.size, tw, th)
+    fun pages(act: MainActivity, size: Char, tw: Int, th: Int): Array<View> {
+        val faces = Faces(act, size, tw, th)
         runCatching { faces.fill() }.onFailure { CrashGuard.record("weather tile", it) }
-        act.addLive(pin, t, faces.front, faces.back)
         if (!askedDaily && act.weather.hasPlace() && DailyWx.next(act.sp, 1).isEmpty()) {
             askedDaily = true
             runCatching { act.weather.refresh(true) { act.updateWeather() } }
         }
+        return arrayOf(faces.front, faces.back)
     }
 
     /** Tap: the phone's weather app (Samsung Weather), else Fenêtres' own forecast. */

@@ -1606,7 +1606,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         } else if (pin.key.equals(ME)) {
             MeTile.build(this, t, pin.size, tw, th);
         } else if (pin.key.equals(WeatherTile.KEY)) {
-            WeatherTile.build(this, t, pin, tw, th);
+            addLive(pin, t, WeatherTile.pages(this, pin.size, tw, th));
         } else if (SportTile.INSTANCE.isTeam(pin.key)) {
             SportTile.INSTANCE.build(this, t, pin.key, pin.size, tw, th);
 
