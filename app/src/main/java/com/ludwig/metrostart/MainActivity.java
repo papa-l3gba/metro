@@ -5517,6 +5517,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         for (int c : PALETTE) colors.add(c);
         for (int c : MORE_COLORS) colors.add(c);
         colors.addAll(AccentColors.extra(colors)); // Windows 10 Mobile accent colours too
+        colors = new ArrayList<>(AccentColors.byFamily(colors)); // blues together, reds together...
         LinearLayout row = null;
         for (int i = 0; i < colors.size(); i++) {
             if (i % per == 0) {
