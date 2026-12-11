@@ -1360,7 +1360,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     boolean valid(Pin p) {
-        return p.key.equals(CLOCK) || p.key.equals(MUSIC) || p.key.equals(PEOPLE)
+        return p.key.equals(CLOCK) || p.key.equals(MUSIC) || p.key.equals(PEOPLE) || p.key.equals(WeatherTile.KEY)
                 || p.key.equals(ME) || SportTile.INSTANCE.isTeam(p.key)
                 || (WidgetTiles.isWidget(p.key) && WidgetTiles.INSTANCE.exists(this, p.key))
                 || p.key.equals(PHOTOS) || p.key.equals(SYSTEM) || byKey.containsKey(p.key)
@@ -1607,6 +1607,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             buildPeopleTile(t, pin, tw, th);
         } else if (pin.key.equals(ME)) {
             MeTile.build(this, t, pin.size, tw, th);
+        } else if (pin.key.equals(WeatherTile.KEY)) {
+            addLive(pin, t, WeatherTile.pages(this, pin.size, tw, th));
         } else if (SportTile.INSTANCE.isTeam(pin.key)) {
             SportTile.INSTANCE.build(this, t, pin.key, pin.size, tw, th);
 
@@ -3754,6 +3756,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             return;
         }
         View tile = tileViews.get(pin);
+        if (pin.key.equals(WeatherTile.KEY)) {
+            WeatherTile.tap(this, tile);
+            return;
+        }
         if (pin.key.equals(CLOCK) && !weather.hasPlace()) {
             showCityPicker(); // the clock shows the weather: pick the city first
             return;
@@ -4297,7 +4303,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     String titleOf(String key) {
         if (key.equals(CLOCK)) return "clock";
         if (key.equals(MUSIC)) return "now playing";
-        if (key.equals(WEATHER)) return "weather";
+        if (key.equals(WEATHER) || key.equals(WeatherTile.KEY)) return "weather";
         if (key.equals(PHOTOS)) return "photos";
         if (key.equals(SYSTEM)) return "battery & volume";
         if (key.equals(PEOPLE)) return "people";
@@ -4314,7 +4320,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     int colorFor(String key) {
         Integer c = customColors.get(key);
         if (c != null) return c;
-        if (key.equals(CLOCK) || key.equals(MUSIC) || key.equals(WEATHER) || key.equals(PHOTOS)
+        if (key.equals(CLOCK) || key.equals(MUSIC) || key.equals(WEATHER) || key.equals(WeatherTile.KEY) || key.equals(PHOTOS)
                 || key.equals(SYSTEM) || key.equals(PEOPLE) || key.equals(ME) || SportTile.INSTANCE.isTeam(key)
                 || WidgetTiles.isWidget(key) || isFolder(key)) {
             return accent;
@@ -6023,6 +6029,19 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         });
         settingsItem(col, "my teams tile", "all your teams: next matches and live scores. tap to pin", 0,
                 () -> SportTile.INSTANCE.pinMenu(this));
+        settingsItem(col, "weather tile", isPinned(WeatherTile.KEY)
+                ? "pinned to start. tap to remove it"
+                : "big weather icon, the next 5 days on the back. tap to pin", 0, () -> {
+            if (isPinned(WeatherTile.KEY)) {
+                for (int i = pins.size() - 1; i >= 0; i--) if (pins.get(i).key.equals(WeatherTile.KEY)) pins.remove(i);
+                savePins();
+                rebuildStart();
+            } else {
+                pinSpecial(WeatherTile.KEY, 'm');
+                if (!weather.hasPlace()) showCityPicker();
+            }
+            refresh.run();
+        });
         settingsItem(col, "people tile", isPinned(PEOPLE)
                 ? (PeopleTile.INSTANCE.allowed(this) ? "pinned to start. tap to remove it" : "needs contacts access. tap to allow")
                 : "your contacts' photos, shuffling. tap to pin", 0, () -> {

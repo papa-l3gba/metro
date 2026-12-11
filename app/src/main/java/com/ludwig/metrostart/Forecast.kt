@@ -56,8 +56,8 @@ object Forecast {
         val now = LinearLayout(act)
         now.gravity = Gravity.CENTER_VERTICAL
         now.setPadding(0, dp(14), 0, dp(6))
-        val nowIcon = Icon(act, Icon.PARTLY, 0f)
-        now.addView(nowIcon, LinearLayout.LayoutParams(dp(54), dp(54)))
+        val nowIcon = WxIcon(act, Icon.PARTLY)
+        now.addView(nowIcon, LinearLayout.LayoutParams(dp(72), dp(72)))
         val nowTemp = text(act, "--°", 64f, true)
         nowTemp.setPadding(dp(12), 0, 0, 0)
         now.addView(nowTemp)
@@ -124,14 +124,14 @@ object Forecast {
     }
 
     private fun fill(
-        act: MainActivity, j: JSONObject, nowIcon: Icon, nowTemp: TextView, nowDesc: TextView,
+        act: MainActivity, j: JSONObject, nowIcon: WxIcon, nowTemp: TextView, nowDesc: TextView,
         hours: LinearLayout, days: LinearLayout,
     ) {
         val d = act.density
         fun dp(v: Int) = (v * d).toInt()
         val cur = j.getJSONObject("current")
         val code = cur.getInt("weather_code")
-        nowIcon.setType(Weather.icon(code, cur.optInt("is_day", 1) == 1))
+        nowIcon.kind = Weather.icon(code, cur.optInt("is_day", 1) == 1)
         nowTemp.text = "${cur.getDouble("temperature_2m").roundToInt()}°"
         nowDesc.text = "${Weather.describe(code)} · feels ${cur.optDouble("apparent_temperature", 0.0).roundToInt()}° · wind ${cur.optDouble("wind_speed_10m", 0.0).roundToInt()} km/h"
 
@@ -151,8 +151,8 @@ object Forecast {
             val label = if (i == start) "now" else if (android.text.format.DateFormat.is24HourFormat(act)) "%02d".format(hh)
             else "${if (hh % 12 == 0) 12 else hh % 12}${if (hh < 12) "a" else "p"}"
             cell.addView(text(act, label, 14f, false).also { it.alpha = 0.75f })
-            val ic = Icon(act, Weather.icon(h.getJSONArray("weather_code").getInt(i), h.getJSONArray("is_day").getInt(i) == 1), 0f)
-            cell.addView(ic, LinearLayout.LayoutParams(dp(28), dp(28)).also { it.setMargins(0, dp(6), 0, dp(6)) })
+            val ic = WxIcon(act, Weather.icon(h.getJSONArray("weather_code").getInt(i), h.getJSONArray("is_day").getInt(i) == 1))
+            cell.addView(ic, LinearLayout.LayoutParams(dp(34), dp(34)).also { it.setMargins(0, dp(6), 0, dp(6)) })
             cell.addView(text(act, "${h.getJSONArray("temperature_2m").getDouble(i).roundToInt()}°", 18f, true))
             hours.addView(cell)
         }
@@ -172,7 +172,7 @@ object Forecast {
             val row = LinearLayout(act)
             row.gravity = Gravity.CENTER_VERTICAL
             row.setPadding(0, dp(10), 0, dp(10))
-            row.addView(Icon(act, Weather.icon(c, true), 0f), LinearLayout.LayoutParams(dp(34), dp(34)))
+            row.addView(WxIcon(act, Weather.icon(c, true)), LinearLayout.LayoutParams(dp(42), dp(42)))
             val mid = LinearLayout(act)
             mid.orientation = LinearLayout.VERTICAL
             mid.setPadding(dp(14), 0, dp(8), 0)

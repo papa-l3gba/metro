@@ -26,6 +26,7 @@ object PrefRepair {
         "weatherSeeded" to T.BOOLEAN, "whiteIcons" to T.BOOLEAN, "windowTiles" to T.BOOLEAN,
         "wxAt" to T.LONG, "wxCity" to T.STRING, "wxCode" to T.INT, "wxDay" to T.BOOLEAN, "wxF" to T.BOOLEAN,
         "wxHigh" to T.FLOAT, "wxLat" to T.FLOAT, "wxLon" to T.FLOAT, "wxLow" to T.FLOAT, "wxTemp" to T.FLOAT,
+        "wxDaily" to T.STRING,
         // sports, start spots, Material You, YouTube
         "sportTeams" to T.STRING, "sportLeagues" to T.STRING, "sportTabKey" to T.STRING,
         "sportMineOnly" to T.BOOLEAN, "sportFighters" to T.STRING, "tilePos" to T.STRING,
