@@ -1703,7 +1703,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** App tile back page: its newest notification slides up, Windows Phone style. */
     void buildNotifPages(FrameLayout t, Pin pin, AppEntry e, FrameLayout front, int th) {
-        FrameLayout back = NotifTile.INSTANCE.page(this, e.label, density, th, pin.size != 'm');
+        FrameLayout back = NotifTile.page(this, e.label, density, th, pin.size, e.icon);
         t.addView(front, 0, match());
         t.addView(back, 1, match());
         back.setVisibility(View.INVISIBLE);
@@ -1723,15 +1723,40 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         long now = SystemClock.uptimeMillis();
         for (Live l : lives) {
             if (l.notif == null) continue;
-            NotifStore.Item it = notifTiles ? NotifStore.latest(l.notif) : null;
-            if (it == null) {
+            // dismissed or read: back to the icon right away
+            if (!notifTiles || !NotifStore.hasPreviews(l.notif)) {
                 if (l.idx != 0) showPage(l, 0, true);
                 continue;
             }
-            boolean fresh = !(it.getKey() + it.getTime()).equals(NotifTile.INSTANCE.shown(l.pages[1]));
-            if (l.idx == 1) NotifTile.INSTANCE.fill(l.pages[1], it);
-            else if (fresh) l.nextAt = Math.min(l.nextAt, now + 600 + rnd.nextInt(1800));
+            boolean fresh = NotifTile.isNew(l.pages[1], l.notif);
+            if (l.idx == 1) {
+                if (!NotifTile.fillFor(l.pages[1], l.notif, notifUnread(l), notifHidden(l.pin), false)) showPage(l, 0, true);
+            } else if (fresh) l.nextAt = Math.min(l.nextAt, now + 600 + rnd.nextInt(1800));
         }
+    }
+
+    /** Unread count for a notification tile's back page (0 when counts are off). */
+    int notifUnread(Live l) {
+        return badges ? MediaListener.count(l.notif) : 0;
+    }
+
+    /** Per tile "hide message text": the back page shows only how many are waiting. */
+    boolean notifHidden(Pin pin) {
+        try {
+            return sp.getBoolean("notifHide_" + pin.key, false);
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    /** The back page carries its own glyph + count, so the tile's count steps aside while it shows. */
+    void syncNotifBadge(Live l, boolean animate) {
+        TextView b = badgeViews.get(l.pin);
+        if (b == null) return;
+        float a = l.idx == 0 ? 1f : 0f;
+        b.animate().cancel();
+        if (animate) b.animate().alpha(a).setDuration(300).start();
+        else b.setAlpha(a);
     }
 
     /** Windows Phone People hub: round contact photos in a mini grid, flipping one by one. */
@@ -2719,14 +2744,14 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 return;
             }
             if (l.notif != null) {
-                NotifStore.Item it = notifTiles ? NotifStore.latest(l.notif) : null;
-                if (it == null) {
+                if (!notifTiles || !NotifStore.hasPreviews(l.notif)) {
                     if (l.idx != 0) showPage(l, 0, true);
                     continue;
                 }
                 liveTurn = (liveTurn + k + 1) % lives.size();
                 l.nextAt = SystemClock.uptimeMillis() + slideGap() + rnd.nextInt(Math.max(500, slideGap() / 2));
-                if (l.idx == 0) NotifTile.INSTANCE.fill(l.pages[1], it);
+                // each flip to the back shows the next of the newest 2-3 messages
+                if (l.idx == 0 && !NotifTile.fillFor(l.pages[1], l.notif, notifUnread(l), notifHidden(l.pin), true)) continue;
                 showPage(l, l.idx == 0 ? 1 : 0, true);
                 return;
             }
@@ -2854,6 +2879,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         final View cur = l.pages[l.idx], nxt = l.pages[next];
         final int h = Math.max(1, l.tile.getHeight());
         l.idx = next;
+        if (l.notif != null) syncNotifBadge(l, animate);
         for (View p : l.pages) {
             p.animate().cancel();
             if (p != cur && p != nxt) {
@@ -3889,6 +3915,17 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             acts.add(() -> {
                 sp.edit().putBoolean("still_" + pin.key, !still).apply();
                 for (Live l : lives) if (l.pin == pin) showPage(l, 0, false);
+            });
+        }
+        Live notifLive = null;
+        for (Live l : lives) if (l.pin == pin && l.notif != null) notifLive = l;
+        if (notifLive != null) {
+            final Live nl = notifLive;
+            final boolean hide = notifHidden(pin);
+            labels.add(hide ? "show message text" : "hide message text (show count only)");
+            acts.add(() -> {
+                sp.edit().putBoolean("notifHide_" + pin.key, !hide).apply();
+                if (nl.idx == 1) NotifTile.fillFor(nl.pages[1], nl.notif, notifUnread(nl), !hide, false);
             });
         }
         final AppEntry appE = byKey.get(pin.key);
@@ -5019,6 +5056,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 .setComponent(e.cn)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
         startFrom(i, from, "Can't open " + e.label);
+        // opening the app reads its messages: its tile goes back to the icon
+        try {
+            NotifStore.markSeen(e.pkg);
+            handler.postDelayed(this::onNotificationsChanged, 500);
+        } catch (Exception ignored) {
+        }
     }
 
     // ------------------------------------------------------------------ app open / close transition

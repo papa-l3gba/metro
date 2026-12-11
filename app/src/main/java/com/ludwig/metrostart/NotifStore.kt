@@ -39,6 +39,26 @@ object NotifStore {
 
     private val byPkg = HashMap<String, List<Item>>()
 
+    /**
+     * What an app tile's back page shows: one message (who + what), newest first. [lines] holds
+     * the last few "sender: text" lines of a group chat, for large tiles.
+     */
+    class Preview(
+        val key: String,
+        val title: String,
+        val text: String,
+        val time: Long,
+        val lines: List<Pair<String, String>> = emptyList(),
+    ) {
+        val sig: String get() = "$key|$time|$title|$text"
+    }
+
+    /** Up to 3 distinct newest messages per app, for the app tiles (not the Me tile). */
+    private val previewsByPkg = HashMap<String, List<Preview>>()
+
+    /** Opening an app counts as reading it: its tile goes back to the icon until something newer comes. */
+    private val seenAt = HashMap<String, Long>()
+
     /** A phone call in progress: who, when it started (for the timer), and its in-call screen. */
     class Call(val who: String?, val start: Long, val intent: PendingIntent?, val pkg: String, val hangUp: PendingIntent? = null)
 
@@ -109,8 +129,20 @@ object NotifStore {
     fun update(all: Array<StatusBarNotification>?) {
         val fresh = HashMap<String, MutableList<Item>>()
         val everyone = ArrayList<Item>()
+        val previews = HashMap<String, MutableList<Preview>>()
+        val ranking = runCatching { service?.get()?.currentRanking }.getOrNull()
         call = all?.let { readCall(it) }
         all?.forEach { s ->
+            // app tile previews: own parser, so the Me tile stays exactly as it is
+            runCatching {
+                val n0 = s.notification
+                if (n0 != null && !s.isOngoing && (n0.flags and Notification.FLAG_GROUP_SUMMARY) == 0 &&
+                    (n0.flags and Notification.FLAG_FOREGROUND_SERVICE) == 0
+                ) {
+                    val list = previewsOf(s, n0, importanceOf(ranking, s.key))
+                    if (list.isNotEmpty()) previews.getOrPut(s.packageName) { ArrayList() }.addAll(list)
+                }
+            }
             val n = s.notification ?: return@forEach
             if (s.isOngoing) return@forEach
             if ((n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return@forEach
@@ -135,6 +167,14 @@ object NotifStore {
             byPkg.clear()
             for ((pkg, list) in fresh) byPkg[pkg] = list.sortedByDescending { it.time }.take(3)
         }
+        synchronized(previewsByPkg) {
+            previewsByPkg.clear()
+            for ((pkg, list) in previews) {
+                previewsByPkg[pkg] = list.sortedByDescending { it.time }
+                    .distinctBy { it.title.lowercase() + "\u0000" + it.text.lowercase() }
+                    .take(3)
+            }
+        }
         // grouped by app, newest app first, like tableau launcher: a swipe goes through one app's
         // messages before the next app's
         this.all = everyone.sortedByDescending { it.time }.groupBy { it.pkg }.values.flatten().take(12)
@@ -144,6 +184,7 @@ object NotifStore {
     @JvmStatic
     fun clear() {
         synchronized(byPkg) { byPkg.clear() }
+        synchronized(previewsByPkg) { previewsByPkg.clear() }
         call = null
         all = emptyList()
         main.post { synchronized(watchers) { ArrayList(watchers) }.forEach { it() } }
@@ -154,6 +195,101 @@ object NotifStore {
     fun latest(pkg: String?): Item? {
         if (pkg == null) return null
         return synchronized(byPkg) { byPkg[pkg]?.firstOrNull() }
+    }
+
+    /** The newest distinct messages of [pkg] (at most 3), minus what you already saw by opening it. */
+    @JvmStatic
+    fun previews(pkg: String?): List<Preview> {
+        if (pkg == null) return emptyList()
+        val list = synchronized(previewsByPkg) { previewsByPkg[pkg] } ?: return emptyList()
+        val seen = synchronized(seenAt) { seenAt[pkg] } ?: return list
+        return list.filter { it.time > seen }
+    }
+
+    @JvmStatic
+    fun hasPreviews(pkg: String?): Boolean = previews(pkg).isNotEmpty()
+
+    /** You opened [pkg]: its tile stops showing these messages (a newer one shows again). */
+    @JvmStatic
+    fun markSeen(pkg: String?) {
+        if (pkg == null) return
+        val newest = synchronized(previewsByPkg) { previewsByPkg[pkg] }?.maxOfOrNull { it.time } ?: 0L
+        synchronized(seenAt) { seenAt[pkg] = maxOf(newest, System.currentTimeMillis()) }
+    }
+
+    private fun importanceOf(r: NotificationListenerService.RankingMap?, key: String): Int {
+        if (r == null) return android.app.NotificationManager.IMPORTANCE_DEFAULT
+        val one = NotificationListenerService.Ranking()
+        return if (r.getRanking(key, one)) one.importance else android.app.NotificationManager.IMPORTANCE_DEFAULT
+    }
+
+    private val invisible = Regex("[\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u2064\\uFEFF]")
+    private val spaces = Regex("\\s+")
+
+    /** Text with invisible characters dropped and all whitespace as single spaces; "" when blank. */
+    private fun clean(cs: CharSequence?): String =
+        cs?.toString()?.replace(invisible, "")?.replace(spaces, " ")?.trim().orEmpty()
+
+    private val selfWords = setOf("you", "vous", "moi", "me", "tú", "tu", "du", "ich")
+
+    /**
+     * The messages one notification brings to its app's tile. Chats (MessagingStyle) give their
+     * last few messages with who sent each; other apps give their big text, else title + text.
+     * Silent background notifications with nothing to say give nothing.
+     */
+    private fun previewsOf(s: StatusBarNotification, n: Notification, importance: Int): List<Preview> {
+        val ex = n.extras ?: return emptyList()
+        if (n.visibility == Notification.VISIBILITY_SECRET) return emptyList()
+        val cat = n.category
+        if (cat == Notification.CATEGORY_TRANSPORT || cat == Notification.CATEGORY_PROGRESS ||
+            cat == Notification.CATEGORY_SERVICE || cat == Notification.CATEGORY_CALL
+        ) return emptyList()
+        if (ex.containsKey(Notification.EXTRA_MEDIA_SESSION)) return emptyList()
+        val at = n.`when`.takeIf { it > 0 } ?: s.postTime
+        @Suppress("DEPRECATION")
+        val quiet = importance in 1..android.app.NotificationManager.IMPORTANCE_MIN ||
+            (importance == android.app.NotificationManager.IMPORTANCE_NONE) || n.priority == Notification.PRIORITY_MIN
+        val msgs = runCatching { ex.getParcelableArray(Notification.EXTRA_MESSAGES) }.getOrNull()
+        if (!msgs.isNullOrEmpty()) {
+            @Suppress("DEPRECATION")
+            val me = runCatching {
+                (if (Build.VERSION.SDK_INT >= 28) (ex.get("android.messagingUser") as? android.app.Person)?.name?.toString() else null)
+                    ?: ex.getCharSequence("android.selfDisplayName")?.toString()
+            }.getOrNull()?.trim()
+            fun mine(x: String) = x.isEmpty() || (me != null && x == me) || x.lowercase() in selfWords
+            val parsed = msgs.mapNotNull { it as? android.os.Bundle }.mapNotNull { b ->
+                @Suppress("DEPRECATION")
+                val person = if (Build.VERSION.SDK_INT >= 28) runCatching { (b.get("sender_person") as? android.app.Person)?.name }.getOrNull() else null
+                val who = clean(person ?: b.getCharSequence("sender"))
+                var body = clean(b.getCharSequence("text"))
+                if (body.isEmpty() && b.getString("type")?.startsWith("image/") == true) body = "photo"
+                if (body.isEmpty()) null
+                else Triple(if (mine(who)) "You" else who, body, b.getLong("time", 0L).takeIf { it > 0 } ?: at)
+            }
+            if (parsed.isNotEmpty()) {
+                val conv = clean(ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE))
+                val group = conv.isNotEmpty() || ex.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
+                val other = parsed.lastOrNull { it.first != "You" && it.first.isNotEmpty() }?.first
+                val head = conv.ifEmpty { other ?: clean(ex.getCharSequence(Notification.EXTRA_TITLE)) }
+                val stack = if (group) parsed.takeLast(5).map { it.first to it.second } else emptyList()
+                return parsed.takeLast(3).reversed().map { (who, body, t) ->
+                    val showWho = who.isNotEmpty() && who != head && (group || who == "You")
+                    Preview(s.key, head.ifEmpty { who }, if (showWho) "$who: $body" else body, t, stack)
+                }
+            }
+        }
+        val title = clean(ex.getCharSequence(Notification.EXTRA_TITLE_BIG)).ifEmpty { clean(ex.getCharSequence(Notification.EXTRA_TITLE)) }
+        var body = clean(ex.getCharSequence(Notification.EXTRA_BIG_TEXT))
+        if (body.isEmpty()) body = clean(ex.getCharSequence(Notification.EXTRA_TEXT))
+        if (body.isEmpty()) {
+            body = runCatching { ex.getCharSequenceArray(Notification.EXTRA_TEXT_LINES) }.getOrNull()
+                ?.map { clean(it) }?.filter { it.isNotEmpty() }?.take(5)?.joinToString(" · ").orEmpty()
+        }
+        if (body.equals(title, ignoreCase = true)) body = ""
+        if (title.isEmpty() && body.isEmpty()) return emptyList()
+        // a silent background notification with no real message (sync, "running", status) stays off the tile
+        if (quiet && body.isEmpty()) return emptyList()
+        return listOf(Preview(s.key, title, body, at))
     }
 
     /** The phone app's ongoing call notification, read the way tableau launcher does. */
