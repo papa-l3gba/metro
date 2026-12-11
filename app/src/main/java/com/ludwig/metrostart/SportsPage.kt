@@ -145,6 +145,9 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     private val edit = TextView(act)
     private val tabScroll = TabScroll(act)
     private val standings = Standings(act, this)
+    private val myTeam = MyTeam(act, this, standings)
+    /** The league table shown in place of the games, from the "table" button beside "earlier games". */
+    private var showTable = false
     private val list = LinearLayout(act)
     private val status = TextView(act)
     private val sync = TextView(act)
@@ -291,6 +294,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         act.sp.edit().putString(PREF_TAB_KEY, t).putBoolean(PREF_MINE, t == TAB_MINE).apply()
         if (t != was) {
             showPast = false
+            showTable = false
             fights.showPast = false
         }
         jump = JUMP_TOP
@@ -309,6 +313,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     /** Called when the page comes into view and when Fenêtres comes back. */
     fun refresh() {
         showPast = false
+        showTable = false
         fights.showPast = false
         jump = JUMP_TOP
         render()
@@ -677,7 +682,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         if (table) {
             status.text = if (chosenLeagues().isEmpty()) "pick your leagues below" else ""
             status.visibility = if (status.text.isNullOrEmpty()) View.GONE else View.VISIBLE
-            standings.render(list, chosenLeagues())
+            standings.render(list, mineFirst(chosenLeagues()))
             return
         }
 
@@ -705,13 +710,25 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         if (matches.isEmpty()) return
 
         val today = LocalDate.now()
-        // today on top; "earlier games" above it shows the past days (oldest first, scroll up for more)
-        list.addView(earlierButton())
+        // today on top; "earlier games" above it shows the past days (oldest first, scroll up for more),
+        // and "table" right beside it shows this sport's league tables in place of the games
+        list.addView(topButtons(!mine))
+        if (showTable && !mine) {
+            val leagues = if (football) chosenLeagues().filter { it.sport == "soccer" } else LEAGUES.filter { it.slug == t }
+            val box = LinearLayout(act)
+            box.orientation = LinearLayout.VERTICAL
+            list.addView(box)
+            standings.render(box, mineFirst(leagues))
+            return
+        }
+        // my team's games come first in every block (Ludwig)
+        val fav: (Match) -> Boolean = { it.home.id in teams || it.away.id in teams }
+        val myOrder = compareBy<Match>({ day(it) }, { !fav(it) }, { it.start })
         var lastDay: LocalDate? = null
         if (showPast) {
             val from = today.minusDays(olderBack)
             val results = shown.filter { it.state == "post" && day(it).isBefore(today) && !day(it).isBefore(from) }
-                .sortedBy { it.start }
+                .sortedWith(myOrder)
             for (m in results) {
                 val dd = day(m)
                 if (dd != lastDay) {
@@ -725,7 +742,15 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             if (results.isEmpty() && !olderLoading) list.addView(nothing("no results in the last days"))
         }
 
-        val live = shown.filter { it.state == "in" || starting(it) }
+        // the "my team" cards: crest, place in the table, form, live or next match
+        val cardTeams = followed().mapNotNull { (slug, id, name) ->
+            val lg = LEAGUES.firstOrNull { it.slug == slug } ?: return@mapNotNull null
+            val fits = mine || (if (football) lg.sport == "soccer" else lg.slug == t)
+            if (fits) MyTeam.Team(lg, id, name) else null
+        }.distinctBy { it.id }
+        myTeam.render(list, cardTeams, all)
+
+        val live = shown.filter { it.state == "in" || starting(it) }.sortedWith(compareBy<Match>({ !fav(it) }, { it.start }))
         if (live.isNotEmpty()) {
             val h = header("live now", act.accent)
             anchor = h
@@ -737,7 +762,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         val ahead = shown.filter {
             ((it.state == "pre" && !starting(it)) || (it.state == "post" && day(it) == today)) &&
                 !day(it).isBefore(today) && !day(it).isAfter(until)
-        }
+        }.sortedWith(myOrder)
         lastDay = null
         for (m in ahead) {
             val dd = day(m)
@@ -754,6 +779,35 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             if (anchor == null) anchor = n
             list.addView(n)
         }
+    }
+
+    /** Leagues with a followed team first, so my team's table is the first one. */
+    private fun mineFirst(leagues: List<League>): List<League> {
+        val mineSlugs = followed().map { it.first }.toSet()
+        return leagues.sortedBy { it.slug !in mineSlugs }
+    }
+
+    /** "earlier games" and, right beside it, "table" (or "matches" to go back while the table shows). */
+    private fun topButtons(withTable: Boolean): View {
+        val row = LinearLayout(act)
+        row.gravity = Gravity.CENTER_VERTICAL
+        if (!showTable) row.addView(earlierButton().apply { setPadding(0, dp(20), dp(28), dp(20)) })
+        if (withTable) {
+            row.addView(TextView(act).apply {
+                text = if (showTable) "matches" else "table"
+                setTextColor(if (showTable) act.accent else MainActivity.DIM_TEXT)
+                textSize = 18f
+                typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                setPadding(0, dp(20), dp(28), dp(20))
+                setOnClickListener {
+                    showTable = !showTable
+                    jump = JUMP_TOP
+                    render()
+                    CardMotion.rise(list)
+                }
+            })
+        }
+        return row
     }
 
     /** Above today: the first tap shows the last days' results, each next one loads two more weeks. */

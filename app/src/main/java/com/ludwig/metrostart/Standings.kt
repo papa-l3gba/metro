@@ -89,6 +89,26 @@ class Standings(private val act: MainActivity, private val page: SportsPage) {
         }
     }
 
+    /**
+     * A team's place in its league table (rank, points or last column), for the "my team" card.
+     * Loads the table in the background when it isn't here yet; the page redraws when it comes.
+     */
+    fun position(lg: SportsPage.League, teamId: String): Pair<Int, String>? {
+        val now = SystemClock.elapsedRealtime()
+        val have = cache[lg.slug]
+        if ((have == null || now - have.at > KEEP_MS) && lg.slug !in loading &&
+            now - (failedAt[lg.slug] ?: -KEEP_MS) > 60_000L
+        ) {
+            load(lg)
+        }
+        val groups = have?.groups ?: return null
+        for (g in groups) {
+            val r = g.rows.firstOrNull { it.id == teamId } ?: continue
+            return r.rank to r.values.lastOrNull().orEmpty()
+        }
+        return null
+    }
+
     private fun load(lg: SportsPage.League) {
         loading.add(lg.slug)
         io.execute {
@@ -189,6 +209,8 @@ class Standings(private val act: MainActivity, private val page: SportsPage) {
         for (r in g.rows) {
             val fav = page.isFollowed(r.id)
             val v = line(r.noteColor, r.rank.toString(), r.logo, r.name, r.values, if (fav) act.accent else null, head = false)
+            // my team's row stands out in a soft band of the accent, easy to find in a long table
+            if (fav) v.setBackgroundColor((act.accent and 0x00FFFFFF) or 0x33000000)
             v.setOnClickListener { teamMenu(lg, r) }
             into.addView(v)
         }
