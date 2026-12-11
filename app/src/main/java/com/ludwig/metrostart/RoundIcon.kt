@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
 import android.view.View
+import android.view.ViewGroup
 
 /**
  * Windows Phone music buttons: the glyph inside a thin outline circle, like the
@@ -67,5 +68,31 @@ object RoundIcon {
 
         @Deprecated("Deprecated in Java")
         override fun getOpacity() = PixelFormat.TRANSLUCENT
+    }
+
+    /**
+     * Keeps a row of round buttons fully inside [panel]: on small screens (FiiO M21 and the like)
+     * the music card is short, so the buttons shrink until the row ends above the panel's bottom
+     * padding instead of being cut off (Ludwig, Dec 11). They only ever shrink, never grow.
+     */
+    @JvmStatic
+    fun fitInside(panel: ViewGroup, row: ViewGroup) {
+        val min = (18 * panel.resources.displayMetrics.density).toInt()
+        panel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            val over = row.bottom - (panel.height - panel.paddingBottom)
+            if (over <= 0) return@addOnLayoutChangeListener
+            var changed = false
+            for (i in 0 until row.childCount) {
+                val lp = row.getChildAt(i).layoutParams ?: continue
+                if (lp.height <= min) continue
+                val size = (lp.height - over).coerceAtLeast(min)
+                if (size < lp.height) {
+                    lp.width = size
+                    lp.height = size
+                    changed = true
+                }
+            }
+            if (changed) row.post { row.requestLayout() }
+        }
     }
 }
