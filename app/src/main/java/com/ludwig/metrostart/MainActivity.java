@@ -2114,6 +2114,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             ctl.addView(roundControl(Icon.NEXT, v -> np.next()), nlp2);
             musicControls = ctl;
             text.addView(ctl, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            RoundIcon.fitInside(text, ctl); // never cut off on small screens
             paintTile(text, colorFor(pin.key));
             musicPanel = text;
             FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
