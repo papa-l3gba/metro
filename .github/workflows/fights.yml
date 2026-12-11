@@ -1,0 +1,51 @@
+name: Boxing schedule
+
+# Builds fights.json (boxing events, next 90 days and last 30) for the sports page's
+# "fights" pivot, on its own branch fights-data. TheSportsDB's free key is slow (30 calls a
+# minute), so the phone reads this file instead of asking day by day. UFC comes from ESPN.
+
+on:
+  schedule:
+    - cron: "41 */3 * * *"
+  workflow_dispatch:
+  push:
+    paths:
+      - tools/fights_index.py
+      - .github/workflows/fights.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fights-index
+  cancel-in-progress: false
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get the current file
+        run: |
+          mkdir -p out
+          if git fetch --depth 1 origin fights-data; then
+            git show FETCH_HEAD:fights.json > out/fights.json || echo '{}' > out/fights.json
+          else
+            echo '{}' > out/fights.json
+          fi
+
+      - name: Look up boxing
+        run: python3 -u tools/fights_index.py out/fights.json
+
+      - name: Publish
+        run: |
+          cd out
+          git init -q
+          git checkout -q -b fights-data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add fights.json
+          git commit -qm "Boxing schedule $(date -u +%F)"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" fights-data
