@@ -280,19 +280,18 @@ class Fights(private val act: MainActivity, private val page: SportsPage) {
             .distinctBy { it.lowercase(Locale.ROOT) }
             .sortedBy { it.lowercase(Locale.getDefault()) }
 
-    /**
-     * Favourites pivot: live and coming nights with a favourite fighter, under a "fights" header.
-     * Returns false when there are none.
-     */
-    fun renderFavorites(list: LinearLayout): Boolean {
-        if (Favorites.fighters(act.sp).isEmpty()) return false
+    /** Every night (past, live, coming) with a favourite fighter, for the favorites list. */
+    fun favoriteEvents(): List<Event> {
+        if (Favorites.fighters(act.sp).isEmpty()) return emptyList()
         if (stale() && !loading) load()
-        val mine = events.filter { it.state != "post" && Favorites.hasFavorite(act.sp, it) }.sortedBy { it.start }
-        if (mine.isEmpty()) return false
-        list.addView(header("fights"))
-        for (e in mine) list.addView(row(e))
-        return true
+        return events.filter { Favorites.hasFavorite(act.sp, it) }
     }
+
+    fun isLive(e: Event) = e.state == "in" || soon(e)
+
+    fun dayOf(e: Event): LocalDate = day(e)
+
+    fun rowOf(e: Event): View = row(e)
 
     private fun stale(): Boolean {
         val age = SystemClock.elapsedRealtime() - loadedAt

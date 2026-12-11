@@ -673,8 +673,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         val today = LocalDate.now()
         // today on top; "earlier games" above it shows the past days (oldest first, scroll up for more),
         // and "table" right beside it shows this sport's league tables in place of the games
-        // the favorites tab has no "earlier games": its cards carry their own
-        if (!mine) list.addView(topButtons(true))
+        list.addView(topButtons(!mine))
         if (showTable && !mine) {
             val leagues = if (football) chosenLeagues().filter { it.sport == "soccer" } else LEAGUES.filter { it.slug == t }
             val box = LinearLayout(act)
@@ -683,71 +682,60 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             standings.render(box, mineFirst(leagues))
             return
         }
-        // my team's games come first in every block (Ludwig)
+        // one list for every tab: matches, plus favourite fighters' nights on the favorites tab.
+        // My team's games come first in every block (Ludwig).
         val fav: (Match) -> Boolean = { it.home.id in teams || it.away.id in teams }
-        val myOrder = compareBy<Match>({ day(it) }, { !fav(it) }, { it.start })
+        class Item(val start: Long, val day: LocalDate, val live: Boolean, val done: Boolean, val pre: Boolean, val first: Boolean, val view: () -> View)
+        val items = ArrayList<Item>()
+        for (m in shown) {
+            items.add(Item(m.start, day(m), m.state == "in" || starting(m), m.state == "post", m.state == "pre" && !starting(m), fav(m)) { row(m) })
+        }
+        if (mine) {
+            for (e in fights.favoriteEvents()) {
+                val live = fights.isLive(e)
+                items.add(Item(e.start, fights.dayOf(e), live, e.state == "post", e.state == "pre" && !live, true) { fights.rowOf(e) })
+            }
+        }
+        val order = compareBy<Item>({ it.day }, { !it.first }, { it.start })
         var lastDay: LocalDate? = null
         if (showPast) {
             val from = today.minusDays(olderBack)
-            val results = shown.filter { it.state == "post" && day(it).isBefore(today) && !day(it).isBefore(from) }
-                .sortedWith(myOrder)
+            val results = items.filter { it.done && it.day.isBefore(today) && !it.day.isBefore(from) }.sortedWith(order)
             for (m in results) {
-                val dd = day(m)
-                if (dd != lastDay) {
-                    val h = header(dayName(dd), act.accent)
+                if (m.day != lastDay) {
+                    val h = header(dayName(m.day), act.accent)
                     pastAnchor = h
                     list.addView(h)
-                    lastDay = dd
+                    lastDay = m.day
                 }
-                list.addView(row(m))
+                list.addView(m.view())
             }
             if (results.isEmpty() && !olderLoading) list.addView(nothing("no results in the last days"))
         }
 
-        // the favourite cards (drawn after today's games: Ludwig wants today first): crest, place in the table, form, live or next match
-        val cardTeams = followed().mapNotNull { (slug, id, name) ->
-            val lg = LEAGUES.firstOrNull { it.slug == slug } ?: return@mapNotNull null
-            // the cards live on the favorites pivot only; the sport tabs are just today onward
-            if (mine) MyTeam.Team(lg, id, name) else null
-        }.distinctBy { it.id }
-
-        var cardsDone = false
-        val drawCards = {
-            if (!cardsDone) {
-                cardsDone = true
-                myTeam.render(list, cardTeams, all)
-            }
-        }
-        val live = shown.filter { it.state == "in" || starting(it) }.sortedWith(compareBy<Match>({ !fav(it) }, { it.start }))
+        val live = items.filter { it.live }.sortedWith(compareBy<Item>({ !it.first }, { it.start }))
         if (live.isNotEmpty()) {
             val h = header("live now", act.accent)
             anchor = h
             list.addView(h)
-            for (m in live) list.addView(row(m))
+            for (m in live) list.addView(m.view())
         }
         // today and the coming days: everything not finished, plus today's finished games
-        val until = today.plusDays(DAYS_AHEAD)
-        val ahead = shown.filter {
-            ((it.state == "pre" && !starting(it)) || (it.state == "post" && day(it) == today)) &&
-                !day(it).isBefore(today) && !day(it).isAfter(until)
-        }.sortedWith(myOrder)
+        val until = today.plusDays(if (mine) 30L else DAYS_AHEAD)
+        val ahead = items.filter {
+            (it.pre || (it.done && it.day == today)) && !it.day.isBefore(today) && !it.day.isAfter(until)
+        }.sortedWith(order)
         lastDay = null
         for (m in ahead) {
-            val dd = day(m)
-            if (dd != lastDay) {
-                // today's games first, then the favourite cards, then the coming days
-                if (dd.isAfter(today)) drawCards()
-                val h = header(dayName(dd), act.accent)
+            if (m.day != lastDay) {
+                val h = header(dayName(m.day), act.accent)
                 if (anchor == null) anchor = h
                 list.addView(h)
-                lastDay = dd
+                lastDay = m.day
             }
-            list.addView(row(m))
+            list.addView(m.view())
         }
-        drawCards()
-        // favourites: your fighters' nights too (UFC and boxing)
-        val fightsShown = mine && fights.renderFavorites(list)
-        if (ahead.isEmpty() && live.isEmpty() && !fightsShown) {
+        if (ahead.isEmpty() && live.isEmpty()) {
             val n = nothing(if (football || mine) "no matches this week" else "no games this week")
             if (anchor == null) anchor = n
             list.addView(n)
