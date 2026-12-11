@@ -231,6 +231,13 @@ object SportTile {
             includeFontPadding = false
         }
 
+        // declared above init: init's rebuild() reads them, and Kotlin sets fields in order
+        // (fightCache below init was still null there, so the tile broke for anyone with a favourite fighter)
+        private var liveNow = false
+
+        /** The fight nights last fetched for favourite fighters. */
+        private var fightCache: List<Fights.Event> = emptyList()
+
         init {
             cameraDistance = 8000 * d
             val pad = dp(if (small) 6 else 10)
@@ -394,7 +401,7 @@ object SportTile {
             }
             // today's games of every followed league, so a game that just ended stays on the card today
             val today = LocalDate.now().format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
-            for (slug in teams.map { it.first }.toSet()) {
+            for (slug in boardSlugs()) {
                 val lg = league(slug) ?: continue
                 val age = System.currentTimeMillis() - st.getLong("sbat_$slug", 0L)
                 val stale = st.getString("sbday_$slug", null) != today
@@ -443,10 +450,17 @@ object SportTile {
          * All followed teams' next matches as pages. While any of them plays, only live games
          * are shown (and stay up); otherwise each match is followed by its stadium page.
          */
-        private var liveNow = false
 
-        /** The fight nights last fetched for favourite fighters. */
-        private var fightCache: List<Fights.Event> = emptyList()
+        private fun noFavorites() = followedTeams(act).isEmpty() && Favorites.fighters(act.sp).isEmpty()
+
+        /** Leagues whose scoreboard the tile reads: your teams' leagues, or with no favourites your picked leagues. */
+        private fun boardSlugs(): Set<String> {
+            val teams = followedTeams(act)
+            if (teams.isNotEmpty()) return teams.map { it.first }.toSet()
+            if (Favorites.fighters(act.sp).isNotEmpty()) return emptySet()
+            return (act.sp.getString("sportLeagues", null) ?: "esp.1,eng.1,uefa.champions,fra.1,usa.1")
+                .split(",").map { it.trim() }.filter { s -> s.isNotEmpty() && SportsPage.LEAGUES.any { it.slug == s } }.toSet()
+        }
 
         /** Favourite fighters' bouts as tile pages: the bout they're in, both names and faces. */
         private fun fightPages(): List<Next> {
@@ -486,12 +500,14 @@ object SportTile {
             val todayStr = LocalDate.now().format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
             val ids = followedTeams(act).map { it.second }.toSet()
             val todays = ArrayList<Next>()
-            for (slug in followedTeams(act).map { it.first }.toSet()) {
+            val generic = noFavorites()
+            for (slug in boardSlugs()) {
                 if (st.getString("sbday_$slug", null) != todayStr) continue
                 val evs = runCatching { JSONObject(st.getString("sb_$slug", null) ?: "{}").optJSONArray("events") }.getOrNull() ?: continue
                 for (i in 0 until evs.length()) {
                     val ev = evs.optJSONObject(i) ?: continue
-                    if (teamIds(ev).none { it in ids }) continue
+                    // no favourites yet: every game of your leagues today, so the tile is never empty
+                    if (!generic && teamIds(ev).none { it in ids }) continue
                     event(ev, league(slug)?.name.orEmpty(), slug)?.let {
                         it.at = st.getLong("sbat_$slug", 0L)
                         todays.add(it)
@@ -514,6 +530,7 @@ object SportTile {
             val soon = upcoming.filter { !dayOf(it).isAfter(today.plusDays(2)) }
             // live games first; else today's games (done or not); else the next two days; else only the very next one
             val shown = when {
+                generic -> (live + ofToday.filter { it.state != "in" }).take(8)
                 live.isNotEmpty() -> live
                 ofToday.isNotEmpty() -> ofToday
                 soon.isNotEmpty() -> soon
@@ -545,7 +562,7 @@ object SportTile {
             if (page == null) {
                 matchFace.visibility = VISIBLE
                 placeFace.visibility = GONE
-                league.text = "favorites"
+                league.text = if (noFavorites()) "sports" else "favorites"
                 state.text = ""
                 dot.visibility = GONE
                 stopPulse()
@@ -553,9 +570,14 @@ object SportTile {
                 awayCrest.setImageDrawable(null)
                 homeName.text = ""
                 awayName.text = ""
-                val none = followedTeams(act).isEmpty() && Favorites.fighters(act.sp).isEmpty()
-                center.text = if (none) "" else "…"
-                under.text = if (none) "pick favorites on the sports page" else "no match planned"
+                val none = noFavorites()
+                val fetched = boardSlugs().any { store(act).getLong("sbat_$it", 0L) > 0 } || pages.isNotEmpty()
+                center.text = "…"
+                under.text = when {
+                    !fetched && act.resumed -> "loading games…"
+                    none -> "no games today · pick favorites on the sports page"
+                    else -> "no match planned"
+                }
                 return
             }
             val (n, place) = page
