@@ -293,19 +293,6 @@ object PlayerPhotos {
 
     private const val WARM_PREFS = "player_photos_warm_v2"
 
-    /** Settings choice (sports page menu), off by default: squads download on any network. */
-    const val PREF_WIFI_ONLY = "photosWifiOnly"
-
-    @JvmStatic
-    fun wifiOnly(ctx: Context): Boolean = runCatching {
-        ctx.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE).getBoolean(PREF_WIFI_ONLY, false)
-    }.getOrDefault(false)
-
-    /** True on Wi-Fi or another unmetered network; false on mobile data or when it can't tell. */
-    private fun unmetered(ctx: Context): Boolean = runCatching {
-        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
-        cm != null && cm.activeNetwork != null && !cm.isActiveNetworkMetered
-    }.getOrDefault(false)
     private const val WARM_EVERY_MS = 20 * 3_600_000L
     private val warmIo = Executors.newSingleThreadExecutor()
     private val warming = HashSet<String>()
@@ -317,8 +304,6 @@ object PlayerPhotos {
      */
     fun warmTeams(ctx: Context, teams: Collection<Pair<String, String>>) {
         val app = ctx.applicationContext
-        // works on mobile data too; only if you switched on "player photos on Wi-Fi only" it waits for Wi-Fi
-        if (wifiOnly(app) && !unmetered(app)) return
         val sp = app.getSharedPreferences(WARM_PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         for ((slug, teamId) in teams) {

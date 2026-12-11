@@ -379,13 +379,6 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
                 pickLeagues() // stays open so several can be ticked
             })
         }
-        // ahead-of-time squad photos: any network by default, Wi-Fi only if you want to spare data
-        val wifiOnly = PlayerPhotos.wifiOnly(act)
-        labels.add((if (wifiOnly) "✓ " else "    ") + "player photos on Wi-Fi only")
-        acts.add(Runnable {
-            act.sp.edit().putBoolean(PlayerPhotos.PREF_WIFI_ONLY, !wifiOnly).apply()
-            pickLeagues()
-        })
         val teams = followed()
         if (teams.isNotEmpty()) {
             labels.add("stop following a team")
