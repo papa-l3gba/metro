@@ -76,14 +76,152 @@ class Fights(private val act: MainActivity, private val page: SportsPage) {
         val poster: String?,
     )
 
-    private companion object {
-        const val UFC = "https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard"
-        const val BOXING = "https://raw.githubusercontent.com/papa-l3gba/metro/fights-data/fights.json"
-        const val DAYS_BACK = 30L
-        const val DAYS_AHEAD = 90L
-        const val LIVE_MS = 60_000L
-        const val IDLE_MS = 15 * 60_000L
+    companion object {
+        private const val UFC = "https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard"
+        private const val BOXING = "https://raw.githubusercontent.com/papa-l3gba/metro/fights-data/fights.json"
+        private const val DAYS_BACK = 30L
+        private const val DAYS_AHEAD = 90L
+        private const val LIVE_MS = 60_000L
+        private const val IDLE_MS = 15 * 60_000L
         const val HEADSHOT = "https://a.espncdn.com/i/headshots/mma/players/full/"
+
+        /** Every UFC card from 30 days back to 90 ahead; [get] fetches a URL's body. */
+        fun fetchUfc(get: (String) -> String): List<Event> {
+            val fmt = DateTimeFormatter.BASIC_ISO_DATE
+            val today = LocalDate.now()
+            val range = "${today.minusDays(DAYS_BACK).format(fmt)}-${today.plusDays(DAYS_AHEAD).format(fmt)}"
+            val out = LinkedHashMap<String, Event>()
+            var ok = false
+            for (url in listOf(UFC, "$UFC?dates=$range")) {
+                runCatching { parseUfc(JSONObject(get(url))) }.onSuccess { list ->
+                    ok = true
+                    for (e in list) {
+                        val had = out[e.id]
+                        if (had == null || had.bouts.size < e.bouts.size || e.state == "in") out[e.id] = e
+                    }
+                }
+            }
+            if (!ok) throw IllegalStateException("ufc")
+            return out.values.toList()
+        }
+
+        private fun parseUfc(root: JSONObject): List<Event> {
+            val evs = root.optJSONArray("events") ?: return emptyList()
+            val out = ArrayList<Event>()
+            for (i in 0 until evs.length()) {
+                val e = evs.optJSONObject(i) ?: continue
+                val comps = e.optJSONArray("competitions") ?: continue
+                val bouts = ArrayList<Pair<Boolean, Bout>>()
+                var venue = ""
+                for (k in 0 until comps.length()) {
+                    val c = comps.optJSONObject(k) ?: continue
+                    if (venue.isEmpty()) venue = c.optJSONObject("venue")?.let { v ->
+                        val city = v.optJSONObject("address")?.optString("city").orEmpty()
+                        listOf(v.optString("fullName"), city).filter { it.isNotBlank() }.joinToString(", ")
+                    }.orEmpty()
+                    val cs = c.optJSONArray("competitors") ?: continue
+                    val fs = ArrayList<Fighter>()
+                    for (j in 0 until cs.length()) {
+                        val f = cs.optJSONObject(j) ?: continue
+                        val ath = f.optJSONObject("athlete") ?: continue
+                        val rec = f.optJSONArray("records")?.optJSONObject(0)?.optString("summary").orEmpty()
+                        val belts = ath.optJSONArray("accolades")
+                        var belt = false
+                        if (belts != null) for (b in 0 until belts.length()) {
+                            if (belts.optJSONObject(b)?.optString("type") == "Belt") belt = true
+                        }
+                        fs.add(
+                            Fighter(
+                                f.optString("id"),
+                                ath.optString("displayName").ifBlank { ath.optString("fullName") },
+                                rec,
+                                ath.optJSONObject("flag")?.optString("href")?.takeIf { it.startsWith("http") },
+                                f.optBoolean("winner"),
+                                belt,
+                            )
+                        )
+                    }
+                    if (fs.size < 2) continue
+                    val st = c.optJSONObject("status")
+                    val type = st?.optJSONObject("type")
+                    var method = ""
+                    val det = c.optJSONArray("details")
+                    if (det != null) for (j in 0 until det.length()) {
+                        val t = det.optJSONObject(j)?.optJSONObject("type")?.optString("text").orEmpty()
+                        if (t.startsWith("Unofficial Winner")) method = t.removePrefix("Unofficial Winner").trim()
+                    }
+                    val rounds = c.optJSONObject("format")?.optJSONObject("regulation")?.optInt("periods") ?: 0
+                    bouts.add(
+                        c.optBoolean("featured") to Bout(
+                            c.optJSONObject("type")?.optString("abbreviation").orEmpty(),
+                            fs[0], fs[1],
+                            type?.optString("state").orEmpty().ifBlank { "pre" },
+                            type?.optString("shortDetail").orEmpty(),
+                            method,
+                            st?.optInt("period") ?: 0,
+                            st?.optString("displayClock").orEmpty(),
+                            rounds,
+                        )
+                    )
+                }
+                if (bouts.isEmpty()) continue
+                // ESPN lists the main event last
+                val ordered = bouts.reversed().sortedByDescending { it.first }.map { it.second }
+                val states = ordered.map { it.state }
+                val state = when {
+                    "in" in states -> "in"
+                    states.all { it == "post" } -> "post"
+                    ordered.first().state == "post" -> "post"
+                    else -> e.optJSONObject("status")?.optJSONObject("type")?.optString("state")?.ifBlank { null } ?: "pre"
+                }
+                val start = parseIso(e.optString("date")) ?: continue
+                val link = e.optJSONArray("links")?.optJSONObject(0)?.optString("href")?.takeIf { it.startsWith("http") }
+                out.add(
+                    Event(
+                        e.optString("id"), "UFC", e.optString("name"), start, true, state, venue,
+                        ordered, link, "", "", null,
+                    )
+                )
+            }
+            return out
+        }
+
+        /** The boxing nights gathered by CI. */
+        fun fetchBoxing(get: (String) -> String): List<Event> {
+            val root = JSONObject(get(BOXING))
+            val arr = root.optJSONArray("events") ?: return emptyList()
+            val out = ArrayList<Event>()
+            val now = System.currentTimeMillis()
+            for (i in 0 until arr.length()) {
+                val e = arr.optJSONObject(i) ?: continue
+                val start = e.optLong("ts", 0L).takeIf { it > 0 } ?: continue
+                val status = e.optString("status").uppercase(Locale.ROOT)
+                val result = e.optString("result")
+                val timed = e.optBoolean("timed", true)
+                val state = when {
+                    status == "FT" || status == "AET" || result.isNotBlank() -> "post"
+                    status.isNotBlank() && status != "NS" && status != "TBD" -> "in"
+                    // no status from TheSportsDB: past the day means it's over
+                    now - start > if (timed) 8 * 3_600_000L else 36 * 3_600_000L -> "post"
+                    else -> "pre"
+                }
+                val venue = listOf(e.optString("venue"), e.optString("city"), e.optString("country"))
+                    .filter { it.isNotBlank() }.distinct().joinToString(", ")
+                out.add(
+                    Event(
+                        "b" + e.optString("id"), "BOXING", e.optString("name"), start, timed, state, venue,
+                        emptyList(), null, result, e.optString("desc"),
+                        e.optString("poster").takeIf { it.startsWith("http") } ?: e.optString("thumb").takeIf { it.startsWith("http") },
+                    )
+                )
+            }
+            return out
+        }
+
+        private fun parseIso(s: String): Long? = runCatching {
+            val fixed = if (Regex("T\\d\\d:\\d\\dZ$").containsMatchIn(s)) s.dropLast(1) + ":00Z" else s
+            Instant.parse(fixed).toEpochMilli()
+        }.getOrNull()
     }
 
     private val d = act.density
@@ -104,14 +242,15 @@ class Fights(private val act: MainActivity, private val page: SportsPage) {
     var showPast = false
 
     /** Fetches both sources again; the page redraws when they are in. */
-    fun load() {
+    fun load(onDone: (() -> Unit)? = null) {
+        if (onDone != null) waiting.add(onDone)
         if (loading) return
         loading = true
         failed = false
         val g = ++gen
         io.execute {
-            val ufc = runCatching { ufc() }.getOrNull()
-            val boxing = runCatching { boxing() }.getOrNull()
+            val ufc = runCatching { fetchUfc(page::fetch) }.getOrNull()
+            val boxing = runCatching { fetchBoxing(page::fetch) }.getOrNull()
             main.post {
                 if (g != gen) return@post
                 loading = false
@@ -123,8 +262,36 @@ class Fights(private val act: MainActivity, private val page: SportsPage) {
                     loadedAt = SystemClock.elapsedRealtime()
                 }
                 page.redraw()
+                val done = waiting.toList()
+                waiting.clear()
+                done.forEach { it() }
             }
         }
+    }
+
+    private val waiting = ArrayList<() -> Unit>()
+
+    /** Whether the fights have loaded at least once. */
+    val hasData get() = loadedAt > 0L
+
+    /** Every fighter on the cards we know (coming up and the last month), A to Z, for the chooser. */
+    fun fighters(kind: String): List<String> =
+        events.filter { it.kind == kind }.flatMap { Favorites.fightersOf(it) }
+            .distinctBy { it.lowercase(Locale.ROOT) }
+            .sortedBy { it.lowercase(Locale.getDefault()) }
+
+    /**
+     * Favourites pivot: live and coming nights with a favourite fighter, under a "fights" header.
+     * Returns false when there are none.
+     */
+    fun renderFavorites(list: LinearLayout): Boolean {
+        if (Favorites.fighters(act.sp).isEmpty()) return false
+        if (stale() && !loading) load()
+        val mine = events.filter { it.state != "post" && Favorites.hasFavorite(act.sp, it) }.sortedBy { it.start }
+        if (mine.isEmpty()) return false
+        list.addView(header("fights"))
+        for (e in mine) list.addView(row(e))
+        return true
     }
 
     private fun stale(): Boolean {
@@ -140,142 +307,6 @@ class Fights(private val act: MainActivity, private val page: SportsPage) {
     }
 
     // ------------------------------------------------------------------ data
-
-    private fun ufc(): List<Event> {
-        val fmt = DateTimeFormatter.BASIC_ISO_DATE
-        val today = LocalDate.now()
-        val range = "${today.minusDays(DAYS_BACK).format(fmt)}-${today.plusDays(DAYS_AHEAD).format(fmt)}"
-        val out = LinkedHashMap<String, Event>()
-        var ok = false
-        for (url in listOf(UFC, "$UFC?dates=$range")) {
-            runCatching { parseUfc(JSONObject(page.fetch(url))) }.onSuccess { list ->
-                ok = true
-                for (e in list) {
-                    val had = out[e.id]
-                    if (had == null || had.bouts.size < e.bouts.size || e.state == "in") out[e.id] = e
-                }
-            }
-        }
-        if (!ok) throw IllegalStateException("ufc")
-        return out.values.toList()
-    }
-
-    private fun parseUfc(root: JSONObject): List<Event> {
-        val evs = root.optJSONArray("events") ?: return emptyList()
-        val out = ArrayList<Event>()
-        for (i in 0 until evs.length()) {
-            val e = evs.optJSONObject(i) ?: continue
-            val comps = e.optJSONArray("competitions") ?: continue
-            val bouts = ArrayList<Pair<Boolean, Bout>>()
-            var venue = ""
-            for (k in 0 until comps.length()) {
-                val c = comps.optJSONObject(k) ?: continue
-                if (venue.isEmpty()) venue = c.optJSONObject("venue")?.let { v ->
-                    val city = v.optJSONObject("address")?.optString("city").orEmpty()
-                    listOf(v.optString("fullName"), city).filter { it.isNotBlank() }.joinToString(", ")
-                }.orEmpty()
-                val cs = c.optJSONArray("competitors") ?: continue
-                val fs = ArrayList<Fighter>()
-                for (j in 0 until cs.length()) {
-                    val f = cs.optJSONObject(j) ?: continue
-                    val ath = f.optJSONObject("athlete") ?: continue
-                    val rec = f.optJSONArray("records")?.optJSONObject(0)?.optString("summary").orEmpty()
-                    val belts = ath.optJSONArray("accolades")
-                    var belt = false
-                    if (belts != null) for (b in 0 until belts.length()) {
-                        if (belts.optJSONObject(b)?.optString("type") == "Belt") belt = true
-                    }
-                    fs.add(
-                        Fighter(
-                            f.optString("id"),
-                            ath.optString("displayName").ifBlank { ath.optString("fullName") },
-                            rec,
-                            ath.optJSONObject("flag")?.optString("href")?.takeIf { it.startsWith("http") },
-                            f.optBoolean("winner"),
-                            belt,
-                        )
-                    )
-                }
-                if (fs.size < 2) continue
-                val st = c.optJSONObject("status")
-                val type = st?.optJSONObject("type")
-                var method = ""
-                val det = c.optJSONArray("details")
-                if (det != null) for (j in 0 until det.length()) {
-                    val t = det.optJSONObject(j)?.optJSONObject("type")?.optString("text").orEmpty()
-                    if (t.startsWith("Unofficial Winner")) method = t.removePrefix("Unofficial Winner").trim()
-                }
-                val rounds = c.optJSONObject("format")?.optJSONObject("regulation")?.optInt("periods") ?: 0
-                bouts.add(
-                    c.optBoolean("featured") to Bout(
-                        c.optJSONObject("type")?.optString("abbreviation").orEmpty(),
-                        fs[0], fs[1],
-                        type?.optString("state").orEmpty().ifBlank { "pre" },
-                        type?.optString("shortDetail").orEmpty(),
-                        method,
-                        st?.optInt("period") ?: 0,
-                        st?.optString("displayClock").orEmpty(),
-                        rounds,
-                    )
-                )
-            }
-            if (bouts.isEmpty()) continue
-            // ESPN lists the main event last
-            val ordered = bouts.reversed().sortedByDescending { it.first }.map { it.second }
-            val states = ordered.map { it.state }
-            val state = when {
-                "in" in states -> "in"
-                states.all { it == "post" } -> "post"
-                ordered.first().state == "post" -> "post"
-                else -> e.optJSONObject("status")?.optJSONObject("type")?.optString("state")?.ifBlank { null } ?: "pre"
-            }
-            val start = parseIso(e.optString("date")) ?: continue
-            val link = e.optJSONArray("links")?.optJSONObject(0)?.optString("href")?.takeIf { it.startsWith("http") }
-            out.add(
-                Event(
-                    e.optString("id"), "UFC", e.optString("name"), start, true, state, venue,
-                    ordered, link, "", "", null,
-                )
-            )
-        }
-        return out
-    }
-
-    private fun boxing(): List<Event> {
-        val root = JSONObject(page.fetch(BOXING))
-        val arr = root.optJSONArray("events") ?: return emptyList()
-        val out = ArrayList<Event>()
-        val now = System.currentTimeMillis()
-        for (i in 0 until arr.length()) {
-            val e = arr.optJSONObject(i) ?: continue
-            val start = e.optLong("ts", 0L).takeIf { it > 0 } ?: continue
-            val status = e.optString("status").uppercase(Locale.ROOT)
-            val result = e.optString("result")
-            val timed = e.optBoolean("timed", true)
-            val state = when {
-                status == "FT" || status == "AET" || result.isNotBlank() -> "post"
-                status.isNotBlank() && status != "NS" && status != "TBD" -> "in"
-                // no status from TheSportsDB: past the day means it's over
-                now - start > if (timed) 8 * 3_600_000L else 36 * 3_600_000L -> "post"
-                else -> "pre"
-            }
-            val venue = listOf(e.optString("venue"), e.optString("city"), e.optString("country"))
-                .filter { it.isNotBlank() }.distinct().joinToString(", ")
-            out.add(
-                Event(
-                    "b" + e.optString("id"), "BOXING", e.optString("name"), start, timed, state, venue,
-                    emptyList(), null, result, e.optString("desc"),
-                    e.optString("poster").takeIf { it.startsWith("http") } ?: e.optString("thumb").takeIf { it.startsWith("http") },
-                )
-            )
-        }
-        return out
-    }
-
-    private fun parseIso(s: String): Long? = runCatching {
-        val fixed = if (Regex("T\\d\\d:\\d\\dZ$").containsMatchIn(s)) s.dropLast(1) + ":00Z" else s
-        Instant.parse(fixed).toEpochMilli()
-    }.getOrNull()
 
     // ------------------------------------------------------------------ the list
 
@@ -303,13 +334,16 @@ class Fights(private val act: MainActivity, private val page: SportsPage) {
                 list.addView(small("no fights in the last month", 16f).also { it.setPadding(0, dp(10), 0, dp(4)) })
             }
         }
-        val live = events.filter { it.state == "in" || soon(it) }
+        val fav: (Event) -> Boolean = { Favorites.hasFavorite(act.sp, it) }
+        val live = events.filter { it.state == "in" || soon(it) }.sortedWith(compareBy<Event>({ !fav(it) }, { it.start }))
         if (live.isNotEmpty()) {
             list.addView(header("live now"))
             for (e in live) list.addView(row(e))
         }
         val until = today.plusDays(DAYS_AHEAD)
+        // favourite fighters' nights first (Ludwig: favourites on top)
         val ahead = events.filter { it.state == "pre" && !soon(it) && !day(it).isAfter(until) }
+            .sortedWith(compareBy<Event>({ !fav(it) }, { it.start }))
         if (ahead.isNotEmpty()) {
             list.addView(header("coming up"))
             for (e in ahead) list.addView(row(e))
@@ -392,7 +426,7 @@ class Fights(private val act: MainActivity, private val page: SportsPage) {
         val row = LinearLayout(act)
         row.setPadding(0, dp(7), 0, dp(7))
         val bar = View(act)
-        bar.setBackgroundColor(if (e.state == "in" || soon(e)) act.accent else 0xFF2A2A2A.toInt())
+        bar.setBackgroundColor(if (e.state == "in" || soon(e) || Favorites.hasFavorite(act.sp, e)) act.accent else 0xFF2A2A2A.toInt())
         row.addView(bar, LinearLayout.LayoutParams(dp(4), ViewGroup.LayoutParams.MATCH_PARENT))
 
         val left = LinearLayout(act)
@@ -457,6 +491,12 @@ class Fights(private val act: MainActivity, private val page: SportsPage) {
     private fun menu(e: Event) {
         val labels = ArrayList<String>()
         val acts = ArrayList<Runnable>()
+        // follow the main event's fighters (or the boxers in the night's name)
+        val names = e.bouts.firstOrNull()?.let { listOf(it.a.name, it.b.name) } ?: Favorites.fightersOf(e)
+        for (n in names.filter { it.isNotBlank() }.take(2)) {
+            labels.add(if (Favorites.isFighter(act.sp, n)) "remove $n from favorites" else "add $n to favorites")
+            acts.add(Runnable { Favorites.toggleFighter(act.sp, e.kind, n); page.redraw() })
+        }
         labels.add("search on google")
         acts.add(Runnable { page.browse(google(e), null) })
         e.link?.let { link ->

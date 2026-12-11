@@ -98,6 +98,9 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         private const val TAB_BOXING = "boxing"
         /** NHL always has its own pivot (Ludwig), picked in leagues or not. */
         private const val NHL = "nhl"
+        /** NBA too, right after UFC (Ludwig). */
+        private const val NBA = "nba"
+        private val ALWAYS = listOf(NBA, NHL)
         private const val DAYS_BACK = 3L
         private const val DAYS_AHEAD = 7L
         /** Each tap on "earlier games" reaches this many more days back. */
@@ -204,14 +207,14 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         col.addView(status)
 
         // on "my teams": pick a team straight from a league's list
-        addTeam.text = "+ add team"
+        addTeam.text = "+ add favorites"
         addTeam.setTextColor(Color.WHITE)
         addTeam.textSize = 20f
         addTeam.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
         addTeam.setPadding(0, dp(12), 0, dp(4))
         addTeam.setOnClickListener { chooseTeam() }
         col.addView(addTeam)
-        pinTeam.text = "+ my teams tile on start"
+        pinTeam.text = "+ favorites tile on start"
         pinTeam.setTextColor(Color.WHITE)
         pinTeam.textSize = 20f
         pinTeam.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
@@ -245,15 +248,15 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
      */
     private fun tabKeys(): List<String> {
         val on = chosenLeagues().map { it.slug }.toSet()
-        val others = LEAGUES.filter { it.sport != "soccer" && (it.slug == NHL || it.slug in on) }.map { it.slug }
-        // Ludwig's order: football first, then boxing, UFC, NHL
+        val others = LEAGUES.filter { it.sport != "soccer" && it.slug !in ALWAYS && it.slug in on }.map { it.slug }
+        // Ludwig's order: football first, then boxing, UFC, NBA, NHL
         // no separate table pivot: each tab has its own "table" button beside "earlier games" (Ludwig)
-        return listOf(TAB_FOOTBALL, TAB_BOXING, TAB_UFC) + others + listOf(TAB_MINE)
+        return listOf(TAB_FOOTBALL, TAB_BOXING, TAB_UFC) + ALWAYS + others + listOf(TAB_MINE)
     }
 
     private fun tabLabel(key: String) = when (key) {
         TAB_FOOTBALL -> "football"
-        TAB_MINE -> "my teams"
+        TAB_MINE -> "favorites"
         TAB_TABLE -> "table"
         else -> key.lowercase(Locale.ROOT)
     }
@@ -380,6 +383,9 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     /** The full-screen Windows Phone style team chooser; the games reload when it closes. */
     internal fun chooseTeam() = TeamPicker.show(act, this) { load() }
 
+    /** The fights feed, for choosing favourite fighters. */
+    internal val fightFeed: Fights get() = fights
+
     private fun unfollowMenu() {
         val teams = followed()
         val labels = teams.map { "★ ${it.third}" }
@@ -392,7 +398,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
                 render()
             }
         }
-        act.showMenu("my teams", labels, acts, -1)
+        act.showMenu("favorites", labels, acts, -1)
     }
 
     // ------------------------------------------------------------------ data
@@ -400,7 +406,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     /** What gets loaded: the picked leagues, plus the NHL for its own pivot. */
     private fun loadLeagues(): List<League> {
         val on = chosenLeagues()
-        return if (on.any { it.slug == NHL }) on else on + LEAGUES.filter { it.slug == NHL }
+        return on + LEAGUES.filter { it.slug in ALWAYS && on.none { o -> o.slug == it.slug } }
     }
 
     private fun load() {
@@ -656,7 +662,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             loading && matches.isEmpty() -> "loading matches…"
             failed && matches.isEmpty() -> "couldn't load matches, tap to try again" + (lastError?.let { "\n$it" } ?: "")
             football && chosenLeagues().none { it.sport == "soccer" } -> "pick your leagues below"
-            mine && teams.isEmpty() -> "add your teams below, or long press a match"
+            mine && teams.isEmpty() && Favorites.fighters(act.sp).isEmpty() -> "add favorites below: teams of any sport and fighters"
             failed -> "couldn't update, tap to try again"
             else -> ""
         }
@@ -738,7 +744,9 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             }
             list.addView(row(m))
         }
-        if (ahead.isEmpty() && live.isEmpty()) {
+        // favourites: your fighters' nights too (UFC and boxing)
+        val fightsShown = mine && fights.renderFavorites(list)
+        if (ahead.isEmpty() && live.isEmpty() && !fightsShown) {
             val n = nothing(if (football || mine) "no matches this week" else "no games this week")
             if (anchor == null) anchor = n
             list.addView(n)

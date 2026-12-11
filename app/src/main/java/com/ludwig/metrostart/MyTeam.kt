@@ -74,7 +74,7 @@ class MyTeam(private val act: MainActivity, private val page: SportsPage, privat
         val labelRow = LinearLayout(act)
         labelRow.gravity = Gravity.CENTER_VERTICAL
         labelRow.addView(TextView(act).apply {
-            text = "my team"
+            text = "favorite"
             setTextColor(act.accent)
             textSize = 14f
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
