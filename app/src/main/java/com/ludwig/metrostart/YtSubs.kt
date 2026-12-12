@@ -99,7 +99,11 @@ object YtSubs {
         tile.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
-    /** A tap on the YouTube tile while a video shows opens that video. */
+    /** True when this tile is a YouTube tile showing a video right now. */
+    @JvmStatic
+    fun hasVideo(tile: View?): Boolean = runCatching { find(tile)?.shownVideo() != null }.getOrDefault(false)
+
+    /** Opens the video shown on the YouTube tile ("play this video" in the tile menu). */
     @JvmStatic
     fun tap(act: MainActivity, tile: View?): Boolean {
         val v = find(tile) ?: return false
@@ -354,7 +358,10 @@ object YtSubs {
 
     @SuppressLint("ViewConstructor")
     private class YtView(val act: MainActivity, val pkg: String, val front: View, val size: Char) : FrameLayout(act) {
-        private val pages = arrayOf(VideoPage(act, size), VideoPage(act, size))
+        // the small round play button on a video page opens that video; the rest of the tile opens the app
+        private val playIt: () -> Unit = { if (!act.editMode) tap(act, this) }
+        private val holdIt: () -> Boolean = { (parent as? View)?.performLongClick() ?: false }
+        private val pages = arrayOf(VideoPage(act, size, playIt, holdIt), VideoPage(act, size, playIt, holdIt))
         private var flip = 0
         private var shown: View = front
         private var idx = -1 // -1 = the icon, else the video on the tile
@@ -448,7 +455,7 @@ object YtSubs {
 
     /** One video: the thumbnail fills the tile, title and channel over a soft dark fade. */
     @SuppressLint("ViewConstructor")
-    private class VideoPage(ctx: Context, size: Char) : FrameLayout(ctx) {
+    private class VideoPage(ctx: Context, size: Char, onPlay: () -> Unit, onHold: () -> Boolean) : FrameLayout(ctx) {
         var videoId: String? = null
         private val img = ImageView(ctx)
         private val title = TextView(ctx)
@@ -487,6 +494,14 @@ object YtSubs {
                 col.visibility = View.GONE
                 fade.visibility = View.GONE
             }
+            // Windows Phone round play button, top right: plays the video shown (Ludwig: tap = the app)
+            val bs = dp(if (big) 34 else 28)
+            val play = Icon(ctx, Icon.PLAY, RoundIcon.PAD)
+            RoundIcon.ring(play)
+            play.contentDescription = "play this video"
+            play.setOnClickListener { onPlay() }
+            play.setOnLongClickListener { onHold() }
+            addView(play, LayoutParams(bs, bs, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(6), dp(6), 0) })
         }
 
         fun fill(v: Video, width: Int) {

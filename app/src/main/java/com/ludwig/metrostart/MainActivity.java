@@ -3854,7 +3854,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
             Toast.makeText(this, "no app to show pictures is installed", Toast.LENGTH_SHORT).show();
         } else {
-            if (YtSubs.tap(this, tile)) return; // a video on the YouTube tile: open it
+            // tap opens the app itself (Ludwig); the video on the tile is in the tile menu
             launch(byKey.get(pin.key), tile);
         }
     }
@@ -3893,6 +3893,14 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         List<Runnable> acts = new ArrayList<>();
         // the app's own Android shortcuts first (new message, new tab...)
         final AppEntry sc = byKey.get(pin.key);
+        final View ytTile = tileViews.get(pin);
+        if (YtSubs.hasVideo(ytTile)) {
+            labels.add("play this video");
+            acts.add(() -> {
+                exitEdit();
+                YtSubs.tap(this, ytTile);
+            });
+        }
         if (sc != null) {
             for (final android.content.pm.ShortcutInfo si : AppShortcuts.INSTANCE.list(this, sc.pkg)) {
                 labels.add(AppShortcuts.INSTANCE.label(si));
