@@ -122,10 +122,24 @@ object CrashGuard {
         }
     }
 
-    /** The last error, or null when there was none. */
+    /**
+     * The last error, or null when there was none. An error saved by an older version is
+     * dropped (that version is gone, and the fix came with the update), so it doesn't linger.
+     */
     @JvmStatic
-    fun lastError(ctx: Context): String? =
-        runCatching { File(ctx.filesDir, FILE).takeIf { it.exists() }?.readText() }.getOrNull()?.takeIf { it.isNotBlank() }
+    fun lastError(ctx: Context): String? {
+        val file = File(ctx.filesDir, FILE)
+        val text = runCatching { file.takeIf { it.exists() }?.readText() }.getOrNull()?.takeIf { it.isNotBlank() } ?: return null
+        val current = build.ifEmpty {
+            runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty()
+        }
+        val saved = Regex("version (\\S+)").find(text.lineSequence().firstOrNull().orEmpty())?.groupValues?.getOrNull(1)
+        if (current.isNotEmpty() && saved != null && saved != current) {
+            runCatching { file.delete() }
+            return null
+        }
+        return text
+    }
 
     @JvmStatic
     fun clear(ctx: Context) {
