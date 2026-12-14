@@ -38,6 +38,10 @@ object WpMotion {
     var out = false
         private set
 
+    /** Settings: tiles turn in/out Windows Phone style. Off = they simply stay put. */
+    @JvmStatic
+    var enabled = true
+
     private fun delayFor(v: View, scrollY: Int, cell: Int): Long {
         val row = ((v.translationY - scrollY) / cell.coerceAtLeast(1)).toInt().coerceAtLeast(0)
         val col = (v.translationX / cell.coerceAtLeast(1)).toInt().coerceAtLeast(0)
@@ -55,6 +59,7 @@ object WpMotion {
     /** Tiles swing out, top rows first. [keep] stays (the tile the app grows out of). */
     @JvmStatic
     fun turnstileOut(canvas: ViewGroup, keep: View?, scrollY: Int, viewH: Int, cell: Int, density: Float) {
+        if (!enabled) return
         out = true
         for (i in 0 until canvas.childCount) {
             val v = canvas.getChildAt(i)
@@ -80,6 +85,10 @@ object WpMotion {
         for (i in 0 until canvas.childCount) {
             val v = canvas.getChildAt(i)
             v.animate().cancel()
+            if (!enabled) {
+                rest(v)
+                continue
+            }
             val top = v.translationY - scrollY
             if (top + v.height < 0 || top > viewH) {
                 rest(v)

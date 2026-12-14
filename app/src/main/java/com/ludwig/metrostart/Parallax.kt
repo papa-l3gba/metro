@@ -36,8 +36,16 @@ object Parallax {
     private var lastY = -1f
     private var lastX = -1f
 
+    /** Settings: the background drifts as you scroll. Off = it stays still, centred. */
+    @JvmStatic
+    var enabled = true
+
     @JvmStatic
     fun apply(act: MainActivity) {
+        if (!enabled) {
+            still(act)
+            return
+        }
         val scroll = act.startScroll ?: return
         val content = scroll.getChildAt(0)
         val max = ((content?.height ?: 0) - scroll.height).coerceAtLeast(1)
@@ -90,6 +98,19 @@ object Parallax {
                 wm.setWallpaperOffsetSteps(0.5f, 1f)
                 wm.setWallpaperOffsets(token, x, y)
             }
+        }
+    }
+
+    /** Puts the background back to its centred spot and leaves it there. */
+    private fun still(act: MainActivity) {
+        if (dx != 0f || dy != 0f) {
+            dx = 0f
+            dy = 0f
+            (act.root?.background as? Drift)?.invalidateSelf()
+        }
+        act.bgImage?.let {
+            it.translationX = 0f
+            it.translationY = 0f
         }
     }
 

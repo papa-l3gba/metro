@@ -31,6 +31,8 @@ object PrefRepair {
         "sportTeams" to T.STRING, "sportLeagues" to T.STRING, "sportTabKey" to T.STRING,
         "sportMineOnly" to T.BOOLEAN, "sportFighters" to T.STRING, "tilePos" to T.STRING,
         "accentYou" to T.BOOLEAN, "ytSubs" to T.STRING,
+        // look options: tile turn animation, background parallax, thin tile font
+        "tilesTurn" to T.BOOLEAN, "parallax" to T.BOOLEAN, "thinFont" to T.BOOLEAN,
     )
 
     private fun typeOf(v: Any?): T? = when (v) {
