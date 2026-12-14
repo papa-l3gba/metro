@@ -467,6 +467,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             sp.edit().putString("wall", "black").apply();
         }
         motion = sp.getBoolean("motion", true);
+        CrashGuard.safe("look options", () -> {
+            WpMotion.setEnabled(sp.getBoolean("tilesTurn", true));
+            Parallax.setEnabled(sp.getBoolean("parallax", true));
+            TileFont.setEnabled(sp.getBoolean("thinFont", true));
+        });
         covers = sp.getBoolean("covers", true);
         glass = sp.getBoolean("glass", false);
         modern = !glass && sp.getBoolean("modern", false);
@@ -1432,6 +1437,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             applyEditVisuals();
         }
         refreshDock();
+        // optional thin Segoe-style tile text, also for text live tiles add later
+        CrashGuard.safe("tile font", () -> {
+            TileFont.watch(canvas);
+            TileFont.apply(canvas);
+        });
     }
 
     /**
@@ -5914,6 +5924,30 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             motion = !motion;
             sp.edit().putBoolean("motion", motion).apply();
             if (!motion) resetLives();
+            refresh.run();
+        });
+        settingsItem(col, "tile turn animation", WpMotion.getEnabled()
+                ? "on, tiles turn in like windows phone when start opens" : "off, tiles just appear", 0, () -> {
+            boolean on = !WpMotion.getEnabled();
+            WpMotion.setEnabled(on);
+            sp.edit().putBoolean("tilesTurn", on).apply();
+            if (on) animateTilesIn(); else tilesBackIn();
+            refresh.run();
+        });
+        settingsItem(col, "background parallax", Parallax.getEnabled()
+                ? "on, the background drifts slowly as you scroll" : "off, the background stays still", 0, () -> {
+            boolean on = !Parallax.getEnabled();
+            Parallax.setEnabled(on);
+            sp.edit().putBoolean("parallax", on).apply();
+            parallax();
+            refresh.run();
+        });
+        settingsItem(col, "thin tile font", TileFont.getEnabled()
+                ? "on, thin segoe style text on tiles" : "off, android font on tiles", 0, () -> {
+            boolean on = !TileFont.getEnabled();
+            TileFont.setEnabled(on);
+            sp.edit().putBoolean("thinFont", on).apply();
+            rebuildStart();
             refresh.run();
         });
         settingsItem(col, "slide time", "every " + slideSec + " seconds", 0, () -> {
