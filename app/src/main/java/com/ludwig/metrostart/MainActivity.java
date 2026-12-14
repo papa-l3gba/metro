@@ -4781,6 +4781,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     /** Returns true once the pull fired, so the touched tile is cancelled instead of opening. */
     boolean handlePull(MotionEvent ev) {
         LockService.onStartTouch(this, ev); // double-tap empty space: screen off
+        if (SwipeUp.handle(this, ev)) return true; // swipe up at the end of the tiles: app list
         int act = ev.getActionMasked();
         if (act == MotionEvent.ACTION_DOWN) {
             pullStartY = startScroll.getScrollY() == 0 && !editMode && page == 0 ? ev.getRawY() : -1;
