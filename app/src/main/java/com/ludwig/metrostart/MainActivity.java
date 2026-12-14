@@ -6222,11 +6222,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         final String lastError = CrashGuard.lastError(this);
         if (lastError != null) {
             String firstLines = lastError.length() > 160 ? lastError.substring(0, 160) + "…" : lastError;
-            settingsItem(col, "last error", firstLines + "\ntap to copy it, then send it to fix it", 0, () -> {
+            settingsItem(col, "last error", firstLines + "\ntap to copy it (and clear it), then send it to fix it", 0, () -> {
                 try {
                     android.content.ClipboardManager cb = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                     if (cb != null) cb.setPrimaryClip(android.content.ClipData.newPlainText("Fenêtres error", lastError));
-                    Toast.makeText(this, "error copied", Toast.LENGTH_SHORT).show();
+                    CrashGuard.clear(this);
+                    Toast.makeText(this, "error copied and cleared", Toast.LENGTH_SHORT).show();
                 } catch (Exception ignored) {
                 }
             });
