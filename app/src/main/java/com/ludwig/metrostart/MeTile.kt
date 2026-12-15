@@ -93,7 +93,7 @@ object MeTile {
         // a tap opens the notification straight away, like the shade (Ludwig): the reader popup
         // only comes up from "reply" on a text message
         if (shown != null) open(act, shown, tile)
-        else if (wx) WeatherTile.tap(act, tile) // the weather card: the phone's weather app or the forecast
+        else if (wx) WeatherTile.tap(act, tile) // the weather card: the forecast page
         else editQuote(act) { findTileView(tile)?.refreshQuote() }
     }
 
