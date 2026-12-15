@@ -60,6 +60,8 @@ object ImmichTile {
     @Volatile private var ids: List<String> = emptyList()
     private var loadedAt = 0L
     private var loading = false
+    private var pending: (() -> Unit)? = null
+    private var again = false
     private val views = ArrayList<WeakReference<PhotoView>>()
 
     @JvmStatic
@@ -83,12 +85,22 @@ object ImmichTile {
     @JvmStatic
     fun configured(c: Context): Boolean = url(c).isNotBlank() && key(c).isNotBlank()
 
-    private fun base(c: Context): String {
+    /** The address that answered last; null until one did. */
+    @Volatile private var working: String? = null
+
+    /** What happened on the last look, shown in Settings so a problem is visible. */
+    @Volatile private var lastResult: String = ""
+
+    /** Addresses to try: as typed, or https then http when no scheme was typed (LAN servers are often http). */
+    private fun bases(c: Context): List<String> {
         var u = url(c).trim().trimEnd('/')
-        if (u.isNotEmpty() && !u.startsWith("http://") && !u.startsWith("https://")) u = "https://$u"
-        if (u.endsWith("/api")) u = u.removeSuffix("/api")
-        return u
+        if (u.endsWith("/api")) u = u.removeSuffix("/api").trimEnd('/')
+        if (u.isEmpty()) return emptyList()
+        if (u.startsWith("http://", true) || u.startsWith("https://", true)) return listOf(u)
+        return listOf("https://$u", "http://$u")
     }
+
+    private fun base(c: Context): String = working ?: bases(c).firstOrNull().orEmpty()
 
     // ------------------------------------------------------------------ the tile
 
@@ -104,36 +116,92 @@ object ImmichTile {
         }
     }
 
-    private fun refresh(act: MainActivity, force: Boolean) {
-        if (loading) return
+    /** Photo access was just given: look again right away. */
+    @JvmStatic
+    fun onPhotoAccess(act: MainActivity) = runCatching { refresh(act, true) }.let { }
+
+    private fun refresh(act: MainActivity, force: Boolean, then: (() -> Unit)? = null) {
+        if (loading) {
+            // a look is already running: look once more when it ends (settings may have changed)
+            if (force) again = true
+            if (then != null) pending = then
+            return
+        }
         val fresh = loadedAt != 0L && SystemClock.elapsedRealtime() - loadedAt < REFRESH_MS
         if (!force && fresh && ids.isNotEmpty()) return
         val app = act.applicationContext
-        val local = act.hasPhotoAccess()
         loading = true
         io.execute {
             var list: List<String> = emptyList()
-            if (configured(app)) list = runCatching { serverIds(app) }.getOrDefault(emptyList())
-            if (list.isEmpty() && local) list = runCatching { localIds(app) }.getOrDefault(emptyList())
+            var note = ""
+            if (configured(app)) {
+                val r = runCatching { serverIds(app) }
+                list = r.getOrDefault(emptyList())
+                note = r.exceptionOrNull()?.let { "server: " + reason(it) }
+                    ?: if (list.isEmpty()) "server: no photos found" else "server: ${list.size} photos"
+            }
+            if (list.isEmpty()) {
+                // also works with Android's "limited" photo access, where the full permission reads as denied
+                val local = runCatching { localIds(app) }.getOrDefault(emptyList())
+                if (local.isNotEmpty()) {
+                    list = local
+                    note = if (note.isEmpty()) "phone photos" else "$note. showing phone photos"
+                } else if (note.isEmpty()) {
+                    note = "no photo access and no server"
+                }
+            }
+            lastResult = note
             main.post {
                 loading = false
                 loadedAt = SystemClock.elapsedRealtime()
                 ids = list
+                if (again) {
+                    again = false
+                    val cb = then ?: pending
+                    pending = null
+                    refresh(act, true, cb)
+                } else {
+                    val cb = then ?: pending
+                    pending = null
+                    cb?.let { runCatching { it() } }
+                }
                 views.removeAll { it.get() == null }
                 for (w in views.toList()) w.get()?.let { v -> runCatching { v.onIds() } }
             }
         }
     }
 
+    private fun reason(t: Throwable): String {
+        val m = t.message.orEmpty()
+        return when {
+            m == "http 401" || m == "http 403" -> "API key refused"
+            m == "http 404" -> "address found, but no Immich there"
+            m.startsWith("http ") -> "server answered $m"
+            t is java.net.UnknownHostException -> "address not found"
+            t is java.net.SocketTimeoutException || t is java.net.ConnectException -> "server not reachable"
+            t is javax.net.ssl.SSLException -> "secure connection failed"
+            else -> "server not reachable"
+        }
+    }
+
+    /** Asks each address in turn; the first that answers is kept for the thumbnails. */
     private fun serverIds(c: Context): List<String> {
-        val b = base(c)
-        if (b.isEmpty()) return emptyList()
+        val all = bases(c)
+        if (all.isEmpty()) return emptyList()
         // newer servers: POST /api/search/random; older ones: GET /api/assets/random
         val body = JSONObject().put("size", 80).put("type", "IMAGE").put("withDeleted", false).toString()
-        val text = runCatching { http(c, "$b/api/search/random", body) }.getOrNull()
-            ?: runCatching { http(c, "$b/api/assets/random?count=80", null) }.getOrNull()
-            ?: return emptyList()
-        val arr = runCatching { JSONArray(text) }.getOrNull() ?: return emptyList()
+        var text: String? = null
+        var fail: Throwable? = null
+        for (b in all) {
+            val r = runCatching { http(c, "$b/api/search/random", body) }
+            text = r.getOrNull() ?: runCatching { http(c, "$b/api/assets/random?count=80", null) }.getOrNull()
+            if (text != null) { working = b; break }
+            // keep the most telling error (an http code beats a plain network failure)
+            val e = r.exceptionOrNull()
+            if (fail == null || e?.message?.startsWith("http ") == true) fail = e
+        }
+        val got: String = text ?: throw (fail ?: IllegalStateException("server not reachable"))
+        val arr = runCatching { JSONArray(got) }.getOrNull() ?: throw IllegalStateException("http 404")
         val out = ArrayList<String>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
@@ -218,8 +286,8 @@ object ImmichTile {
     /** Settings line under "home assistant". */
     @JvmStatic
     fun status(act: MainActivity): String = when {
-        configured(act) -> "connected to ${url(act)}. tap to change"
-        act.hasPhotoAccess() -> "the Immich tile shows your phone's photos. tap to show your server's"
+        configured(act) -> "${url(act)}" + (if (lastResult.isNotEmpty()) ". $lastResult" else "") + ". tap to change"
+        act.hasPhotoAccess() || lastResult == "phone photos" -> "the Immich tile shows your phone's photos. tap to show your server's"
         else -> "photos on the Immich tile. tap to connect your server"
     }
 
@@ -274,11 +342,19 @@ object ImmichTile {
                 if (k.isNotEmpty()) e.putString(K_KEY, k)
                 e.apply()
                 loadedAt = 0L
+                working = null
                 cache.evictAll()
-                refresh(act, true)
+                if (configured(act)) {
+                    Toast.makeText(act, "saved. checking the server...", Toast.LENGTH_SHORT).show()
+                    refresh(act, true) {
+                        act.refreshSettings()
+                        Toast.makeText(act, "Immich: $lastResult", Toast.LENGTH_LONG).show()
+                    }
+                } else {
+                    refresh(act, true)
+                    Toast.makeText(act, "add both the address and the key", Toast.LENGTH_LONG).show()
+                }
                 act.refreshSettings()
-                Toast.makeText(act, if (configured(act)) "saved. the Immich tile shows your server's photos"
-                    else "add both the address and the key", Toast.LENGTH_LONG).show()
             }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
         col.addView(TextView(act).apply {
@@ -298,6 +374,7 @@ object ImmichTile {
                     dlg.dismiss()
                     prefs(act).edit().remove(K_URL).remove(K_KEY).apply()
                     loadedAt = 0L
+                    working = null
                     cache.evictAll()
                     refresh(act, true)
                     act.refreshSettings()
@@ -392,7 +469,7 @@ object ImmichTile {
             schedule(gap())
         }
 
-        private fun next(animate: Boolean) {
+        private fun next(animate: Boolean, tries: Int = 0) {
             val list = ids
             if (list.isEmpty()) return
             var id = list[rnd.nextInt(list.size)]
@@ -400,7 +477,12 @@ object ImmichTile {
             val w = width.coerceAtLeast(256)
             val h = height.coerceAtLeast(256)
             picture(act, id, w, h) { b ->
-                if (b == null || !isAttachedToWindow) return@picture
+                if (!isAttachedToWindow) return@picture
+                if (b == null) {
+                    // one unreadable picture must not stop the slideshow: try another
+                    if (tries < 4 && list.size > 1) next(animate, tries + 1)
+                    return@picture
+                }
                 lastId = id
                 flip = 1 - flip
                 val p = pages[flip]
