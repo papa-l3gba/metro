@@ -518,7 +518,9 @@ object MeTile {
             )
             if (weather) {
                 // the clock tile: the weather card is its face when there is nothing else (Ludwig)
-                val face = runCatching { WeatherFace(act, size, tw, th) }
+                // same look as the old clock tile (Ludwig liked it): big thin time, date, weather,
+                // sunrise and sunset. k = 1: the notification tile's text is never grid-shrunk
+                val face = runCatching { if (small) WeatherFace(act, size, tw, th) else ClockFace.view(act, size, tw, th, 1f) }
                     .onFailure { CrashGuard.record("weather face", it) }.getOrNull()
                 front.addView(face ?: quote, match())
             } else {

@@ -34,7 +34,7 @@ object PrefRepair {
         // look options: tile turn animation, background parallax, thin tile font
         "tilesTurn" to T.BOOLEAN, "parallax" to T.BOOLEAN, "thinFont" to T.BOOLEAN,
         // clock tile as the big notification tile
-        "clockClassic" to T.BOOLEAN, "clockNotifSeeded" to T.BOOLEAN,
+        "clockClassic" to T.BOOLEAN, "clockNotifSeeded" to T.BOOLEAN, "clockNotifSeeded2" to T.BOOLEAN,
     )
 
     private fun typeOf(v: Any?): T? = when (v) {
