@@ -6446,6 +6446,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             rebuildStart();
             refreshSettings();
         }
+        if (req == 41) { // photo access asked from the Immich card (ImmichTile.kt)
+            ImmichTile.onPhotoAccess(this);
+            refreshSettings();
+        }
     }
 
     @Override
