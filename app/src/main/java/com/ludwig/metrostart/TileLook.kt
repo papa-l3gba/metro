@@ -44,6 +44,12 @@ object TileLook {
         setStroke(stroke, mix(c, Color.WHITE, 0.25f))
     }
 
+    /** The modern style since Dec 15 (Ludwig): the tile's normal solid colour, rounded corners, no contour. */
+    fun roundSolid(c: Int, radius: Float): GradientDrawable = GradientDrawable().apply {
+        cornerRadius = radius
+        setColor(c)
+    }
+
     private fun mix(a: Int, b: Int, t: Float): Int = Color.rgb(
         (Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(),
         (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(),
