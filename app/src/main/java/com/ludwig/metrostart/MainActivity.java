@@ -1210,10 +1210,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         String s = sp.getString("pins", null);
         if (s == null) {
             defaultPins();
-            // the clock tile is the big notification tile now (Ludwig, Dec 15)
-            for (Pin p : pins) if (p.key.equals(CLOCK) && ClockNotif.on(sp)) p.size = 'l';
             sp.edit().putBoolean("musicSeeded", true).putBoolean("weatherSeeded", true)
-                    .putBoolean("clockNotifSeeded", true).apply();
+                    .putBoolean("clockNotifSeeded", true).putBoolean("clockNotifSeeded2", true).apply();
             savePins();
             return;
         }
@@ -1261,20 +1259,27 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         // The clock tile became the big notification tile (Ludwig, Dec 15: "use it huge"): once,
         // it grows to large and keeps its spot; everything else stays where it is
         if (!sp.getBoolean("clockNotifSeeded", false)) {
+            // (it used to grow the tile to large here; Ludwig wants the clock's own size, so no more)
+            sp.edit().putBoolean("clockNotifSeeded", true).apply();
+        }
+        // Ludwig (Dec 15): the notification clock tile stays the clock's own size, and it replaces
+        // the separate Me tile (one tile, not two). Undo the large size once; never touches others.
+        if (!sp.getBoolean("clockNotifSeeded2", false)) {
             try {
-                if (ClockNotif.on(sp)) {
+                if (ClockNotif.on(sp) && isPinned(CLOCK)) {
                     for (Pin p : pins) {
-                        if (p.key.equals(CLOCK) && p.size != 'l') {
-                            p.size = 'l';
+                        if (p.key.equals(CLOCK) && p.size == 'l') {
+                            p.size = 'f';
                             FreeGrid.anchorNext(CLOCK);
                         }
                     }
+                    for (int i = pins.size() - 1; i >= 0; i--) if (pins.get(i).key.equals(ME)) pins.remove(i);
                 }
                 savePins();
             } catch (Exception e) {
-                CrashGuard.record("clock tile upgrade", e);
+                CrashGuard.record("clock tile upgrade 2", e);
             }
-            sp.edit().putBoolean("clockNotifSeeded", true).apply();
+            sp.edit().putBoolean("clockNotifSeeded2", true).apply();
         }
         // The separate time/weather/sun tile (build of 8 Dec) is gone: the clock tile has all of it
         // (Ludwig: two clock tiles, remove the new one)
@@ -1470,7 +1475,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
      * as it is). Only when it spans the whole row, so everything under it just moves down.
      */
     int clockExtra(Pin pin) {
-        return pin.key.equals(CLOCK) && !ClockNotif.on(sp) && spanW(pin) >= cols ? Math.round(unit * 0.75f) : 0;
+        return pin.key.equals(CLOCK) && spanW(pin) >= cols ? Math.round(unit * 0.75f) : 0;
     }
 
     /** Places tiles on the grid in pin order. Tiles sit at translationX/Y so moves can animate. */
@@ -4314,7 +4319,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** Large (4x4) is for app tiles, photos, folders, people and widgets; the clock and music cards stay wide. */
     boolean canBeLarge(Pin pin) {
-        return (!pin.key.equals(CLOCK) || ClockNotif.on(sp)) && !pin.key.equals(MUSIC) && !pin.key.equals(SYSTEM);
+        return !pin.key.equals(CLOCK) && !pin.key.equals(MUSIC) && !pin.key.equals(SYSTEM);
     }
 
     void removeBadges(FrameLayout t) {
