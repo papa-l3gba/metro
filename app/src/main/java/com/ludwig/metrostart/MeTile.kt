@@ -405,6 +405,8 @@ object MeTile {
         )
         private val callPage = FrameLayout(act)
         private val callWho = TextView(act)
+        /** Base size of the caller's name, set when the tile is built (0 on small tiles). */
+        private var callWhoSp = 0f
         private val callTimer = TextView(act)
         private val callTick = object : Runnable {
             override fun run() {
@@ -566,12 +568,42 @@ object MeTile {
                     .apply { if (wide) marginEnd = dp(14) })
                 line.addView(callTimer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                     .apply { if (!wide) topMargin = dp(4) })
-                callWho.maxWidth = (tw * (if (wide) 0.55f else 0.85f)).toInt()
+                callWho.maxWidth = (tw * (if (wide) 0.6f else 0.85f)).toInt()
+                callWhoSp = callWho.textSize / act.resources.displayMetrics.scaledDensity
                 callPage.addView(line, match())
             }
             callPage.visibility = View.INVISIBLE
             addView(callPage, match())
             updateCount()
+        }
+
+        /**
+         * The caller's whole name always shows (Ludwig): it shrinks to fit its line, and a name too
+         * long even then goes on two lines. Never throws.
+         */
+        private fun fitCallWho() {
+            runCatching {
+                val base = callWhoSp
+                if (base <= 0f) return
+                val maxW = callWho.maxWidth
+                if (maxW <= 0 || maxW == Int.MAX_VALUE) return
+                val name = callWho.text?.toString()?.uppercase() ?: return
+                val paint = android.text.TextPaint(callWho.paint)
+                val sd = act.resources.displayMetrics.scaledDensity
+                var sp = base
+                val min = base * 0.5f
+                while (sp > min) {
+                    paint.textSize = sp * sd
+                    if (paint.measureText(name) <= maxW) break
+                    sp -= 1f
+                }
+                callWho.textSize = sp
+                paint.textSize = sp * sd
+                val fits = paint.measureText(name) <= maxW
+                callWho.setSingleLine(fits)
+                callWho.maxLines = if (fits) 1 else 2
+                callWho.ellipsize = TextUtils.TruncateAt.END
+            }
         }
 
         private fun dp(v: Int) = (v * d).toInt()
@@ -644,6 +676,7 @@ object MeTile {
         private fun showCall(animate: Boolean) {
             val c = NotifStore.call ?: return
             callWho.text = c.who ?: "on call"
+            fitCallWho()
             callTimer.text = callTime(c.start)
             ticker.removeCallbacks(callTick)
             ticker.post(callTick)
