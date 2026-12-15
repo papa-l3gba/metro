@@ -59,15 +59,22 @@ object MeTile {
 
     /** Puts the Me tile's pages inside the tile frame [t]. */
     @JvmStatic
-    fun build(act: MainActivity, t: FrameLayout, size: Char, tw: Int, th: Int) {
-        val v = TileView(act, size, tw, th)
+    @JvmOverloads
+    fun build(act: MainActivity, t: FrameLayout, size: Char, tw: Int, th: Int, weather: Boolean = false) {
+        // weather = the clock tile as notification tile: with nothing to show it is a weather card
+        val v = TileView(act, size, tw, th, weather)
         t.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
     /** Tap on the tile: open what it shows, or the Me hub. */
     @JvmStatic
     fun tap(act: MainActivity, tile: View) {
+        val wx = findTileView(tile)?.weather == true
         if (!NotifStore.connected()) {
+            if (wx) {
+                WeatherTile.tap(act, tile)
+                return
+            }
             act.openListenerSettings()
             return
         }
@@ -80,7 +87,9 @@ object MeTile {
         val shown = v?.current()
         // a tap opens the notification straight away, like the shade (Ludwig): the reader popup
         // only comes up from "reply" on a text message
-        if (shown != null) open(act, shown, tile) else editQuote(act) { findTileView(tile)?.refreshQuote() }
+        if (shown != null) open(act, shown, tile)
+        else if (wx) WeatherTile.tap(act, tile) // the weather card: the phone's weather app or the forecast
+        else editQuote(act) { findTileView(tile)?.refreshQuote() }
     }
 
     // ------------------------------------------------------------------ swiping on the tile
@@ -380,7 +389,7 @@ object MeTile {
     // ------------------------------------------------------------------ the tile
 
     @SuppressLint("ViewConstructor")
-    private class TileView(val act: MainActivity, val size: Char, tw: Int, val th: Int) : FrameLayout(act) {
+    private class TileView(val act: MainActivity, val size: Char, tw: Int, val th: Int, val weather: Boolean = false) : FrameLayout(act) {
         private val d = act.density
         private val small = size == 's'
         private val wide = size == 'w' || size == 'f' || size == 'l'
@@ -507,7 +516,14 @@ object MeTile {
             quote.setAutoSizeTextTypeUniformWithConfiguration(
                 if (small) 10 else 16, if (small) 16 else if (wide) 46 else 30, 1, TypedValue.COMPLEX_UNIT_SP
             )
-            front.addView(quote, match())
+            if (weather) {
+                // the clock tile: the weather card is its face when there is nothing else (Ludwig)
+                val face = runCatching { WeatherFace(act, size, tw, th) }
+                    .onFailure { CrashGuard.record("weather face", it) }.getOrNull()
+                front.addView(face ?: quote, match())
+            } else {
+                front.addView(quote, match())
+            }
             addView(front, match())
             for (p in pages) {
                 p.visibility = View.INVISIBLE

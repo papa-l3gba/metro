@@ -33,6 +33,8 @@ object PrefRepair {
         "accentYou" to T.BOOLEAN, "ytSubs" to T.STRING,
         // look options: tile turn animation, background parallax, thin tile font
         "tilesTurn" to T.BOOLEAN, "parallax" to T.BOOLEAN, "thinFont" to T.BOOLEAN,
+        // clock tile as the big notification tile
+        "clockClassic" to T.BOOLEAN, "clockNotifSeeded" to T.BOOLEAN,
     )
 
     private fun typeOf(v: Any?): T? = when (v) {
