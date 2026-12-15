@@ -427,8 +427,29 @@ object ImmichTile {
             onIds()
         }
 
+        /**
+         * Coming back to Start mid-slide must never leave two pictures half in the tile (Ludwig's
+         * screenshot): finish any slide at once, only the current picture shows. Never throws.
+         */
+        private fun settle() {
+            runCatching {
+                for (v in listOf(front, pages[0], pages[1])) {
+                    v.animate().cancel()
+                    v.translationY = 0f
+                    v.visibility = if (v === shown) View.VISIBLE else View.INVISIBLE
+                }
+                shown.bringToFront()
+            }
+        }
+
+        override fun onWindowVisibilityChanged(visibility: Int) {
+            super.onWindowVisibilityChanged(visibility)
+            settle()
+        }
+
         override fun onDetachedFromWindow() {
             super.onDetachedFromWindow()
+            settle()
             ticker.removeCallbacks(step)
             Wake.cancel(step)
             views.removeAll { it.get() == null || it.get() === this }

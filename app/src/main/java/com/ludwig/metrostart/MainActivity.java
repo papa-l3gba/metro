@@ -3404,6 +3404,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
         musicTitle.setText(title);
         musicArtist.setText(artist);
+        TextFit.oneLine(musicTitle); // the whole song name: shrinks, then scrolls slowly (Ludwig)
+        TextFit.oneLine(musicArtist);
         if (musicSource != null) musicSource.setText(source.toLowerCase(Locale.getDefault()));
         boolean playing = np.isPlaying();
         if (musicPlay != null) {
