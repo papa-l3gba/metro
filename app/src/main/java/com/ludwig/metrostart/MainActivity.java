@@ -4644,7 +4644,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             View box = ((ViewGroup) row).getChildAt(0);
             Object tag = box.getTag();
             if (tag instanceof AppEntry) {
-                box.setBackgroundColor(listColor((AppEntry) tag));
+                paintListBox(box, listColor((AppEntry) tag));
             } else if ("letter".equals(tag) && box instanceof TextView) {
                 ((TextView) box).setTextColor(accent);
                 if (box.getBackground() instanceof GradientDrawable) {
@@ -4695,7 +4695,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
         if (windowTiles) frosted.remove(v);
         if (modern) {
-            v.setBackground(TileLook.INSTANCE.modernBg(c, dp(20), Math.max(1, Math.round(dp(1) * 1.5f))));
+            // the normal full tile colour, only with rounded corners (Ludwig, Dec 15)
+            v.setBackground(TileLook.INSTANCE.roundSolid(tileBg(c), dp(20)));
             return;
         }
         if (!glass || "system".equals(wall)) {
@@ -4704,6 +4705,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
         v.setBackground(new FrostDrawable(v, c, dp(20)));
         if (!frosted.contains(v)) frosted.add(v);
+    }
+
+    /** App list icon square: rounded like the tiles in the modern and glass styles (Ludwig). */
+    void paintListBox(View box, int c) {
+        if (modern || glass) box.setBackground(TileLook.INSTANCE.roundSolid(c, dp(12)));
+        else box.setBackgroundColor(c);
     }
 
     ViewOutlineProvider rounded() {
@@ -5036,6 +5043,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         box.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         GradientDrawable border = new GradientDrawable();
         border.setStroke(dp(3), accent);
+        if (modern || glass) border.setCornerRadius(dp(12)); // rounded like the tiles
         box.setBackground(border);
         box.setTag("letter");
         box.setOnClickListener(v -> showJumpGrid());
@@ -5049,7 +5057,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         row.setPadding(0, dp(5), 0, dp(5));
 
         FrameLayout box = new FrameLayout(this);
-        box.setBackgroundColor(listColor(e));
+        paintListBox(box, listColor(e));
         box.setTag(e); // so the list can be recoloured in place when the accent changes
         // Ludwig (Dec 11): the list shows the same icon as the tile ("edit icon" choice included)
         addGlyph(box, e, dp(32), Gravity.CENTER, true);
@@ -5766,7 +5774,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         });
 
         settingsItem(col, "tile style", glass ? "glass, frosted see-through tiles"
-                : modern ? "modern, rounded dark tiles with a coloured contour"
+                : modern ? "modern, rounded tiles in their full colour"
                 : windowTiles ? "wallpaper in tiles, your background shows only through the tiles"
                 : "classic, flat windows phone tiles", 0, () -> {
             // classic -> glass -> modern -> wallpaper in tiles -> classic
