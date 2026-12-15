@@ -3806,10 +3806,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             WeatherTile.tap(this, tile);
             return;
         }
-        if (pin.key.equals(CLOCK) && ClockNotif.on(sp)) {
-            MeTile.tap(this, tile); // notification, call, or the weather card
+        if (pin.key.equals(CLOCK) && ClockNotif.on(sp) && NotifStore.INSTANCE.getCall() != null) {
+            MeTile.tap(this, tile); // on a call: back to the call
             return;
         }
+        // otherwise the clock tile taps like it always did (Ludwig): the clock app, or the
+        // forecast when the weather part was tapped
         if (pin.key.equals(CLOCK) && !weather.hasPlace()) {
             showCityPicker(); // the clock shows the weather: pick the city first
             return;
