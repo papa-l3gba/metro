@@ -654,6 +654,9 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         }
 
         val teams = followed().map { it.second }.toSet()
+        // favorites tab with nothing picked yet: just the hint and "+ add favorites", no empty sections
+        val noFavs = mine && teams.isEmpty() && Favorites.fighters(act.sp).isEmpty()
+        edit.visibility = if (noFavs) View.GONE else View.VISIBLE
         val all = if (older.isEmpty()) matches else {
             val ids = matches.map { it.id }.toHashSet()
             matches + older.filter { it.id !in ids }
@@ -669,12 +672,14 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             loading && matches.isEmpty() -> "loading matches…"
             failed && matches.isEmpty() -> "couldn't load matches, tap to try again" + (lastError?.let { "\n$it" } ?: "")
             football && chosenLeagues().none { it.sport == "soccer" } -> "pick your leagues below"
-            mine && teams.isEmpty() && Favorites.fighters(act.sp).isEmpty() -> "add favorites below: teams of any sport and fighters"
+            mine && teams.isEmpty() && Favorites.fighters(act.sp).isEmpty() -> "no favorites yet: follow teams of any sport and fighters"
             failed -> "couldn't update, tap to try again"
             else -> ""
         }
         status.visibility = if (status.text.isNullOrEmpty()) View.GONE else View.VISIBLE
-        if (matches.isEmpty()) return
+        if (noFavs) return
+        val favFights = if (mine) runCatching { fights.favoriteEvents() }.getOrDefault(emptyList()) else emptyList()
+        if (matches.isEmpty() && favFights.isEmpty()) return
 
         val today = LocalDate.now()
         // today on top; "earlier games" above it shows the past days (oldest first, scroll up for more),
@@ -697,7 +702,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             items.add(Item(m.start, day(m), m.state == "in" || starting(m), m.state == "post", m.state == "pre" && !starting(m), fav(m)) { row(m) })
         }
         if (mine) {
-            for (e in fights.favoriteEvents()) {
+            for (e in favFights) {
                 val live = fights.isLive(e)
                 items.add(Item(e.start, fights.dayOf(e), live, e.state == "post", e.state == "pre" && !live, true) { fights.rowOf(e) })
             }
@@ -716,7 +721,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
                 }
                 list.addView(m.view())
             }
-            if (results.isEmpty() && !olderLoading) list.addView(nothing("no results in the last days"))
+            if (results.isEmpty() && !olderLoading) list.addView(nothing(if (mine) "no results for your favorites in the last $olderBack days" else "no results in the last days"))
         }
 
         val live = items.filter { it.live }.sortedWith(compareBy<Item>({ !it.first }, { it.start }))
@@ -742,7 +747,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             list.addView(m.view())
         }
         if (ahead.isEmpty() && live.isEmpty()) {
-            val n = nothing(if (football || mine) "no matches this week" else "no games this week")
+            val n = nothing(if (mine) "no games coming up for your favorites" else if (football) "no matches this week" else "no games this week")
             if (anchor == null) anchor = n
             list.addView(n)
         }
