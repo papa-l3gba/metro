@@ -5664,9 +5664,27 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         final ScrollView sv = new ScrollView(this);
         sv.setBackgroundColor(Color.BLACK);
         dlg.setContentView(sv);
+        settingsCat = null;
+        // back from a category returns to the category list first
+        dlg.setOnKeyListener((d, code, ev) -> {
+            if (code != android.view.KeyEvent.KEYCODE_BACK || settingsCat == null) return false;
+            if (ev.getAction() == android.view.KeyEvent.ACTION_UP) openSettingsCategory(null);
+            return true;
+        });
         fillSettings(dlg, sv);
         dlg.show();
         CardMotion.rise(sv);
+    }
+
+    /** Which settings category is open; null = the list of categories. */
+    String settingsCat;
+
+    void openSettingsCategory(String cat) {
+        settingsCat = SettingsGroups.valid(cat);
+        if (settingsDlg == null || settingsSv == null) return;
+        fillSettings(settingsDlg, settingsSv);
+        settingsSv.scrollTo(0, 0);
+        CardMotion.rise(settingsSv);
     }
 
     Dialog settingsDlg;
@@ -5686,13 +5704,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         sv.addView(col);
 
         TextView app = new TextView(this);
-        app.setText("FENÊTRES · Made by Ludwig Stephan Toussaint");
+        app.setText(settingsCat == null ? "FENÊTRES · Made by Ludwig Stephan Toussaint" : "SETTINGS");
         app.setTextColor(Color.WHITE);
         app.setTextSize(14);
         app.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         col.addView(app);
         TextView title = new TextView(this);
-        title.setText("settings");
+        title.setText(settingsCat == null ? "settings" : settingsCat);
         title.setTextColor(Color.WHITE);
         title.setTextSize(46);
         title.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
@@ -5700,6 +5718,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         col.addView(title);
 
         final Runnable refresh = () -> fillSettings(dlg, sv);
+
+        if (settingsCat == null) {
+            for (SettingsGroups.Group g : SettingsGroups.GROUPS) {
+                final String name = g.getName();
+                settingsRow(col, name, g.getSummary(), 0, () -> openSettingsCategory(name));
+            }
+        }
 
         settingsItem(col, "colour from album cover", albumAccent
                 ? "on, tiles take the colour of the song playing" : "off, tiles keep your accent", 0, () -> {
@@ -6371,6 +6396,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     void settingsItem(LinearLayout col, String title, String value, int swatch, final Runnable action) {
+        // only the settings of the open category (the first page lists the categories)
+        if (!SettingsGroups.shows(settingsCat, title)) return;
+        settingsRow(col, title, value, swatch, action);
+    }
+
+    void settingsRow(LinearLayout col, String title, String value, int swatch, final Runnable action) {
         LinearLayout item = new LinearLayout(this);
         item.setGravity(Gravity.CENTER_VERTICAL);
         item.setPadding(0, dp(10), 0, dp(10));
