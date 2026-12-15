@@ -3830,6 +3830,14 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), tile, null)) return;
                 }
             }
+            if (ClockFace.dateTapped()) {
+                // tap the date: Google Calendar (Ludwig)
+                Intent cal = CalendarApp.launchIntent(this);
+                launchGlyph = glyphFor(cal.getComponent() != null ? cal.getComponent().getPackageName() : cal.getPackage(), tile);
+                boolean ok = startFrom(cal, tile, null);
+                launchGlyph = null;
+                if (ok) return;
+            }
             if (ClockFace.weatherTapped()) {
                 // tap the weather: Fenêtres' own forecast page (Ludwig), never the phone's weather app
                 Forecast.show(this);

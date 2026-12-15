@@ -47,6 +47,26 @@ object ClockFace {
         return hit
     }
 
+    /** When a finger last came down on the date of a clock face. */
+    private var dateDownAt = 0L
+
+    /** The tap that just happened on the clock tile was on the date: open the calendar. */
+    @JvmStatic
+    fun dateTapped(): Boolean {
+        val hit = android.os.SystemClock.uptimeMillis() - dateDownAt < 1500L
+        dateDownAt = 0L
+        return hit
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun watchDate(v: View) {
+        v.setOnTouchListener { _, ev ->
+            if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) dateDownAt = android.os.SystemClock.uptimeMillis()
+            else if (ev.actionMasked == android.view.MotionEvent.ACTION_CANCEL) dateDownAt = 0L
+            false
+        }
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     private fun watchWeather(v: View) {
         // only notes the touch; the tile still gets it (tap, tilt, hold to edit)
@@ -129,6 +149,7 @@ object ClockFace {
                 val dlp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.END)
                 dlp.setMargins(side, 0, side, edge)
                 addView(date, dlp)
+                watchDate(date)
                 val row = LinearLayout(act)
                 row.gravity = Gravity.CENTER_VERTICAL
                 val g = (th * 0.15f).toInt()
@@ -174,6 +195,7 @@ object ClockFace {
                 val dlp = FrameLayout.LayoutParams(leftW, (dMax * 1.3f).toInt(), Gravity.BOTTOM or Gravity.START)
                 dlp.setMargins(pad, 0, 0, padV)
                 addView(date, dlp)
+                watchDate(date)
 
                 val col = LinearLayout(act)
                 col.orientation = LinearLayout.VERTICAL
