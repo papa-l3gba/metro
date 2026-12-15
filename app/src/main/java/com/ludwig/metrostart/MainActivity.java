@@ -4366,7 +4366,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (key.equals(PHOTOS)) return "photos";
         if (key.equals(SYSTEM)) return "battery & volume";
         if (key.equals(PEOPLE)) return "people";
-        if (key.equals(ME)) return "me";
+        if (key.equals(ME)) return "notifications";
         if (SportTile.INSTANCE.isTeam(key)) return SportTile.INSTANCE.title(this, key);
         if (WidgetTiles.isWidget(key)) return WidgetTiles.INSTANCE.title(this, key);
         if (isFolder(key)) return folderName(key);
@@ -6109,8 +6109,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         });
         settingsItem(col, "widget tile", "put any android widget in a wide or large tile. tap to add", 0, () ->
                 WidgetTiles.INSTANCE.pick(this));
-        settingsItem(col, "me tile", isPinned(ME) ? "pinned to start. tap to remove it"
-                : "your newest notifications, flipping. tap to pin", 0, () -> {
+        settingsItem(col, "notifications tile", isPinned(ME) ? "pinned to start. tap to remove it"
+                : "your newest notifications. tap to pin", 0, () -> {
             if (isPinned(ME)) {
                 for (int i = pins.size() - 1; i >= 0; i--) if (pins.get(i).key.equals(ME)) pins.remove(i);
                 savePins();
