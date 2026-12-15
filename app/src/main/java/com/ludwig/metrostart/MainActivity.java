@@ -3829,14 +3829,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 }
             }
             if (ClockFace.weatherTapped()) {
-                // tap the weather: the phone's weather app (Samsung Weather, Ludwig), else our forecast
-                Intent wx = WeatherApp.launchIntent(this);
-                if (wx != null) {
-                    launchGlyph = glyphFor(wx.getComponent() != null ? wx.getComponent().getPackageName() : wx.getPackage(), tile);
-                    boolean ok = startFrom(wx, tile, null);
-                    launchGlyph = null;
-                    if (ok) return;
-                }
+                // tap the weather: Fenêtres' own forecast page (Ludwig), never the phone's weather app
                 Forecast.show(this);
                 return;
             }
