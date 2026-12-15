@@ -3839,8 +3839,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 if (ok) return;
             }
             if (ClockFace.weatherTapped()) {
-                // tap the weather: Fenêtres' own forecast page (Ludwig), never the phone's weather app
-                Forecast.show(this);
+                // tap the weather: Samsung Weather, same as the weather tile (Ludwig); forecast page only if no weather app
+                WeatherTile.tap(this, tile);
                 return;
             }
             // open the clock app exactly like its app tile: never through the alarms intent,
