@@ -481,7 +481,7 @@ object YtSubs {
             title.ellipsize = TextUtils.TruncateAt.END
             title.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             title.setShadowLayer(6f, 0f, 1f, 0xCC000000.toInt())
-            title.maxLines = 2
+            title.maxLines = 3
             col.addView(title)
             sub.setTextColor(0xCCFFFFFF.toInt())
             sub.textSize = if (big) 12f else 10f
@@ -507,6 +507,7 @@ object YtSubs {
         fun fill(v: Video, width: Int) {
             videoId = v.id
             title.text = v.title
+            TextFit.lines(title, 3) // the whole title, never "..." (Ludwig)
             sub.text = listOf(v.channel, ago(v.at)).filter { it.isNotBlank() }.joinToString(" · ")
             img.setImageBitmap(null)
             val want = v.id
