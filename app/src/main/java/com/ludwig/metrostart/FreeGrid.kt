@@ -253,6 +253,34 @@ object FreeGrid {
 
     // ---------------------------------------------------------------- storage
 
+    /**
+     * Gives [key] the spot [rowsDown] rows under [under] (same column) and anchors it, so the
+     * tiles already there slide down instead of it landing at the end. Does nothing if [under]
+     * has no saved spot. Never throws.
+     */
+    @JvmStatic
+    fun placeUnder(sp: SharedPreferences, key: String, under: String, rowsDown: Int) {
+        runCatching {
+            val s = sp.getString(PREF, null) ?: return
+            val hash = s.indexOf('#')
+            if (hash < 0) return
+            var spot: IntArray? = null
+            for (part in s.substring(hash + 1).split(';')) {
+                val b = part.lastIndexOf('|')
+                if (b <= 0) continue
+                val a = part.lastIndexOf('|', b - 1)
+                if (a <= 0 || part.substring(0, a) != under) continue
+                val r = part.substring(a + 1, b).toIntOrNull() ?: continue
+                val c = part.substring(b + 1).toIntOrNull() ?: continue
+                spot = intArrayOf(r + rowsDown, c)
+            }
+            val p = spot ?: return
+            val tail = if (s.endsWith(";") || s.endsWith("#")) "" else ";"
+            sp.edit().putString(PREF, s + tail + key + "|" + p[0] + "|" + p[1] + ";").apply()
+            anchorNext(key)
+        }
+    }
+
     private fun load(sp: SharedPreferences, cols: Int) {
         val stored = sp.getString(PREF, null)
         if (loadedCols == cols && stored == saved) return // a restored backup brings new spots

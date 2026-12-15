@@ -1281,6 +1281,28 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
             sp.edit().putBoolean("clockNotifSeeded2", true).apply();
         }
+        // Ludwig (Dec 15, later): no notifications on the clock tile, only calls; the Me tile the
+        // step above unpinned comes back once, full row, right under the clock
+        if (!sp.getBoolean("meBack3", false)) {
+            try {
+                if (sp.getBoolean("clockNotifSeeded2", false) && !isPinned(ME) && isPinned(CLOCK)) {
+                    int at = 0;
+                    char clockSize = 'f';
+                    for (int i = 0; i < pins.size(); i++) {
+                        if (pins.get(i).key.equals(CLOCK)) {
+                            at = i + 1;
+                            clockSize = pins.get(i).size;
+                        }
+                    }
+                    pins.add(Math.min(at, pins.size()), new Pin(ME, 'f'));
+                    FreeGrid.placeUnder(sp, ME, CLOCK, TileGrid.INSTANCE.spanH(clockSize));
+                    savePins();
+                }
+            } catch (Exception e) {
+                CrashGuard.record("me tile back", e);
+            }
+            sp.edit().putBoolean("meBack3", true).apply();
+        }
         // The separate time/weather/sun tile (build of 8 Dec) is gone: the clock tile has all of it
         // (Ludwig: two clock tiles, remove the new one)
         for (int i = pins.size() - 1; i >= 0; i--) {
@@ -6122,8 +6144,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             refresh.run();
         });
         settingsItem(col, "clock tile", ClockNotif.on(sp)
-                ? "notifications, weather when there are none. tap for the old clock"
-                : "the old clock. tap to make it the notification tile", 0, () -> {
+                ? "shows your call while you're on the phone. tap for the plain clock"
+                : "the plain clock. tap to show your calls on it", 0, () -> {
             boolean notif = !ClockNotif.on(sp);
             ClockNotif.setClassic(sp, !notif);
             for (Pin p : pins) {
