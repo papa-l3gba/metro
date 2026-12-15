@@ -70,6 +70,11 @@ object MeTile {
     @JvmStatic
     fun tap(act: MainActivity, tile: View) {
         val wx = findTileView(tile)?.weather == true
+        // the clock tile shows only calls (Ludwig): everything else opens the weather
+        if (wx && NotifStore.call == null) {
+            WeatherTile.tap(act, tile)
+            return
+        }
         if (!NotifStore.connected()) {
             if (wx) {
                 WeatherTile.tap(act, tile)
@@ -112,7 +117,7 @@ object MeTile {
         val slop = android.view.ViewConfiguration.get(act).scaledTouchSlop
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                tracking = NotifStore.call == null && NotifStore.feed().isNotEmpty()
+                tracking = !v.weather && NotifStore.call == null && NotifStore.feed().isNotEmpty()
                 dragging = false
                 if (!tracking) return false
                 downX = ev.rawX
@@ -423,6 +428,9 @@ object MeTile {
 
         private val step = Runnable { advance() }
 
+        /** The clock tile never shows notifications, only a call (Ludwig, Dec 15). */
+        private fun feed(): List<NotifStore.Item> = if (weather) emptyList() else NotifStore.feed()
+
         /** After you swipe, clear or start a reply, the tile holds still for a while. */
         private var holdUntil = 0L
 
@@ -487,7 +495,7 @@ object MeTile {
 
         /** Next (1) or previous (-1) notification; from the first one, back goes to the front. */
         private fun swipe(dir: Int): Boolean {
-            val list = NotifStore.feed()
+            val list = feed()
             if (list.isEmpty()) return false
             // notifications first, newest first, then the quote as the last page
             val target = when {
@@ -581,7 +589,7 @@ object MeTile {
 
         /** The notification on the tile right now, or null on the quote. */
         fun current(): NotifStore.Item? {
-            val list = NotifStore.feed()
+            val list = feed()
             if (shownIdx < 0) return null // the front, or a call
             val p = shownView as? NotifPage ?: return null
             return list.firstOrNull { it.key == p.key }
@@ -590,10 +598,10 @@ object MeTile {
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
             NotifStore.watch(watcher)
-            newestKey = NotifStore.feed().firstOrNull()?.key
+            newestKey = feed().firstOrNull()?.key
             updateCount()
             if (NotifStore.call != null) showCall(false)
-            else if (NotifStore.feed().isNotEmpty()) show(0, false)
+            else if (feed().isNotEmpty()) show(0, false)
             else show(-1, false)
         }
 
@@ -649,7 +657,7 @@ object MeTile {
                 return
             }
             if (shownIdx == -2) ticker.removeCallbacks(callTick)
-            val list = NotifStore.feed()
+            val list = feed()
             val newest = list.firstOrNull()?.key
             val dd = dropDir
             if (dd != 0 && shownIdx >= 0 && current() == null) {
@@ -674,7 +682,7 @@ object MeTile {
         private fun advance() {}
 
         private fun show(idx: Int, animate: Boolean, dir: Int = 0, from: Int = 0) {
-            val list = NotifStore.feed()
+            val list = feed()
             val nxt: View = if (idx == -2) callPage else if (idx < 0) front else {
                 val item = list.getOrNull(idx) ?: return
                 flip = 1 - flip
