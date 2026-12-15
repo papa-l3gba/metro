@@ -3806,10 +3806,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             WeatherTile.tap(this, tile);
             return;
         }
-        if (pin.key.equals(CLOCK) && ClockNotif.on(sp)) {
-            MeTile.tap(this, tile); // notification, call, or the weather card
+        if (pin.key.equals(CLOCK) && ClockNotif.on(sp) && NotifStore.INSTANCE.getCall() != null) {
+            MeTile.tap(this, tile); // on a call: back to the call
             return;
         }
+        // otherwise the clock tile taps like it always did (Ludwig): the clock app, or the
+        // forecast when the weather part was tapped
         if (pin.key.equals(CLOCK) && !weather.hasPlace()) {
             showCityPicker(); // the clock shows the weather: pick the city first
             return;
@@ -3827,6 +3829,14 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                     if (startFrom(new Intent(Intent.ACTION_VIEW, day)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), tile, null)) return;
                 }
+            }
+            if (ClockFace.dateTapped()) {
+                // tap the date: Google Calendar (Ludwig)
+                Intent cal = CalendarApp.launchIntent(this);
+                launchGlyph = glyphFor(cal.getComponent() != null ? cal.getComponent().getPackageName() : cal.getPackage(), tile);
+                boolean ok = startFrom(cal, tile, null);
+                launchGlyph = null;
+                if (ok) return;
             }
             if (ClockFace.weatherTapped()) {
                 // tap the weather: Fenêtres' own forecast page (Ludwig), never the phone's weather app

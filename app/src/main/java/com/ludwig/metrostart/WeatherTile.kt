@@ -40,12 +40,20 @@ object WeatherTile {
         return arrayOf(faces.front, faces.back)
     }
 
-    /** Tap: Fenêtres' own forecast page (Ludwig: never the phone's weather app). */
+    /** Tap: the phone's weather app (Samsung Weather), else Fenêtres' own forecast. */
     @JvmStatic
     fun tap(act: MainActivity, tile: View?) {
         if (!act.weather.hasPlace()) {
             act.showCityPicker()
             return
+        }
+        val wx = WeatherApp.launchIntent(act)
+        if (wx != null) {
+            val pkg = wx.component?.packageName ?: wx.`package`
+            act.launchGlyph = if (pkg != null && tile != null) runCatching { act.glyphFor(pkg, tile) }.getOrNull() else null
+            val ok = runCatching { act.startFrom(wx, tile, null) }.getOrDefault(false)
+            act.launchGlyph = null
+            if (ok) return
         }
         Forecast.show(act)
     }
