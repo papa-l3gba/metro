@@ -66,6 +66,7 @@ object ClockFace {
     fun refresh() {
         shown.removeAll { it.get() == null }
         shown.forEach { it.get()?.update() }
+        WeatherFace.refreshAll() // the clock tile's weather card (notification tile mode)
     }
 
     /** Sunrise and sunset (epoch ms) for [date] at [lat], [lon], or null on polar days and nights. */

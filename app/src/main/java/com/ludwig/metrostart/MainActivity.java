@@ -1210,7 +1210,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         String s = sp.getString("pins", null);
         if (s == null) {
             defaultPins();
-            sp.edit().putBoolean("musicSeeded", true).putBoolean("weatherSeeded", true).apply();
+            // the clock tile is the big notification tile now (Ludwig, Dec 15)
+            for (Pin p : pins) if (p.key.equals(CLOCK) && ClockNotif.on(sp)) p.size = 'l';
+            sp.edit().putBoolean("musicSeeded", true).putBoolean("weatherSeeded", true)
+                    .putBoolean("clockNotifSeeded", true).apply();
             savePins();
             return;
         }
@@ -1254,6 +1257,24 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
             sp.edit().putBoolean("meSeeded2", true).apply();
             savePins();
+        }
+        // The clock tile became the big notification tile (Ludwig, Dec 15: "use it huge"): once,
+        // it grows to large and keeps its spot; everything else stays where it is
+        if (!sp.getBoolean("clockNotifSeeded", false)) {
+            try {
+                if (ClockNotif.on(sp)) {
+                    for (Pin p : pins) {
+                        if (p.key.equals(CLOCK) && p.size != 'l') {
+                            p.size = 'l';
+                            FreeGrid.anchorNext(CLOCK);
+                        }
+                    }
+                }
+                savePins();
+            } catch (Exception e) {
+                CrashGuard.record("clock tile upgrade", e);
+            }
+            sp.edit().putBoolean("clockNotifSeeded", true).apply();
         }
         // The separate time/weather/sun tile (build of 8 Dec) is gone: the clock tile has all of it
         // (Ludwig: two clock tiles, remove the new one)
@@ -1417,7 +1438,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 CrashGuard.record("tile " + pin.key, e);
                 t = plainTile(pin);
             }
-            if (pin.key.equals(CLOCK) || pin.key.equals(MUSIC) || pin.key.equals(SYSTEM) || haPages.size() > haBefore) {
+            if ((pin.key.equals(CLOCK) && !ClockNotif.on(sp)) || pin.key.equals(MUSIC) || pin.key.equals(SYSTEM) || haPages.size() > haBefore) {
                 // compact info tiles on the smaller 6 and 8 column grids
                 TileGrid.INSTANCE.scaleText(t, textK);
             }
@@ -1449,7 +1470,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
      * as it is). Only when it spans the whole row, so everything under it just moves down.
      */
     int clockExtra(Pin pin) {
-        return pin.key.equals(CLOCK) && spanW(pin) >= cols ? Math.round(unit * 0.75f) : 0;
+        return pin.key.equals(CLOCK) && !ClockNotif.on(sp) && spanW(pin) >= cols ? Math.round(unit * 0.75f) : 0;
     }
 
     /** Places tiles on the grid in pin order. Tiles sit at translationX/Y so moves can animate. */
@@ -1605,7 +1626,14 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         t.setOutlineProvider(glass || modern ? rounded() : ViewOutlineProvider.BOUNDS);
         t.setClipToOutline(true);
 
-        if (pin.key.equals(CLOCK)) {
+        if (pin.key.equals(CLOCK) && ClockNotif.on(sp)) {
+            // the clock tile is the big notification tile, a weather card when there's nothing
+            clockTime = null;
+            clockWx = null;
+            clockWxIcon = null;
+            clockNext = null;
+            MeTile.build(this, t, pin.size, tw, th, true);
+        } else if (pin.key.equals(CLOCK)) {
             buildClockTile(t, pin, tw, th);
         } else if (pin.key.equals(MUSIC)) {
             buildMusicTile(t, pin, tw, th);
@@ -3611,7 +3639,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
 
         // Me tile: swipe sideways through your notifications (tableau launcher style)
-        if (pin.key.equals(ME) && MeTile.touch(this, v, ev)) return true;
+        if ((pin.key.equals(ME) || (pin.key.equals(CLOCK) && ClockNotif.on(sp))) && MeTile.touch(this, v, ev)) return true;
 
         // Music tile: swipe the cover sideways to skip songs. The cover stays still under the finger,
         // then the song change plays the same slide as the buttons. No tilt, no bounce, no paging.
@@ -3771,6 +3799,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         View tile = tileViews.get(pin);
         if (pin.key.equals(WeatherTile.KEY)) {
             WeatherTile.tap(this, tile);
+            return;
+        }
+        if (pin.key.equals(CLOCK) && ClockNotif.on(sp)) {
+            MeTile.tap(this, tile); // notification, call, or the weather card
             return;
         }
         if (pin.key.equals(CLOCK) && !weather.hasPlace()) {
@@ -4282,7 +4314,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** Large (4x4) is for app tiles, photos, folders, people and widgets; the clock and music cards stay wide. */
     boolean canBeLarge(Pin pin) {
-        return !pin.key.equals(CLOCK) && !pin.key.equals(MUSIC) && !pin.key.equals(SYSTEM);
+        return (!pin.key.equals(CLOCK) || ClockNotif.on(sp)) && !pin.key.equals(MUSIC) && !pin.key.equals(SYSTEM);
     }
 
     void removeBadges(FrameLayout t) {
@@ -6082,6 +6114,22 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 pinSpecial(ME, 'm');
                 if (!np.hasAccess()) openListenerSettings();
             }
+            refresh.run();
+        });
+        settingsItem(col, "clock tile", ClockNotif.on(sp)
+                ? "notifications, weather when there are none. tap for the old clock"
+                : "the old clock. tap to make it the notification tile", 0, () -> {
+            boolean notif = !ClockNotif.on(sp);
+            ClockNotif.setClassic(sp, !notif);
+            for (Pin p : pins) {
+                // the old clock can't be large: it goes back to wide
+                if (p.key.equals(CLOCK) && !notif && p.size == 'l') {
+                    p.size = 'w';
+                    FreeGrid.anchorNext(CLOCK);
+                }
+            }
+            savePins();
+            rebuildStart();
             refresh.run();
         });
         settingsItem(col, "my teams tile", "all your teams: next matches and live scores. tap to pin", 0,
