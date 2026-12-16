@@ -2254,7 +2254,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             // then the same black gutter as between app tiles, then the info panel.
             tile.setBackgroundColor(Color.TRANSPARENT);
             paintTile(musicArt, colorFor(pin.key));
-            if (glass || modern) {
+            if (glass || modern || NothingLook.getEnabled()) { // the cover follows the tile style (Ludwig)
                 musicArt.setOutlineProvider(rounded());
                 musicArt.setClipToOutline(true);
             }
