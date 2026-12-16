@@ -89,7 +89,8 @@ class DotScreen(ctx: Context, val cols: Int, val rows: Int) : View(ctx) {
 
     companion object {
         const val ON: Int = Color.WHITE
-        val RED: Int = 0xFFD71921.toInt()
+        /** The nothing accent (red unless another colour was picked). */
+        val RED: Int get() = NothingLook.RED
 
         private const val GLYPHS = 59 // ' ' (0x20) .. 'Z' (0x5A)
 
