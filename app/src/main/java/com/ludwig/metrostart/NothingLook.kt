@@ -46,8 +46,26 @@ object NothingLook {
     @JvmStatic
     fun r(px: Float): Float = if (square) 0f else px
 
-    /** Nothing's red, for counts and the dot before the date. */
-    const val RED = 0xFFD71921.toInt()
+    /** Nothing's own red: the accent until Ludwig picks another one. */
+    const val DEFAULT_RED = 0xFFD71921.toInt()
+
+    /**
+     * The nothing style's accent, for counts, the dot before the date, the clock's separators and
+     * every page's highlights. Red unless another colour was picked (pref "nothingAccent").
+     */
+    @JvmField
+    var RED = DEFAULT_RED
+
+    /** Picks the nothing accent; null goes back to Nothing's red. */
+    @JvmStatic
+    fun setAccent(sp: SharedPreferences?, c: Int?) {
+        RED = c ?: DEFAULT_RED
+        runCatching {
+            val e = sp?.edit() ?: return@runCatching
+            if (c == null) e.remove("nothingAccent") else e.putInt("nothingAccent", c)
+            e.apply()
+        }
+    }
 
     /** The highlight colour: the nothing style's red while it is on, else [normal]. */
     @JvmStatic
@@ -69,6 +87,9 @@ object NothingLook {
         enabled = runCatching { p.getBoolean("nothing", false) }.getOrDefault(false)
         light = enabled && runCatching { p.getBoolean("nothingLight", false) }.getOrDefault(false)
         square = enabled && runCatching { p.getBoolean("nothingSquare", false) }.getOrDefault(false)
+        // old data has no pick (or a wrong type): Nothing's red
+        RED = runCatching { if (p.contains("nothingAccent")) p.getInt("nothingAccent", DEFAULT_RED) else DEFAULT_RED }
+            .getOrDefault(DEFAULT_RED)
     }
 
     private fun fonts(v: View) {

@@ -5911,6 +5911,26 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
             refresh.run();
         });
+        if (NothingLook.getEnabled()) {
+            // the nothing styles have their own accent (red by default), picked here (Ludwig)
+            final boolean picked = sp.contains("nothingAccent");
+            settingsItem(col, "accent colour", picked ? "nothing style accent. tap to change" : "nothing red. tap to change",
+                    NothingLook.RED, () -> {
+                        pickerDefaultName = "red";
+                        pickerDefaultFill = NothingLook.DEFAULT_RED;
+                        try {
+                            showColorPicker("accent colour", true, NothingLook.RED, c -> {
+                                NothingLook.setAccent(sp, c);
+                                rebuildStart();
+                                CrashGuard.safe("app list", this::rebuildAll);
+                                refresh.run();
+                            });
+                        } finally {
+                            pickerDefaultName = null;
+                            pickerDefaultFill = null;
+                        }
+                    });
+        } else
         settingsItem(col, "accent colour", you ? "from your wallpaper. picking one turns material you off" : "tap to change",
                 sp.getInt("accent", PALETTE[5]), () ->
                 showColorPicker("accent colour", false, c -> {
