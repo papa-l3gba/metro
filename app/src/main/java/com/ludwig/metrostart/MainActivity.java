@@ -1979,7 +1979,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         // round light button in the corner: opens the home controls card (Ludwig, Dec 16)
         if (pin.size != 's') {
             try {
-                HaControls.DeviceIcon bulb = new HaControls.DeviceIcon(this, HaControls.Kind.LIGHT,
+                // a house, not a bulb: it controls the whole home (Ludwig); its window glows while a light is on
+                HaControls.DeviceIcon bulb = new HaControls.DeviceIcon(this, HaControls.Kind.HOME,
                         NothingLook.INSTANCE.accentOr(Color.WHITE));
                 bulb.setClickable(true);
                 bulb.setContentDescription("home controls");
@@ -1995,6 +1996,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
     }
 
+    final Runnable haRefresh = () -> {
+        haAt = 0;
+        haBusy = false;
+        updateHome(true);
+    };
+
     boolean haLightsOn() {
         if (haState == null) return false;
         for (HaFacts.Fact f : haState.getFacts()) {
@@ -2005,6 +2012,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** Lights, fans and locks with on/off buttons, from the Home Assistant tile's round button. */
     void openHomeControls() {
+        openHomeControls(false);
+    }
+
+    void openHomeControls(boolean choose) {
         if (!HomeAssistant.configured(this)) {
             askHomeAssistant();
             return;
@@ -2013,9 +2024,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         View card;
         try {
             card = HaControls.INSTANCE.card(this, NothingLook.INSTANCE.accentOr(accent), () -> {
-                haAt = 0;
-                updateHome(true);
-            });
+                // the tile reads again a moment after the last tap, once the devices have reported back
+                handler.removeCallbacks(haRefresh);
+                handler.postDelayed(haRefresh, 1500);
+            }, choose);
         } catch (Exception e) {
             Toast.makeText(this, "couldn't open home controls", Toast.LENGTH_SHORT).show();
             return;
@@ -2180,6 +2192,16 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 refreshSettings();
             });
             col.addView(off);
+            TextView pick = new TextView(this);
+            pick.setText("choose home devices");
+            pick.setTextColor(Color.WHITE);
+            pick.setTextSize(16);
+            pick.setPadding(0, dp(14), 0, 0);
+            pick.setOnClickListener(v -> {
+                dlg.dismiss();
+                openHomeControls(true);
+            });
+            col.addView(pick);
         }
         showOverlay(dlg, col);
         url.requestFocus();
