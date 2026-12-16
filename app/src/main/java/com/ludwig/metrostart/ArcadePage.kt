@@ -173,7 +173,7 @@ object ArcadePage {
         s.hint = hint
         s.best = best
         s.body.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        val r = GameRunner(s.act, g, screen, prefs) { gg -> update(s, gg) }
+        val r = GameRunner(s.act, g, screen, prefs, onUpdate = { gg -> update(s, gg) })
         s.runner = r
         r.wire { true }
         r.start()
