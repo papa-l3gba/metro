@@ -1467,6 +1467,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         clockDay = clockBigDate = clockMonth = null;
         calList = null;
         haPages.clear();
+        haBulbs.clear();
         wxTemp = wxCity = wxDesc = wxHiLo = null;
         wxIcon = null;
         musicArtFull = null;
@@ -1951,6 +1952,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     final List<HaPage> haPages = new ArrayList<>();
+    final List<HaControls.DeviceIcon> haBulbs = new ArrayList<>(); // tile buttons: glow while a light is on
     HaFacts.Snapshot haState;
     int haCursor;           // next fact to show; survives tile rebuilds so it never restarts on doors
     long haAt;
@@ -1974,6 +1976,51 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         l.pages = new View[]{front, a, b};
         l.nextAt = firstSlide();
         lives.add(l);
+        // round light button in the corner: opens the home controls card (Ludwig, Dec 16)
+        if (pin.size != 's') {
+            try {
+                HaControls.DeviceIcon bulb = new HaControls.DeviceIcon(this, HaControls.Kind.LIGHT,
+                        NothingLook.INSTANCE.accentOr(Color.WHITE));
+                bulb.setClickable(true);
+                bulb.setContentDescription("home controls");
+                bulb.setOnClickListener(v -> openHomeControls());
+                bulb.set(haLightsOn(), false);
+                FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(dp(34), dp(34), Gravity.TOP | Gravity.END);
+                blp.setMargins(0, dp(6), dp(6), 0);
+                t.addView(bulb, blp);
+                haBulbs.add(bulb);
+            } catch (Exception ignored) {
+                // the tile keeps working without its button
+            }
+        }
+    }
+
+    boolean haLightsOn() {
+        if (haState == null) return false;
+        for (HaFacts.Fact f : haState.getFacts()) {
+            if (f.getKey().equals("lights") && !f.getCount().equals("0")) return true;
+        }
+        return false;
+    }
+
+    /** Lights, fans and locks with on/off buttons, from the Home Assistant tile's round button. */
+    void openHomeControls() {
+        if (!HomeAssistant.configured(this)) {
+            askHomeAssistant();
+            return;
+        }
+        final Dialog dlg = newOverlay();
+        View card;
+        try {
+            card = HaControls.INSTANCE.card(this, NothingLook.INSTANCE.accentOr(accent), () -> {
+                haAt = 0;
+                updateHome(true);
+            });
+        } catch (Exception e) {
+            Toast.makeText(this, "couldn't open home controls", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        showOverlay(dlg, card);
     }
 
     FrameLayout haPage(Pin pin, int th) {
@@ -2024,6 +2071,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 // keep showing the last good reading if the server can't be reached for a moment
                 if (st.getError() == null || haState == null || haState.getError() != null) haState = st;
                 fillHome();
+                boolean lit = haLightsOn();
+                for (HaControls.DeviceIcon bulb : haBulbs) bulb.set(lit, true);
             });
         });
     }
