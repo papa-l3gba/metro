@@ -80,6 +80,8 @@ class PlayBars(c: Context) : View(c) {
         val step = w / n
         val bw = step * 0.62f
         val r = bw / 2f
+        // the accent (the picked nothing accent in the nothing styles), white if the tile is that colour
+        paint.color = EqColor.pick(this)
         for (i in 0 until n) {
             val bh = (h * level[i]).coerceAtLeast(bw)
             val x = i * step + (step - bw) / 2f
