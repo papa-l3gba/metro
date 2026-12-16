@@ -38,6 +38,14 @@ object NothingLook {
     @JvmStatic
     var light = false
 
+    /** Nothing colours and fonts with flat rectangular Windows tiles (no round corners). */
+    @JvmStatic
+    var square = false
+
+    /** A corner radius, or 0 for the rectangular variant. */
+    @JvmStatic
+    fun r(px: Float): Float = if (square) 0f else px
+
     /** Nothing's red, for counts and the dot before the date. */
     const val RED = 0xFFD71921.toInt()
 
@@ -56,6 +64,7 @@ object NothingLook {
         val p = sp ?: return
         enabled = runCatching { p.getBoolean("nothing", false) }.getOrDefault(false)
         light = enabled && runCatching { p.getBoolean("nothingLight", false) }.getOrDefault(false)
+        square = enabled && runCatching { p.getBoolean("nothingSquare", false) }.getOrDefault(false)
     }
 
     private fun fonts(v: View) {
@@ -88,7 +97,7 @@ object NothingLook {
 
     @JvmStatic
     fun tile(radius: Float): GradientDrawable = GradientDrawable().apply {
-        cornerRadius = radius
+        cornerRadius = r(radius)
         setColor(tileColor())
     }
 
