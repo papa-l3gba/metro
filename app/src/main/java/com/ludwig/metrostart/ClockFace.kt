@@ -381,7 +381,8 @@ object ClockFace {
             val now = Date()
             val lc = Locale.getDefault()
             val clock = SimpleDateFormat(if (DateFormat.is24HourFormat(act)) "HH:mm" else "h:mm", lc)
-            time.text = if (nothing && medium) clock.format(now).replace(":", "\n") else clock.format(now)
+            time.text = if (nothing) NothingAccent.time(if (medium) clock.format(now).replace(":", "\n") else clock.format(now))
+            else clock.format(now)
             // "Tuesday, December 8" (no year, like Samsung's widgets), in the phone's own language
             date.text = if (nothing) SimpleDateFormat("EEE d MMM", lc).format(now)
             else if (medium) SimpleDateFormat("EEE d MMM", lc).format(now)
@@ -402,7 +403,7 @@ object ClockFace {
                 }
                 else -> {
                     icon.setType(Weather.icon(w.code(), w.isDay()))
-                    temp.text = "${w.temp()}°"
+                    temp.text = if (nothing) NothingAccent.temp("${w.temp()}°") else "${w.temp()}°"
                     desc.text = if (nothing) NothingAccent.weather(Weather.describe(w.code()), "${w.high()}°", "${w.low()}°")
                     else "${Weather.describe(w.code())} · ${w.high()}° / ${w.low()}°"
                 }
