@@ -187,7 +187,7 @@ object MusicPage {
         val next = Icon(act, Icon.NEXT, RoundIcon.PAD)
         val bGap = ((artSize + dp(8) - 3 * bs) / 2).coerceIn(dp(12), dp(60))
         for ((i, b) in listOf(prev, play, next).withIndex()) {
-            RoundIcon.ring(b)
+            if (b === play) RoundIcon.redPlay(b) else RoundIcon.ring(b)
             val lp = LinearLayout.LayoutParams(bs, bs)
             if (i > 0) lp.leftMargin = bGap
             btns.addView(b, lp)
