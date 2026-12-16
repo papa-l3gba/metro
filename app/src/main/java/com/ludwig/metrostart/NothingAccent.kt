@@ -45,9 +45,9 @@ object NothingAccent {
      * accent (Ludwig picked blue, so it follows the pick). Prev/next stay white. No-op elsewhere.
      */
     @JvmStatic
-    fun playButton(i: Icon?, round: Boolean) {
+    fun playButton(i: android.view.View?, round: Boolean) {
         if (!NothingLook.enabled) return
-        val b = i ?: return
+        val b = i as? Icon ?: return
         runCatching {
             b.setColor(NothingLook.RED)
             if (round) RoundIcon.ring(b, NothingLook.RED)
