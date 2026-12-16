@@ -179,8 +179,8 @@ object ClockFace {
                 val tlp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.START)
                 tlp.setMargins(pad, pad, 0, 0)
                 addView(time, tlp)
-                date.setTextSize(TypedValue.COMPLEX_UNIT_PX, th * 0.07f / k)
-                temp.setTextSize(TypedValue.COMPLEX_UNIT_PX, th * 0.09f / k)
+                date.setTextSize(TypedValue.COMPLEX_UNIT_PX, th * 0.1f / k)
+                temp.setTextSize(TypedValue.COMPLEX_UNIT_PX, th * 0.13f / k)
                 val wlp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.END)
                 wlp.setMargins(0, pad, pad, 0)
                 addView(temp, wlp)
@@ -192,28 +192,28 @@ object ClockFace {
                 val tlp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.START)
                 tlp.setMargins(pad, pad, 0, 0)
                 addView(time, tlp)
-                val dMax = (base * 0.1f).toInt().coerceAtLeast(2)
+                val dMax = (base * 0.15f).toInt().coerceAtLeast(2)
                 date.setTextSize(TypedValue.COMPLEX_UNIT_PX, dMax.toFloat())
                 val col = LinearLayout(act)
                 col.orientation = LinearLayout.VERTICAL
                 col.gravity = Gravity.END
                 val row = LinearLayout(act)
                 row.gravity = Gravity.CENTER_VERTICAL
-                val g = (base * 0.16f).toInt()
+                val g = (base * 0.22f).toInt()
                 row.addView(icon, LinearLayout.LayoutParams(g, g))
-                temp.setTextSize(TypedValue.COMPLEX_UNIT_PX, base * 0.16f / k)
+                temp.setTextSize(TypedValue.COMPLEX_UNIT_PX, base * 0.24f / k)
                 temp.setPadding(dp(6f), 0, 0, 0)
                 row.addView(temp)
                 col.addView(row, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
-                val sunW = (tw * 0.5f).toInt() - pad
-                desc.setTextSize(TypedValue.COMPLEX_UNIT_PX, base * 0.085f / k)
+                val sunW = (tw * 0.56f).toInt() - pad
+                desc.setTextSize(TypedValue.COMPLEX_UNIT_PX, base * 0.12f / k)
                 desc.alpha = 0.75f
                 desc.gravity = Gravity.END
                 desc.setSingleLine(true)
                 desc.maxWidth = sunW
                 desc.setPadding(0, dp(6f), 0, 0)
                 col.addView(desc, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
-                val sMax = (base * 0.08f).toInt().coerceAtLeast(2)
+                val sMax = (base * 0.11f).toInt().coerceAtLeast(2)
                 sunLine.alpha = 0.65f
                 sunLine.gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 sunLine.setSingleLine(true)
