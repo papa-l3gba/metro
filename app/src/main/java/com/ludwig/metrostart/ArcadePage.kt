@@ -130,7 +130,10 @@ object ArcadePage {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun play(s: Session, name: String) {
-        val g = Arcade.create(name) ?: return
+        // the grid is picked from the room the dot screen really has, so the game fills it
+        val dm = s.act.resources.displayMetrics
+        val room = Pair(dm.widthPixels - dp(s, 60), dm.heightPixels - dp(s, 210))
+        val g = Arcade.build(name, room.first.toFloat(), room.second.toFloat()) ?: return
         s.runner?.stop()
         s.body.removeAllViews()
         val col = LinearLayout(s.act)

@@ -176,7 +176,10 @@ object ArcadeTile {
             runner?.stop()
             header.visibility = View.VISIBLE
             holder.removeAllViews()
-            val g = Arcade.create(gameName) ?: Arcade.create("egg")
+            // the game's grid fits the room the tile really has under its bar (whole tile, any shape)
+            val w = (tw - pad).toFloat()
+            val hh = th - pad - 30f * d
+            val g = Arcade.build(gameName, w, hh) ?: Arcade.build("egg", w, hh)
             if (g == null) {
                 showDemo()
                 return
