@@ -30,7 +30,7 @@ object SettingsGroups {
             "weather city", "temperature", "calendar on the clock")),
         Group("backup", "back up and restore, google drive", setOf(
             "back up layout", "back up to Google Drive", "restore from Google Drive",
-            "share backup", "restore layout", "daily backup to Google Drive")),
+            "share backup", "restore layout")),
         Group("about & updates", "updates, default home app, about", setOf(
             "default home app", "check for updates", "about")),
     )

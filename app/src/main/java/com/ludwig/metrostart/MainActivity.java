@@ -498,11 +498,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         CrashGuard.safe("tiles in", this::animateTilesIn);
         if (safeMode) Toast.makeText(this, "Fenêtres opened in safe mode after a crash. Settings > last error", Toast.LENGTH_LONG).show();
 
-        CrashGuard.safe("screen state", () -> ScreenState.watch(this, on -> {
-            onScreenChanged(on);
-            return kotlin.Unit.INSTANCE;
-        }));
-
         pkgReceiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context c, Intent i) {
@@ -526,20 +521,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     @Override
     protected void onResume() {
         super.onResume();
-        lifeResumed = true;
+        resumed = true;
+        CrashGuard.safe("wake tiles", Wake::resumed); // tile timers that slept while Start was hidden start again
         // running steadily for 8 seconds means this start didn't crash
         handler.postDelayed(() -> CrashGuard.markStable(this, safeMode), 8000);
-        wakeUp();
-    }
-
-    /** Android resumed Start (the screen may still go off while it is): see onScreenChanged. */
-    boolean lifeResumed;
-
-    /** Start is on screen with the screen on: tiles run again. */
-    void wakeUp() {
-        resumed = true;
-        Wake.setLive(true);
-        CrashGuard.safe("wake tiles", Wake::resumed); // tile timers that slept while Start was hidden start again
         if (safeMode) return;
         CrashGuard.safe("resume", this::resumeStart);
         CrashGuard.safe("resume music", () -> {
@@ -585,7 +570,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             rebuildAll();
         }
         weather.refresh(false, this::updateWeather);
-        CrashGuard.safe("daily backup", () -> AutoBackup.maybeRun(this, sp, bg)); // once a day, quietly
         updateAgenda(true);
         updateHome(true);
         if (page == -1 && calPage != null) calPage.refresh(); // new events, or calendar access just allowed
@@ -595,23 +579,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     @Override
     protected void onPause() {
         super.onPause();
-        lifeResumed = false;
-        if (!resumed) return; // the screen went off first: already asleep
         resumed = false;
-        Wake.setLive(false);
         CrashGuard.safe("pause", this::pauseSteps);
-    }
-
-    /** Screen off: every live tile stops at once, even if Android keeps Start resumed. */
-    void onScreenChanged(boolean on) {
-        if (!on) {
-            if (!resumed) return;
-            resumed = false;
-            Wake.setLive(false);
-            CrashGuard.safe("screen off", this::pauseSteps);
-        } else if (lifeResumed && !resumed) {
-            wakeUp();
-        }
     }
 
     void pauseSteps() {
@@ -646,7 +615,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        ScreenState.stop(this);
         np.release();
         if (updateReceiver != null) {
             try {
@@ -2374,7 +2342,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             LinearLayout.LayoutParams nlp2 = new LinearLayout.LayoutParams(rd, rd);
             ctl.addView(roundControl(Icon.PREV, v -> np.prev()), plp);
             musicPlay = roundControl(Icon.PLAY, v -> np.playPause());
-            redPlay(musicPlay);
             musicPlay.setOnLongClickListener(v -> openMusicPage());
             ctl.addView(musicPlay, mlp);
             ctl.addView(roundControl(Icon.NEXT, v -> np.next()), nlp2);
@@ -2394,7 +2361,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                     Gravity.BOTTOM));
             musicPlay = roundControl(Icon.PLAY, v -> np.playPause());
-            redPlay(musicPlay);
             musicPlay.setOnLongClickListener(v -> openMusicPage());
             FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(dp(34), dp(34), Gravity.TOP | Gravity.END);
             rlp.setMargins(0, dp(6), dp(6), 0);
@@ -3419,12 +3385,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         return i;
     }
 
-    /** The music card's play button in red (Ludwig, Dec 16); the classic flat look gets a red glyph. */
-    void redPlay(Icon i) {
-        if (sp.getBoolean("roundMusicButtons", true)) RoundIcon.redPlay(i);
-        else i.setColor(NothingLook.RED);
-    }
-
     /** Long press on the music card's play button: the Windows Phone now playing page. */
     boolean openMusicPage() {
         if (editMode) return false;
@@ -3489,7 +3449,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         // while a song plays without its cover yet (song change), the square stays plain
         musicNote.setVisibility(musicIdle && musicArt.getDrawable() == null ? View.VISIBLE : View.GONE);
         if (musicScrim != null) musicScrim.setVisibility(art == null ? View.GONE : View.VISIBLE);
-        if (np.pkg() != null) sp.edit().putString("lastPlayer", np.pkg()).apply();
+        // only a player with a real song counts as the last player (an empty session never does)
+        if (!musicIdle && np.pkg() != null) sp.edit().putString("lastPlayer", np.pkg()).apply();
         if (musicTitle == null) {
             updateProgress(true);
             return;
@@ -3545,8 +3506,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     void openPlayer(View from) {
-        String pkg = np.pkg();
+        // an empty session (no song) doesn't count: open the app of the song the card shows
+        String pkg = np.title() != null ? np.pkg() : null;
         if (pkg == null) pkg = sp.getString("lastPlayer", null);
+        if (pkg == null) pkg = np.pkg();
         Intent i = pkg == null ? null : pm.getLaunchIntentForPackage(pkg);
         if (i == null) {
             for (AppEntry e : apps) {
@@ -4500,11 +4463,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     int colorFor(String key) {
         Integer c = customColors.get(key);
         if (c != null) return c;
-        return defaultColorFor(key);
-    }
-
-    /** The tile's colour in the current style when no colour was picked for it. */
-    int defaultColorFor(String key) {
         if (key.equals(CLOCK) || key.equals(MUSIC) || key.equals(WEATHER) || key.equals(WeatherTile.KEY) || key.equals(PHOTOS)
                 || key.equals(SYSTEM) || key.equals(PEOPLE) || key.equals(ME) || SportTile.INSTANCE.isTeam(key)
                 || WidgetTiles.isWidget(key) || isFolder(key) || key.equals(ArcadeTile.KEY)) {
@@ -4803,7 +4761,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
      */
     boolean wallInTile(String key) {
         if (key == null) return false;
-        if (customColors.containsKey(key)) return false; // a colour picked for the tile wins over the wallpaper
         if (key.equals(MUSIC) || key.equals(PHOTOS) || key.equals(ME) || key.equals(PEOPLE)) return false;
         if (SportTile.INSTANCE.isTeam(key) || WidgetTiles.isWidget(key)) return false;
         AppEntry e = byKey.get(key);
@@ -5619,20 +5576,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
             return;
         }
-        // every other style: "default" brings back the style's own colour for this tile
-        pickerDefaultName = "default";
-        int def = accent;
-        try {
-            def = defaultColorFor(key);
-        } catch (Exception ignored) {
-        }
-        pickerDefaultFill = def;
-        try {
-            showColorPicker(title + " colour", true, colorFor(key), cb);
-        } finally {
-            pickerDefaultName = null;
-            pickerDefaultFill = null;
-        }
+        showColorPicker(title + " colour", true, colorFor(key), cb);
     }
 
     String pickerDefaultName;
@@ -5816,9 +5760,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             if (c == null) {
                 TextView d = new TextView(this);
                 d.setText(pickerDefaultName != null ? pickerDefaultName : "auto");
-                // readable on the default swatch's own colour (dark text on light colours)
-                d.setTextColor(pickerDefaultFill == null ? Color.WHITE
-                        : NothingColors.inkFor(pickerDefaultFill) == NothingColors.INK_DARK ? 0xFF1A1A1A : Color.WHITE);
+                d.setTextColor(pickerDefaultFill != null ? NothingLook.ink() : Color.WHITE);
                 d.setTextSize(13);
                 d.setGravity(Gravity.CENTER);
                 GradientDrawable bd = new GradientDrawable();
@@ -6475,24 +6417,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 () -> DriveBackup.restore(this, REQ_RESTORE));
         settingsItem(col, "share backup", "send the backup file to any app", 0,
                 () -> DriveBackup.share(this, sp));
-        settingsItem(col, "daily backup to Google Drive", AutoBackup.summary(sp), 0, () -> {
-            if (!AutoBackup.isOn(sp)) {
-                AutoBackup.choose(this);
-                return;
-            }
-            List<String> labels = new ArrayList<>();
-            List<Runnable> acts = new ArrayList<>();
-            labels.add("back up now");
-            acts.add(() -> AutoBackup.runNow(this, sp, bg, true, refresh));
-            labels.add("pick another file");
-            acts.add(() -> AutoBackup.choose(this));
-            labels.add("turn off");
-            acts.add(() -> {
-                AutoBackup.turnOff(this, sp);
-                refresh.run();
-            });
-            showMenu("daily backup", labels, acts);
-        });
         settingsItem(col, "restore layout", "load a backup file", 0, () -> {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("*/*");
@@ -6742,11 +6666,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (WidgetTiles.INSTANCE.onResult(this, req, res, data)) return;
         if (res != RESULT_OK || data == null || data.getData() == null) return;
         final Uri uri = data.getData();
-        if (req == AutoBackup.REQ_PICK) {
-            CrashGuard.safe("daily backup", () -> AutoBackup.picked(this, sp, uri, bg, null));
-            if (settingsDlg != null) settingsDlg.dismiss(); // the setting's line shows the new state next time
-            return;
-        }
         if (req == REQ_PICTURE) {
             final int W = getResources().getDisplayMetrics().widthPixels;
             final int H = getResources().getDisplayMetrics().heightPixels;
@@ -6957,7 +6876,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             final int idx = i;
             TextView item = new TextView(this);
             item.setText(labels.get(i));
-            item.setTextColor(i == selected ? NothingLook.accentOr(accent) : Color.WHITE);
+            item.setTextColor(i == selected ? accent : Color.WHITE);
             item.setTextSize(26);
             item.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
             item.setPadding(0, dp(9), 0, dp(9));

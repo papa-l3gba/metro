@@ -207,7 +207,21 @@ final class NowPlaying {
     private void pick(List<MediaController> list) {
         MediaController best = null;
         if (list != null) {
+            // a session with a real song wins: an app that leaves an empty session behind
+            // (YouTube does) must never blank the music card
             for (MediaController c : list) {
+                if (isPlaying(c) && hasTitle(c)) {
+                    best = c;
+                    break;
+                }
+            }
+            if (best == null) for (MediaController c : list) {
+                if (hasTitle(c)) {
+                    best = c;
+                    break;
+                }
+            }
+            if (best == null) for (MediaController c : list) {
                 if (isPlaying(c)) {
                     best = c;
                     break;
@@ -241,6 +255,25 @@ final class NowPlaying {
         return ctrl != null ? isPlaying(ctrl) : fbPlaying;
     }
 
+    private static boolean hasTitle(MediaController c) {
+        try {
+            MediaMetadata m = c.getMetadata();
+            if (m == null) return false;
+            CharSequence t = m.getText(MediaMetadata.METADATA_KEY_TITLE);
+            if (t == null || t.toString().trim().isEmpty()) t = m.getText(MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
+            return t != null && !t.toString().trim().isEmpty();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Blank text counts as none, so an empty session shows the last song instead. */
+    private static String clean(CharSequence t) {
+        if (t == null) return null;
+        String s = t.toString().trim();
+        return s.isEmpty() ? null : s;
+    }
+
     private static boolean isPlaying(MediaController c) {
         PlaybackState s = c.getPlaybackState();
         return s != null && isPlayingState(s.getState());
@@ -255,12 +288,12 @@ final class NowPlaying {
     }
 
     String title() {
-        if (ctrl == null) return fbTitle;
+        if (ctrl == null) return clean(fbTitle);
         MediaMetadata m = ctrl.getMetadata();
         if (m == null) return null;
-        CharSequence t = m.getText(MediaMetadata.METADATA_KEY_TITLE);
-        if (t == null) t = m.getText(MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
-        return t == null ? null : t.toString();
+        String t = clean(m.getText(MediaMetadata.METADATA_KEY_TITLE));
+        if (t == null) t = clean(m.getText(MediaMetadata.METADATA_KEY_DISPLAY_TITLE));
+        return t;
     }
 
     /** Track length in ms, or 0 if unknown. */
@@ -298,13 +331,13 @@ final class NowPlaying {
     }
 
     String artist() {
-        if (ctrl == null) return fbArtist;
+        if (ctrl == null) return clean(fbArtist);
         MediaMetadata m = ctrl.getMetadata();
         if (m == null) return null;
-        CharSequence t = m.getText(MediaMetadata.METADATA_KEY_ARTIST);
-        if (t == null) t = m.getText(MediaMetadata.METADATA_KEY_ALBUM_ARTIST);
-        if (t == null) t = m.getText(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE);
-        return t == null ? null : t.toString();
+        String t = clean(m.getText(MediaMetadata.METADATA_KEY_ARTIST));
+        if (t == null) t = clean(m.getText(MediaMetadata.METADATA_KEY_ALBUM_ARTIST));
+        if (t == null) t = clean(m.getText(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE));
+        return t;
     }
 
     Bitmap art() {

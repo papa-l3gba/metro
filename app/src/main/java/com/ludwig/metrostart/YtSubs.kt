@@ -497,7 +497,7 @@ object YtSubs {
             // Windows Phone round play button, top right: plays the video shown (Ludwig: tap = the app)
             val bs = dp(if (big) 34 else 28)
             val play = Icon(ctx, Icon.PLAY, RoundIcon.PAD)
-            RoundIcon.redPlay(play)
+            RoundIcon.ring(play)
             play.contentDescription = "play this video"
             play.setOnClickListener { onPlay() }
             play.setOnLongClickListener { onHold() }

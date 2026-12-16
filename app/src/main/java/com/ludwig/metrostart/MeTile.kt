@@ -411,11 +411,6 @@ object MeTile {
         private val callTick = object : Runnable {
             override fun run() {
                 val c = NotifStore.call ?: return
-                if (Wake.sleeping()) {
-                    // screen off on the ear: the timer catches up when Start is seen again
-                    Wake.park(ticker, this, 0L)
-                    return
-                }
                 callTimer.text = callTime(c.start)
                 // tick right on the call's own second boundaries, like the phone's timer
                 val ms = (System.currentTimeMillis() - c.start).mod(1000L)
@@ -648,7 +643,6 @@ object MeTile {
             ticker.removeCallbacks(step)
             Wake.cancel(step)
             ticker.removeCallbacks(callTick)
-            Wake.cancel(callTick)
         }
 
         private fun gap(): Long = act.slideGap().toLong().coerceAtLeast(3000L)

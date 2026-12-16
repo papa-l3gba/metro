@@ -187,7 +187,7 @@ object MusicPage {
         val next = Icon(act, Icon.NEXT, RoundIcon.PAD)
         val bGap = ((artSize + dp(8) - 3 * bs) / 2).coerceIn(dp(12), dp(60))
         for ((i, b) in listOf(prev, play, next).withIndex()) {
-            if (b === play) RoundIcon.redPlay(b) else RoundIcon.ring(b)
+            RoundIcon.ring(b)
             val lp = LinearLayout.LayoutParams(bs, bs)
             if (i > 0) lp.leftMargin = bGap
             btns.addView(b, lp)
@@ -200,7 +200,7 @@ object MusicPage {
         col.addView(queueList)
 
         val open = text(act, "open player", 18f, "sans-serif")
-        open.setTextColor(NothingLook.accentOr(act.accent)) // nothing style: red
+        open.setTextColor(act.accent)
         open.setPadding(indent, dp(22), 0, dp(10))
         col.addView(open)
 
@@ -462,7 +462,7 @@ object MusicPage {
             val t = text(act, item.description.title?.toString().orEmpty(), 17f, "sans-serif-light")
             t.setSingleLine(true)
             t.ellipsize = TextUtils.TruncateAt.END
-            if (item.queueId == active) t.setTextColor(NothingLook.accentOr(act.accent))
+            if (item.queueId == active) t.setTextColor(act.accent)
             row.addView(t)
             val sub = item.description.subtitle?.toString()
             if (!sub.isNullOrEmpty()) {
@@ -590,7 +590,6 @@ object MusicPage {
             val w = width - 2 * r
             val x = l + w * frac
             c.drawLine(l, y, l + w, y, track)
-            done.color = NothingLook.accentOr(Color.WHITE) // nothing style: the played part is red
             c.drawLine(l, y, x, y, done)
             c.drawCircle(x, y, r, thumb)
         }
@@ -661,8 +660,7 @@ object MusicPage {
                 REPEAT -> mode != 0
                 else -> true
             }
-            // nothing style: shuffle / repeat switched on show in red
-            p.color = if (!lit) 0x73FFFFFF else if (kind == SHUFFLE || kind == REPEAT) NothingLook.accentOr(Color.WHITE) else Color.WHITE
+            p.color = if (lit) Color.WHITE else 0x73FFFFFF
             p.strokeWidth = 1.6f
             path.reset()
             when (kind) {
