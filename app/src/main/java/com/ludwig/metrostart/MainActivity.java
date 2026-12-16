@@ -3276,7 +3276,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         FrameLayout bar = new FrameLayout(this);
         bar.setBackgroundColor(0x33FFFFFF);
         musicFill = new View(this);
-        musicFill.setBackgroundColor(Color.WHITE);
+        musicFill.setBackgroundColor(NothingLook.accentOr(Color.WHITE)); // the played part: accent in nothing styles
         musicFill.setPivotX(0);
         musicFill.setScaleX(0);
         bar.addView(musicFill, match());
@@ -3291,7 +3291,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         FrameLayout track = new FrameLayout(this);
         track.setBackgroundColor(0x40FFFFFF);
         musicFill = new View(this);
-        musicFill.setBackgroundColor(Color.WHITE);
+        musicFill.setBackgroundColor(NothingLook.accentOr(Color.WHITE)); // the played part: accent in nothing styles
         musicFill.setPivotX(0);
         musicFill.setScaleX(0);
         track.addView(musicFill, match());
