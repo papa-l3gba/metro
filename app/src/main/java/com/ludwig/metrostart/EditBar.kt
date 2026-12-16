@@ -28,6 +28,7 @@ object EditBar {
     /** Touch size and drawn circle, in dp. */
     private const val TOUCH_DP = 44f
     private const val CIRCLE_DP = 31f
+    private const val PRESSED_RED = 0xFFA81219.toInt()
 
     /** The listener that keeps the buttons on the tile's corners, while they show. */
     private var following: ViewTreeObserver.OnPreDrawListener? = null
@@ -166,14 +167,14 @@ object EditBar {
             val cy = height / 2f
             val r = CIRCLE_DP * d / 2f
             circle.style = Paint.Style.FILL
-            circle.color = if (isPressed) 0xFFCCCCCC.toInt() else Color.WHITE
+            circle.color = face()
             c.drawCircle(cx, cy, r, circle)
             // glyph on a 24 unit grid inside the circle
             val g = r * 1.15f
             c.save()
             c.translate(cx - g / 2f, cy - g / 2f)
             c.scale(g / 24f, g / 24f)
-            ink.color = Color.BLACK
+            ink.color = glyph()
             when (kind) {
                 UNPIN -> drawUnpin(c)
                 GROW -> drawArrow(c, grow = true)
@@ -182,6 +183,16 @@ object EditBar {
             }
             c.restore()
         }
+
+        /** The circle: Nothing red in the Nothing styles (Ludwig, Dec 16), else WP white. */
+        private fun face(): Int = if (NothingLook.enabled) {
+            if (isPressed) PRESSED_RED else NothingLook.RED
+        } else {
+            if (isPressed) 0xFFCCCCCC.toInt() else Color.WHITE
+        }
+
+        /** The glyph: white on the red circle, black on the white one. */
+        private fun glyph(): Int = if (NothingLook.enabled) Color.WHITE else Color.BLACK
 
         /** A push pin with a slash through it. */
         private fun drawUnpin(c: Canvas) {
@@ -204,9 +215,9 @@ object EditBar {
             c.restore()
             // the slash, with a white edge so it reads over the pin
             ink.strokeWidth = 4.2f
-            ink.color = if (isPressed) 0xFFCCCCCC.toInt() else Color.WHITE
+            ink.color = face()
             c.drawLine(4.5f, 4.5f, 19.5f, 19.5f, ink)
-            ink.color = Color.BLACK
+            ink.color = glyph()
             ink.strokeWidth = 1.8f
             c.drawLine(4.5f, 4.5f, 19.5f, 19.5f, ink)
         }
