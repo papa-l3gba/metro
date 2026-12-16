@@ -365,6 +365,7 @@ object YtSubs {
         private var flip = 0
         private var shown: View = front
         private var idx = -1 // -1 = the icon, else the video on the tile
+        private var nextVid = 0 // the video the next picture turn shows
         private val ticker = Handler(Looper.getMainLooper())
         private val rnd = Random(SystemClock.uptimeMillis())
         private val step = Runnable { advance() }
@@ -400,9 +401,11 @@ object YtSubs {
                 return
             }
             if (idx >= feed.size) idx = -1
+            if (nextVid >= minOf(feed.size, 8)) nextVid = 0
             if (shown === front) {
                 // first video right away, so you see the tile is live
                 show(0, false)
+                nextVid = if (feed.size > 1) 1 else 0
             }
             schedule(4000L + rnd.nextLong(4000L))
         }
@@ -417,9 +420,15 @@ object YtSubs {
             if (list.isEmpty()) return
             val calm = !act.resumed || act.page != 0 || act.editMode || !isShown || !act.motion || act.sp.getBoolean("still_$pkg", false)
             if (!calm) {
-                // the newest videos in turn, the icon once a round (Windows Phone live tile)
-                val next = if (idx + 1 >= minOf(list.size, 8)) -1 else idx + 1
-                show(next, true)
+                // Windows Phone live tile: picture, back to the icon, next picture, icon...
+                if (idx >= 0) {
+                    show(-1, true)
+                } else {
+                    val n = minOf(list.size, 8)
+                    val pick = if (nextVid in 0 until n) nextVid else 0
+                    show(pick, true)
+                    nextVid = (pick + 1) % n
+                }
             }
             schedule(5500L + rnd.nextLong(4500L))
         }
