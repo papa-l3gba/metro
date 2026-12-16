@@ -620,7 +620,7 @@ object MeTile {
                 val name = if (callWho.isAllCaps) raw.uppercase() else raw
                 val np = android.text.TextPaint(callWho.paint)
                 var sp = nBase
-                while (sp > nBase * 0.5f) {
+                while (sp > nBase * 0.4f) {
                     np.textSize = sp * sd
                     if (np.measureText(name) <= maxW) break
                     sp -= 1f
