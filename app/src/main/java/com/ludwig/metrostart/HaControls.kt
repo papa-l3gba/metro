@@ -8,6 +8,9 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.content.res.ColorStateList
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
@@ -39,7 +42,7 @@ import kotlin.math.sin
  */
 object HaControls {
 
-    enum class Kind { LIGHT, FAN, LOCK }
+    enum class Kind { LIGHT, FAN, LOCK, HOME }
 
     class Device(val id: String, val name: String, val kind: Kind, var on: Boolean, var busy: Boolean = false)
 
@@ -105,70 +108,71 @@ object HaControls {
         }
     }
 
-    /** Blocking. Asks HA to switch [d] to [want], then reads back what it really is now. */
-    private fun set(c: Context, d: Device, want: Boolean): Boolean? {
+    /** Blocking. Asks HA to switch [d] to [want]. True if HA took the order. */
+    private fun send(c: Context, d: Device, want: Boolean): Boolean {
         val domain = d.id.substringBefore('.')
         val service = when (d.kind) {
             Kind.LOCK -> if (want) "lock" else "unlock"
             else -> if (want) "turn_on" else "turn_off"
         }
         val body = JSONObject().put("entity_id", d.id).toString()
-        request(c, "POST", "/api/services/$domain/$service", body) ?: return null
-        // locks can take a moment; read the state once, fall back to what we asked for
+        return request(c, "POST", "/api/services/$domain/$service", body) != null
+    }
+
+    /** Blocking. What [d] is now, or null if it can't be read (or is still moving). */
+    private fun read(c: Context, d: Device): Boolean? {
         val st = request(c, "GET", "/api/states/${d.id}", null)
-            ?.let { runCatching { JSONObject(it).optString("state") }.getOrNull() }
-        return when {
-            st == null -> want
-            d.kind == Kind.LOCK && (st == "locking" || st == "unlocking") -> want
-            else -> isOn(d.kind, st)
-        }
+            ?.let { runCatching { JSONObject(it).optString("state") }.getOrNull() } ?: return null
+        if (st == "locking" || st == "unlocking" || st == "unavailable" || st == "unknown") return null
+        return isOn(d.kind, st)
     }
 
     // ------------------------------------------------------------------ card
 
+    private fun radius(d: Float): Float = if (NothingLook.enabled) NothingLook.r(8 * d) else 6 * d
+
     /**
-     * The card's content: title, then the devices in rows. [accent] is the app accent (the
-     * nothing accent in the nothing styles). [onChange] runs after any device changed, so the
-     * tile can refresh its numbers.
+     * The card's content: title, then the devices as small tiles, three to a row, filled with the
+     * accent while on. [accent] is the app accent (the nothing accent in the nothing styles).
+     * [onChange] runs after a device changed, so the tile can refresh its numbers.
      */
     fun card(ctx: Context, accent: Int, onChange: Runnable?): View {
         val d = ctx.resources.displayMetrics.density
         fun dp(v: Float) = (v * d).toInt()
         val col = LinearLayout(ctx)
         col.orientation = LinearLayout.VERTICAL
-        col.setPadding(dp(24f), dp(16f), dp(24f), dp(16f))
+        col.setPadding(dp(20f), dp(16f), dp(20f), dp(16f))
         col.isClickable = true
 
         val small = TextView(ctx).apply {
             text = "HOME ASSISTANT"
             setTextColor(0xFF9A9A9A.toInt())
-            textSize = 14f
+            textSize = 13f
+            letterSpacing = 0.08f
         }
         col.addView(small)
         val head = TextView(ctx).apply {
             text = "home"
             setTextColor(Color.WHITE)
-            textSize = 34f
+            textSize = 38f
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            setPadding(0, 0, 0, dp(6f))
         }
         if (NothingLook.enabled) runCatching { NothingLook.dotsFont(head)?.let { head.typeface = it } }
         col.addView(head)
-
-        val status = TextView(ctx).apply {
+        val summary = TextView(ctx).apply {
             text = "loading…"
             setTextColor(0xFF9A9A9A.toInt())
             textSize = 15f
-            setPadding(0, dp(8f), 0, dp(8f))
+            setPadding(0, 0, 0, dp(6f))
         }
-        col.addView(status)
+        col.addView(summary)
 
         val list = LinearLayout(ctx)
         list.orientation = LinearLayout.VERTICAL
         val scroll = ScrollView(ctx)
         scroll.isVerticalScrollBarEnabled = false
         scroll.addView(list)
-        val maxH = (ctx.resources.displayMetrics.heightPixels * 0.62f).toInt()
+        val maxH = (ctx.resources.displayMetrics.heightPixels * 0.66f).toInt()
         col.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         scroll.viewTreeObserver.addOnGlobalLayoutListener {
             if (scroll.height > maxH) scroll.layoutParams = scroll.layoutParams.also { it.height = maxH }
@@ -179,126 +183,190 @@ object HaControls {
             val devs = devices(app)
             main.post {
                 if (devs == null) {
-                    status.text = "can't reach home assistant"
+                    summary.text = "can't reach home assistant"
                     return@post
                 }
                 if (devs.isEmpty()) {
-                    status.text = "no lights, fans or locks found"
+                    summary.text = "no lights, fans or locks found"
                     return@post
                 }
-                status.visibility = View.GONE
-                var last: Kind? = null
-                for (dev in devs) {
-                    if (dev.kind != last) {
-                        last = dev.kind
-                        list.addView(section(ctx, dev.kind, devs, accent, onChange))
+                val refresh = Runnable { summary.text = summaryOf(devs) }
+                refresh.run()
+                for (k in Kind.values()) {
+                    val group = devs.filter { it.kind == k }
+                    if (group.isEmpty()) continue
+                    list.addView(TextView(ctx).apply {
+                        text = when (k) { Kind.LIGHT -> "lights"; Kind.FAN -> "fans"; Kind.LOCK -> "locks"; Kind.HOME -> "" }
+                        setTextColor(accent)
+                        textSize = 20f
+                        typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                        setPadding(0, dp(12f), 0, dp(6f))
+                    })
+                    var row: LinearLayout? = null
+                    group.forEachIndexed { i, dev ->
+                        if (i % 3 == 0) {
+                            row = LinearLayout(ctx).also { r ->
+                                list.addView(r, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(96f)).also { it.bottomMargin = dp(6f) })
+                            }
+                        }
+                        row?.addView(cell(ctx, dev, accent, Runnable { refresh.run(); runCatching { onChange?.run() } }),
+                            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).also {
+                                it.rightMargin = if (i % 3 == 2) 0 else dp(6f)
+                            })
                     }
-                    list.addView(row(ctx, dev, accent, onChange))
+                    // keep the last row's tiles the same size as the others
+                    val left = (3 - group.size % 3) % 3
+                    repeat(left) { j ->
+                        row?.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f).also { it.rightMargin = if (j == left - 1) 0 else dp(6f) })
+                    }
                 }
             }
         }
         return col
     }
 
-    private fun section(ctx: Context, k: Kind, all: List<Device>, accent: Int, onChange: Runnable?): View {
-        val d = ctx.resources.displayMetrics.density
-        val tv = TextView(ctx).apply {
-            text = when (k) { Kind.LIGHT -> "lights"; Kind.FAN -> "fans"; Kind.LOCK -> "locks" }
-            setTextColor(accent)
-            textSize = 20f
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            setPadding(0, (14 * d).toInt(), 0, (4 * d).toInt())
-        }
-        return tv
+    private fun summaryOf(devs: List<Device>): String {
+        val lights = devs.filter { it.kind == Kind.LIGHT }
+        val on = lights.count { it.on }
+        val parts = ArrayList<String>()
+        if (lights.isNotEmpty()) parts.add(if (on == 0) "all lights off" else if (on == 1) "1 light on" else "$on lights on")
+        val fans = devs.count { it.kind == Kind.FAN && it.on }
+        if (fans > 0) parts.add(if (fans == 1) "fan on" else "$fans fans on")
+        val locks = devs.filter { it.kind == Kind.LOCK }
+        if (locks.isNotEmpty()) parts.add(if (locks.all { it.on }) "locked" else "unlocked")
+        return parts.joinToString(" · ")
     }
 
-    private fun row(ctx: Context, dev: Device, accent: Int, onChange: Runnable?): View {
+    private fun cell(ctx: Context, dev: Device, accent: Int, changed: Runnable): View {
         val d = ctx.resources.displayMetrics.density
         fun dp(v: Float) = (v * d).toInt()
-        val r = LinearLayout(ctx)
-        r.gravity = Gravity.CENTER_VERTICAL
-        r.setPadding(0, dp(6f), 0, dp(6f))
-        r.isClickable = true
-        r.background = android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(0x33FFFFFF), null, android.graphics.drawable.ColorDrawable(Color.WHITE),
-        )
-        val icon = DeviceIcon(ctx, dev.kind, accent)
+        val offBg = 0xFF1F1F1F.toInt()
+        val bg = GradientDrawable().apply { cornerRadius = radius(d); setColor(if (dev.on) accent else offBg) }
+        val cell = FrameLayout(ctx)
+        cell.background = bg
+        cell.isClickable = true
+        cell.foreground = RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), null, GradientDrawable().apply { cornerRadius = radius(d); setColor(Color.WHITE) })
+        val icon = DeviceIcon(ctx, dev.kind, Color.WHITE, ring = false)
         icon.set(dev.on, false)
-        r.addView(icon, LinearLayout.LayoutParams(dp(48f), dp(48f)))
+        cell.addView(icon, FrameLayout.LayoutParams(dp(36f), dp(36f), Gravity.TOP or Gravity.START).also { it.setMargins(dp(6f), dp(6f), 0, 0) })
         val texts = LinearLayout(ctx)
         texts.orientation = LinearLayout.VERTICAL
         val name = TextView(ctx).apply {
             text = dev.name
             setTextColor(Color.WHITE)
-            textSize = 19f
-            setSingleLine(true)
+            textSize = 13f
+            maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            includeFontPadding = false
         }
         val state = TextView(ctx).apply {
-            textSize = 13f
+            textSize = 11f
             setSingleLine(true)
+            setPadding(0, dp(2f), 0, 0)
         }
         texts.addView(name)
         texts.addView(state)
-        r.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { it.leftMargin = dp(14f) })
+        cell.addView(texts, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).also {
+            it.setMargins(dp(10f), 0, dp(8f), dp(8f))
+        })
 
-        fun label(confirm: Boolean = false) {
+        var shownOn = dev.on
+        var colorAnim: ValueAnimator? = null
+        fun paint(confirm: Boolean = false) {
             state.text = when {
                 confirm -> "tap again to unlock"
-                dev.busy -> "…"
                 dev.kind == Kind.LOCK -> if (dev.on) "locked" else "unlocked"
                 else -> if (dev.on) "on" else "off"
             }
-            state.setTextColor(if (confirm || dev.on) accent else 0xFF9A9A9A.toInt())
-            r.alpha = if (dev.busy) 0.7f else 1f
+            state.setTextColor(if (dev.on) 0xDDFFFFFF.toInt() else 0xFF9A9A9A.toInt())
+            if (confirm) state.setTextColor(Color.WHITE)
+            if (shownOn != dev.on) {
+                val from = if (shownOn) accent else offBg
+                val to = if (dev.on) accent else offBg
+                shownOn = dev.on
+                colorAnim?.cancel()
+                colorAnim = ValueAnimator.ofArgb(from, to).apply {
+                    duration = 220L
+                    addUpdateListener { bg.setColor(it.animatedValue as Int) }
+                    start()
+                }
+                icon.set(dev.on, true)
+            }
         }
-        label()
+        paint()
 
         var armedUntil = 0L
-        r.setOnClickListener {
-            if (dev.busy) return@setOnClickListener
+        var gen = 0
+        cell.setOnClickListener {
             // unlocking needs a second tap within 3 seconds
             if (dev.kind == Kind.LOCK && dev.on) {
                 val now = System.currentTimeMillis()
                 if (now > armedUntil) {
                     armedUntil = now + 3000
-                    label(confirm = true)
-                    main.postDelayed({ if (System.currentTimeMillis() >= armedUntil && !dev.busy) label() }, 3100)
+                    paint(confirm = true)
+                    main.postDelayed({ if (System.currentTimeMillis() >= armedUntil) paint() }, 3100)
                     return@setOnClickListener
                 }
                 armedUntil = 0
             }
+            // a small press pop, and the tile flips at once: no waiting on the network
+            cell.animate().cancel()
+            cell.scaleX = 0.94f
+            cell.scaleY = 0.94f
+            cell.animate().scaleX(1f).scaleY(1f).setDuration(180L).setInterpolator(DecelerateInterpolator()).start()
             val want = !dev.on
             val was = dev.on
+            val my = ++gen
             dev.on = want
-            dev.busy = true
-            icon.set(want, true) // answer the tap right away, put it back if HA says no
-            label()
+            paint()
+            changed.run()
             val app = ctx.applicationContext
             io.execute {
-                val got = runCatching { set(app, dev, want) }.getOrNull()
+                val ok = runCatching { send(app, dev, want) }.getOrDefault(false)
                 main.post {
-                    dev.busy = false
-                    if (got == null) {
+                    if (my != gen) return@post
+                    if (!ok) {
                         dev.on = was
+                        paint()
+                        changed.run()
                         Toast.makeText(app, "couldn't reach home assistant", Toast.LENGTH_SHORT).show()
-                    } else {
-                        dev.on = got
+                        return@post
                     }
-                    icon.set(dev.on, true)
-                    label()
-                    runCatching { onChange?.run() }
+                    // devices take a moment to report back: check twice, and only believe a
+                    // different state if it is still different the second time
+                    verify(app, dev, want, my, { gen }, 1200L) { real ->
+                        if (real != null && real != want) {
+                            verify(app, dev, want, my, { gen }, 3000L) { again ->
+                                if (again != null && again != want) {
+                                    dev.on = again
+                                    paint()
+                                }
+                                changed.run()
+                            }
+                        } else {
+                            changed.run()
+                        }
+                    }
                 }
             }
         }
-        return r
+        return cell
+    }
+
+    private fun verify(c: Context, dev: Device, want: Boolean, my: Int, gen: () -> Int, delay: Long, then: (Boolean?) -> Unit) {
+        main.postDelayed({
+            if (my != gen()) return@postDelayed
+            io.execute {
+                val real = runCatching { read(c, dev) }.getOrNull()
+                main.post { if (my == gen()) then(real) }
+            }
+        }, delay)
     }
 
     // ------------------------------------------------------------------ animated icon
 
     /** Bulb that glows on, fan that spins, lock whose shackle drops shut. Animates only while shown. */
-    class DeviceIcon(ctx: Context, private val kind: Kind, private val accent: Int) : View(ctx) {
+    class DeviceIcon @JvmOverloads constructor(ctx: Context, private val kind: Kind, private val accent: Int, private val ring: Boolean = true) : View(ctx) {
         private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private val path = Path()
@@ -325,7 +393,7 @@ object HaControls {
                     addUpdateListener {
                         val f = it.animatedValue as Float
                         level = from + ((if (on) 1f else 0f) - from) * f
-                        glow = if (kind == Kind.LIGHT && turnedOn) f else 0f
+                        glow = if ((kind == Kind.LIGHT || kind == Kind.HOME) && turnedOn) f else 0f
                         invalidate()
                     }
                     start()
@@ -394,12 +462,15 @@ object HaControls {
             // ring like the music buttons, filled softly when on
             val rr = s / 2f - line.strokeWidth
             fill.color = (accent and 0x00FFFFFF) or ((0x38 * level).toInt() shl 24)
-            c.drawCircle(cx, cy, rr, fill)
-            c.drawCircle(cx, cy, rr, line)
+            if (ring) {
+                c.drawCircle(cx, cy, rr, fill)
+                c.drawCircle(cx, cy, rr, line)
+            }
             when (kind) {
                 Kind.LIGHT -> drawBulb(c, cx, cy, s, ink)
                 Kind.FAN -> drawFan(c, cx, cy, s, ink)
                 Kind.LOCK -> drawLock(c, cx, cy, s, ink)
+                Kind.HOME -> drawHome(c, cx, cy, s)
             }
         }
 
@@ -445,6 +516,34 @@ object HaControls {
             }
             c.restore()
             c.drawCircle(cx, cy, s * 0.045f, fill)
+        }
+
+        /** House outline; its window lights up in the accent while any light is on. */
+        private fun drawHome(c: Canvas, cx: Float, cy: Float, s: Float) {
+            line.color = mix(0xD0FFFFFF.toInt(), accent, level)
+            val w = s * 0.34f
+            val top = cy - s * 0.2f
+            val eave = cy - s * 0.02f
+            val bottom = cy + s * 0.2f
+            path.reset()
+            path.moveTo(cx - w / 2f - s * 0.05f, eave + s * 0.02f)
+            path.lineTo(cx, top)
+            path.lineTo(cx + w / 2f + s * 0.05f, eave + s * 0.02f)
+            path.moveTo(cx - w / 2f, eave - s * 0.02f)
+            path.lineTo(cx - w / 2f, bottom)
+            path.lineTo(cx + w / 2f, bottom)
+            path.lineTo(cx + w / 2f, eave - s * 0.02f)
+            c.drawPath(path, line)
+            val win = s * 0.11f
+            val wy = (eave + bottom) / 2f
+            oval.set(cx - win / 2f, wy - win / 2f, cx + win / 2f, wy + win / 2f)
+            if (glow > 0f && glow < 1f) {
+                fill.color = (accent and 0x00FFFFFF) or (((1f - glow) * 0x80).toInt() shl 24)
+                c.drawCircle(cx, wy, win * (0.8f + 1.6f * glow), fill)
+            }
+            fill.color = mix(0x00FFFFFF, accent, level)
+            c.drawRect(oval, fill)
+            c.drawRect(oval, line)
         }
 
         private fun drawLock(c: Canvas, cx: Float, cy: Float, s: Float, ink: Int) {

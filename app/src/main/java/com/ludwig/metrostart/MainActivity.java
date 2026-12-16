@@ -1979,7 +1979,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         // round light button in the corner: opens the home controls card (Ludwig, Dec 16)
         if (pin.size != 's') {
             try {
-                HaControls.DeviceIcon bulb = new HaControls.DeviceIcon(this, HaControls.Kind.LIGHT,
+                // a house, not a bulb: it controls the whole home (Ludwig); its window glows while a light is on
+                HaControls.DeviceIcon bulb = new HaControls.DeviceIcon(this, HaControls.Kind.HOME,
                         NothingLook.INSTANCE.accentOr(Color.WHITE));
                 bulb.setClickable(true);
                 bulb.setContentDescription("home controls");
@@ -1994,6 +1995,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
         }
     }
+
+    final Runnable haRefresh = () -> {
+        haAt = 0;
+        haBusy = false;
+        updateHome(true);
+    };
 
     boolean haLightsOn() {
         if (haState == null) return false;
@@ -2013,8 +2020,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         View card;
         try {
             card = HaControls.INSTANCE.card(this, NothingLook.INSTANCE.accentOr(accent), () -> {
-                haAt = 0;
-                updateHome(true);
+                // the tile reads again a moment after the last tap, once the devices have reported back
+                handler.removeCallbacks(haRefresh);
+                handler.postDelayed(haRefresh, 1500);
             });
         } catch (Exception e) {
             Toast.makeText(this, "couldn't open home controls", Toast.LENGTH_SHORT).show();
