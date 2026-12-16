@@ -158,11 +158,17 @@ object UniversalSearch {
     private fun header(act: MainActivity, text: String): View {
         val t = TextView(act)
         t.text = text
-        t.setTextColor(act.accent)
+        t.setTextColor(NothingLook.accentOr(act.accent)) // nothing style: red headers
         t.textSize = 20f
         t.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
         t.setPadding(0, act.dp(14f), 0, act.dp(4f))
         return t
+    }
+
+    /** Accent square, or the nothing style's grey one (like the app list's boxes). */
+    private fun plainBox(act: MainActivity, box: View) {
+        if (NothingLook.enabled) box.background = TileLook.roundSolid(0xFF1C1C1C.toInt(), NothingLook.r(act.dp(12f).toFloat()))
+        else box.setBackgroundColor(act.accent)
     }
 
     private fun emptyNote(act: MainActivity): View {
@@ -198,7 +204,7 @@ object UniversalSearch {
 
     private fun settingRow(act: MainActivity, p: SettingPage): View {
         val box = FrameLayout(act)
-        box.setBackgroundColor(act.accent) // the Settings app tile is a system app, so accent coloured
+        plainBox(act, box) // the Settings app tile is a system app, so accent coloured
         val icon = Icon(act, Icon.SETTINGS, 0.24f)
         icon.setColor(Color.WHITE)
         box.addView(icon, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -207,7 +213,7 @@ object UniversalSearch {
 
     private fun contactRow(act: MainActivity, c: Contact): View {
         val box = FrameLayout(act)
-        box.setBackgroundColor(act.accent)
+        plainBox(act, box)
         val initial = TextView(act)
         initial.text = c.name.trim().take(1).uppercase(Locale.getDefault())
         initial.setTextColor(Color.WHITE)

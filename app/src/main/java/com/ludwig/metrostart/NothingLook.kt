@@ -49,6 +49,10 @@ object NothingLook {
     /** Nothing's red, for counts and the dot before the date. */
     const val RED = 0xFFD71921.toInt()
 
+    /** The highlight colour: the nothing style's red while it is on, else [normal]. */
+    @JvmStatic
+    fun accentOr(normal: Int): Int = if (enabled) RED else normal
+
     private const val TILE_DARK = 0xFF1C1C1C.toInt()
     private const val TILE_LIGHT = 0xFFFFFFFF.toInt()
     private const val PAGE_DARK = 0xFF000000.toInt()

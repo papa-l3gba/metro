@@ -6904,7 +6904,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             final int idx = i;
             TextView item = new TextView(this);
             item.setText(labels.get(i));
-            item.setTextColor(i == selected ? accent : Color.WHITE);
+            item.setTextColor(i == selected ? NothingLook.accentOr(accent) : Color.WHITE);
             item.setTextSize(26);
             item.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
             item.setPadding(0, dp(9), 0, dp(9));
