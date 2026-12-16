@@ -12,6 +12,14 @@ object Wake {
 
     private val parked = LinkedHashMap<Runnable, Parked>()
 
+    /** Start is on screen and the screen is on: live tiles may tick. */
+    @JvmStatic
+    var live = true
+
+    /** Timers that tick on their own check this: asleep means park until Start is back. */
+    @JvmStatic
+    fun sleeping(): Boolean = !live
+
     /** Runs [run] on [handler] [delay] ms after Start is next shown, instead of now. */
     @JvmStatic
     fun park(handler: Handler, run: Runnable, delay: Long) {

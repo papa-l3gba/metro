@@ -49,6 +49,10 @@ object NothingLook {
     /** Nothing's red, for counts and the dot before the date. */
     const val RED = 0xFFD71921.toInt()
 
+    /** The highlight colour: the nothing style's red while it is on, else [normal]. */
+    @JvmStatic
+    fun accentOr(normal: Int): Int = if (enabled) RED else normal
+
     private const val TILE_DARK = 0xFF1C1C1C.toInt()
     private const val TILE_LIGHT = 0xFFFFFFFF.toInt()
     private const val PAGE_DARK = 0xFF000000.toInt()
@@ -247,6 +251,8 @@ object NothingLook {
         }
     }
 
+    private val sleepHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+
     /** Keeps the style on text live tiles add or change later. */
     @JvmStatic
     fun watch(canvas: ViewGroup?) {
@@ -260,6 +266,11 @@ object NothingLook {
         val tick = object : Runnable {
             override fun run() {
                 if (!canvas.isAttachedToWindow) return
+                if (Wake.sleeping()) {
+                    // Start hidden or screen off: no restyling until it is back (battery)
+                    Wake.park(sleepHandler, this, 1500L)
+                    return
+                }
                 if (enabled) CrashGuard.safe("nothing look") { apply(canvas) }
                 canvas.postDelayed(this, 1500L)
             }
@@ -272,6 +283,7 @@ object NothingLook {
 
             override fun onViewDetachedFromWindow(v: View) {
                 canvas.removeCallbacks(tick)
+                Wake.cancel(tick)
             }
         })
         if (canvas.isAttachedToWindow) canvas.postDelayed(tick, 1500L)

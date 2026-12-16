@@ -123,6 +123,12 @@ object PeopleTile {
         private val tick = object : Runnable {
             override fun run() {
                 if (!running) return
+                if (Wake.sleeping()) {
+                    // Start hidden or screen off: the faces wait (battery)
+                    val hd = handler
+                    if (hd != null) Wake.park(hd, this, 1200L)
+                    return
+                }
                 if (active && isShown && pool.size > cells.size && flipping < 0) startFlip()
                 postDelayed(this, 1800L + rnd.nextLong(2400L))
             }
@@ -188,6 +194,7 @@ object PeopleTile {
         override fun onDetachedFromWindow() {
             running = false
             removeCallbacks(tick)
+            Wake.cancel(tick)
             removeCallbacks(frame)
             super.onDetachedFromWindow()
         }

@@ -200,7 +200,7 @@ object MusicPage {
         col.addView(queueList)
 
         val open = text(act, "open player", 18f, "sans-serif")
-        open.setTextColor(act.accent)
+        open.setTextColor(NothingLook.accentOr(act.accent)) // nothing style: red
         open.setPadding(indent, dp(22), 0, dp(10))
         col.addView(open)
 
@@ -462,7 +462,7 @@ object MusicPage {
             val t = text(act, item.description.title?.toString().orEmpty(), 17f, "sans-serif-light")
             t.setSingleLine(true)
             t.ellipsize = TextUtils.TruncateAt.END
-            if (item.queueId == active) t.setTextColor(act.accent)
+            if (item.queueId == active) t.setTextColor(NothingLook.accentOr(act.accent))
             row.addView(t)
             val sub = item.description.subtitle?.toString()
             if (!sub.isNullOrEmpty()) {
@@ -590,6 +590,7 @@ object MusicPage {
             val w = width - 2 * r
             val x = l + w * frac
             c.drawLine(l, y, l + w, y, track)
+            done.color = NothingLook.accentOr(Color.WHITE) // nothing style: the played part is red
             c.drawLine(l, y, x, y, done)
             c.drawCircle(x, y, r, thumb)
         }
@@ -660,7 +661,8 @@ object MusicPage {
                 REPEAT -> mode != 0
                 else -> true
             }
-            p.color = if (lit) Color.WHITE else 0x73FFFFFF
+            // nothing style: shuffle / repeat switched on show in red
+            p.color = if (!lit) 0x73FFFFFF else if (kind == SHUFFLE || kind == REPEAT) NothingLook.accentOr(Color.WHITE) else Color.WHITE
             p.strokeWidth = 1.6f
             path.reset()
             when (kind) {
