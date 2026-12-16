@@ -207,14 +207,15 @@ object ClockFace {
                 col.addView(row, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
                 val sunW = (tw * 0.66f).toInt() - pad
                 desc.setTextSize(TypedValue.COMPLEX_UNIT_PX, base * 0.12f / k)
-                desc.alpha = 0.75f
+                // full strength so the red accents stay true red; NothingAccent dims the words
+                desc.alpha = 1f
                 desc.gravity = Gravity.END
                 desc.setSingleLine(true)
                 desc.maxWidth = sunW
                 desc.setPadding(0, dp(6f), 0, 0)
                 col.addView(desc, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
                 val sMax = (base * 0.11f).toInt().coerceAtLeast(2)
-                sunLine.alpha = 0.65f
+                sunLine.alpha = 1f
                 sunLine.gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 sunLine.setSingleLine(true)
                 sunLine.setAutoSizeTextTypeUniformWithConfiguration((sMax * 0.6f).toInt().coerceAtLeast(1), sMax, 1, TypedValue.COMPLEX_UNIT_PX)
@@ -402,7 +403,8 @@ object ClockFace {
                 else -> {
                     icon.setType(Weather.icon(w.code(), w.isDay()))
                     temp.text = "${w.temp()}°"
-                    desc.text = "${Weather.describe(w.code())} · ${w.high()}° / ${w.low()}°"
+                    desc.text = if (nothing) NothingAccent.weather(Weather.describe(w.code()), "${w.high()}°", "${w.low()}°")
+                    else "${Weather.describe(w.code())} · ${w.high()}° / ${w.low()}°"
                 }
             }
             if (medium) return
@@ -411,7 +413,8 @@ object ClockFace {
             } else null
             sunLine.visibility = if (sun == null) View.GONE else View.VISIBLE
             // plain and quiet, in the same light type as the line above (Ludwig: no sun icons)
-            if (sun != null) sunLine.text = "sunrise ${clock.format(Date(sun.first))} · sunset ${clock.format(Date(sun.second))}"
+            if (sun != null && nothing) sunLine.text = NothingAccent.sun(clock.format(Date(sun.first)), clock.format(Date(sun.second)))
+            else if (sun != null) sunLine.text = "sunrise ${clock.format(Date(sun.first))} · sunset ${clock.format(Date(sun.second))}"
             fillStrip(if (w.hasPlace()) HourlyWx.next(act.sp, stripCols) else emptyList())
         }
 
