@@ -678,6 +678,17 @@ object MeTile {
             callWho.text = c.who ?: "on call"
             fitCallWho()
             callTimer.text = callTime(c.start)
+            // the numbers in the user's accent colour (Ludwig): the timer always, the caller too
+            // when it is a phone number rather than a name. Never throws.
+            runCatching {
+                // the accent, white if the tile itself is that colour (same rule as the playing bars)
+                val acc = EqColor.pick(callTimer)
+                callTimer.setTextColor(acc)
+                callTimer.alpha = 1f
+                val who = c.who.orEmpty()
+                val isNumber = who.isNotBlank() && who.all { it.isDigit() || it in "+-() ." } && who.any { it.isDigit() }
+                callWho.setTextColor(if (isNumber) acc else Color.WHITE)
+            }
             ticker.removeCallbacks(callTick)
             ticker.post(callTick)
             show(-2, animate)
