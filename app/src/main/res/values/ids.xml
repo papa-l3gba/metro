@@ -6,6 +6,7 @@
     <item name="metro_nothing" type="id" />
     <item name="metro_glyph" type="id" />
     <item name="metro_arcade" type="id" />
+    <item name="metro_pulse" type="id" />
     <item name="metro_tint" type="id" />
     <item name="metro_label" type="id" />
 </resources>

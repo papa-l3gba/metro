@@ -186,6 +186,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     CoverView musicArt;
     View musicScrim;
     Icon musicNote, musicPlay;
+    GlyphBars musicGlyph; // nothing styles: glyph dot bars on the music card
     TextView musicTitle, musicArtist, musicSource;
     View musicControls;
     View musicTile, musicFill, musicBar;
@@ -1451,7 +1452,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     boolean valid(Pin p) {
         return p.key.equals(CLOCK) || p.key.equals(MUSIC) || p.key.equals(PEOPLE) || p.key.equals(WeatherTile.KEY)
-                || p.key.equals(ArcadeTile.KEY)
+                || p.key.equals(ArcadeTile.KEY) || DotWidgets.isDotWidget(p.key)
                 || p.key.equals(ME) || SportTile.INSTANCE.isTeam(p.key)
                 || (WidgetTiles.isWidget(p.key) && WidgetTiles.INSTANCE.exists(this, p.key))
                 || p.key.equals(PHOTOS) || p.key.equals(SYSTEM) || byKey.containsKey(p.key)
@@ -1473,6 +1474,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         badgeViews.clear();
         musicArt = null;
         musicTile = musicFill = musicBar = null;
+        musicGlyph = null;
         musicPanel = null;
         coverSliding = false;
         coverOut = false;
@@ -1720,6 +1722,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             addLive(pin, t, WeatherTile.pages(this, pin.size, tw, th));
         } else if (pin.key.equals(ArcadeTile.KEY)) {
             ArcadeTile.build(this, t, pin.size, tw, th);
+        } else if (DotWidgets.isDotWidget(pin.key)) {
+            DotWidgets.build(this, t, pin.key, pin.size);
         } else if (SportTile.INSTANCE.isTeam(pin.key)) {
             SportTile.INSTANCE.build(this, t, pin.key, pin.size, tw, th);
 
@@ -1851,6 +1855,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     /** Notifications came or went: counts update, and a tile with a new message flips soon. */
     void onNotificationsChanged() {
         updateBadges();
+        // nothing styles: a short accent blink on the tile of an app with a new notification
+        if (NothingLook.getEnabled()) {
+            for (Map.Entry<Pin, View> en : tileViews.entrySet()) {
+                AppEntry ae = byKey.get(en.getKey().key);
+                if (ae != null) AccentPulse.check(ae.pkg, en.getValue());
+            }
+        }
         long now = SystemClock.uptimeMillis();
         for (Live l : lives) {
             if (l.notif == null) continue;
@@ -2281,6 +2292,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         musicControls = null;
         musicScrim = null;
         musicPlay = null;
+        musicGlyph = null;
         if (pin.size == 's') {
             t.addView(edgeBar(), new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM));
@@ -2360,6 +2372,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
                     tw - artSize - gap, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END);
             t.addView(text, tlp);
+            addMusicGlyph(t, Gravity.TOP | Gravity.END, dp(12));
         } else {
             text.setPadding(dp(8), 0, dp(6), dp(6));
             text.addView(musicTitle);
@@ -2375,8 +2388,24 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             t.addView(musicPlay, rlp);
             t.addView(edgeBar(), new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM));
+            addMusicGlyph(t, Gravity.TOP | Gravity.START, dp(9));
         }
         addLive(pin, tile, info, artPage);
+    }
+
+    /** Nothing styles only: small glyph dot bars in a corner, on top of the card (layout unchanged). */
+    void addMusicGlyph(FrameLayout t, int gravity, int side) {
+        if (!NothingLook.getEnabled()) return;
+        try {
+            GlyphBars g = new GlyphBars(this, 5, 4);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(18), dp(14), gravity);
+            lp.setMargins(side, dp(10), side, 0);
+            t.addView(g, lp);
+            g.setPlaying(lastPlaying);
+            musicGlyph = g;
+        } catch (Exception ignored) {
+            musicGlyph = null;
+        }
     }
 
     // ------------------------------------------------------------------ weather tile
@@ -2676,6 +2705,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         bl.setGravity(Gravity.BOTTOM | Gravity.START);
         bl.setPadding(dp(small ? 6 : 12), dp(6), dp(8), dp(small ? 6 : 10));
         sysBattery = text(small ? 20 : 40, true);
+        NothingLook.number(sysBattery); // dot-matrix digits in the nothing styles
         bl.addView(sysBattery);
         if (!small) {
             sysBatteryNote = text(12, false);
@@ -2689,6 +2719,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         vl.setGravity(Gravity.BOTTOM | Gravity.START);
         vl.setPadding(dp(small ? 6 : 12), dp(6), dp(8), dp(small ? 6 : 10));
         sysVolume = text(small ? 20 : 40, true);
+        NothingLook.number(sysVolume); // dot-matrix digits in the nothing styles
         vl.addView(sysVolume);
         if (!small) {
             TextView vn = text(12, false);
@@ -3491,6 +3522,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                         .setInterpolator(new OvershootInterpolator(2.5f)).start();
             }
         }
+        if (musicGlyph != null) musicGlyph.setPlaying(playing);
         lastPlaying = playing;
         updateProgress(true);
     }
@@ -3882,6 +3914,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         View tile = tileViews.get(pin);
         if (pin.key.equals(ArcadeTile.KEY)) {
             CrashGuard.safe("arcade", () -> ArcadeTile.tap(this, tile));
+            return;
+        }
+        if (DotWidgets.isDotWidget(pin.key)) {
+            CrashGuard.safe("dot widget", () -> DotWidgets.tap(this, pin.key));
             return;
         }
         if (pin.key.equals(WeatherTile.KEY)) {
@@ -4456,6 +4492,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (key.equals(WEATHER) || key.equals(WeatherTile.KEY)) return "weather";
         if (key.equals(PHOTOS)) return "photos";
         if (key.equals(ArcadeTile.KEY)) return "arcade";
+        if (DotWidgets.isDotWidget(key)) return DotWidgets.title(key);
         if (key.equals(SYSTEM)) return "battery & volume";
         if (key.equals(PEOPLE)) return "people";
         if (key.equals(ME)) return "notifications";
@@ -4473,7 +4510,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (c != null) return c;
         if (key.equals(CLOCK) || key.equals(MUSIC) || key.equals(WEATHER) || key.equals(WeatherTile.KEY) || key.equals(PHOTOS)
                 || key.equals(SYSTEM) || key.equals(PEOPLE) || key.equals(ME) || SportTile.INSTANCE.isTeam(key)
-                || WidgetTiles.isWidget(key) || isFolder(key) || key.equals(ArcadeTile.KEY)) {
+                || WidgetTiles.isWidget(key) || isFolder(key) || key.equals(ArcadeTile.KEY) || DotWidgets.isDotWidget(key)) {
             return accent;
         }
         return autoColor(byKey.get(key));
@@ -5061,12 +5098,15 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         boolean wh = IconPackAll.INSTANCE.white(whiteIcons, packOn, e.themed);
         // the nothing style: monochrome icons on the tiles (an icon pack or own pick still wins)
         if (onTile && ov == null && !packOn && NothingLook.getEnabled()) wh = true;
-        String ck = e.key + "@" + g + (ov != null ? ov : wh ? "w" : "o");
+        // nothing styles: thin white line icons (setting "line icons", on by default; a pack wins)
+        boolean line = onTile && ov == null && !packOn && wh && LineIcons.on(sp);
+        String ck = e.key + "@" + g + (ov != null ? ov : wh ? "w" : "o") + (line ? "L" : "");
         Bitmap b;
         if (glyphCache.containsKey(ck)) {
             b = glyphCache.get(ck);
         } else {
             b = TileIcons.INSTANCE.render(pm, e.icon, g, ov, wh);
+            if (line) b = LineIcons.outline(b);
             glyphCache.put(ck, b);
         }
         if (b != null) {
@@ -6099,6 +6139,16 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             rebuildAll();
             refresh.run();
         });
+        if (NothingLook.getEnabled()) {
+            boolean lineOn = LineIcons.on(sp);
+            settingsItem(col, "line icons", packOn ? "your icon pack is used. pick none to get line icons"
+                    : lineOn ? "on, thin white line icons" : "off, filled white icons", 0, () -> {
+                LineIcons.set(sp, !LineIcons.on(sp));
+                rebuildStart();
+                rebuildAll();
+                refresh.run();
+            });
+        }
 
         final java.util.Map<String, String> packs = IconPack.installed(pm);
         String packNow = sp.getString("iconPack", null);
@@ -6382,6 +6432,33 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
             refresh.run();
         });
+        settingsItem(col, "dot battery tile", isPinned(DotWidgets.BATTERY)
+                ? "pinned to start. tap to remove it"
+                : "nothing style battery in glyph dots. tap to pin", 0, () -> {
+            if (isPinned(DotWidgets.BATTERY)) {
+                for (int i = pins.size() - 1; i >= 0; i--) if (pins.get(i).key.equals(DotWidgets.BATTERY)) pins.remove(i);
+                savePins();
+                rebuildStart();
+            } else {
+                pinSpecial(DotWidgets.BATTERY, 'm');
+            }
+            refresh.run();
+        });
+        settingsItem(col, "steps tile", isPinned(DotWidgets.STEPS)
+                ? (DotWidgets.stepsAllowed(this) ? "pinned to start. tap to remove it" : "needs physical activity access. tap to allow")
+                : "today's steps in dot-matrix numbers. tap to pin", 0, () -> {
+            if (isPinned(DotWidgets.STEPS) && DotWidgets.stepsAllowed(this)) {
+                for (int i = pins.size() - 1; i >= 0; i--) if (pins.get(i).key.equals(DotWidgets.STEPS)) pins.remove(i);
+                savePins();
+                rebuildStart();
+            } else {
+                pinSpecial(DotWidgets.STEPS, 'm');
+                if (!DotWidgets.stepsAllowed(this) && Build.VERSION.SDK_INT >= 29) {
+                    askPermission(Manifest.permission.ACTIVITY_RECOGNITION, DotWidgets.REQ_STEPS, "physical activity");
+                }
+            }
+            refresh.run();
+        });
         settingsItem(col, "people tile", isPinned(PEOPLE)
                 ? (PeopleTile.INSTANCE.allowed(this) ? "pinned to start. tap to remove it" : "needs contacts access. tap to allow")
                 : "your contacts' photos, shuffling. tap to pin", 0, () -> {
@@ -6662,6 +6739,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (req == REQ_PHOTOS && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
             photoIds = null;
             pinSpecial(PHOTOS, 'w');
+            refreshSettings();
+        }
+        if (req == DotWidgets.REQ_STEPS) {
+            rebuildStart();
             refreshSettings();
         }
         if (req == REQ_CONTACTS) {

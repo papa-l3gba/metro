@@ -139,6 +139,7 @@ object NotifTile {
         count.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
         count.includeFontPadding = false
         count.setPadding(0, dp(2f), dp(8f), dp(6f))
+        NothingLook.badge(count) // same dot-matrix accent count as the tile's own
         bar.addView(count, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         p.addView(
             bar, FrameLayout.LayoutParams(
