@@ -226,7 +226,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         int haShown;        // facts shown since the icon was last up
     }
 
-    /** Little white equalizer bars that dance on the tile of the app that's playing. */
+    /** Little accent-coloured equalizer bars that dance on the tile of the app that's playing. */
     static final class EqBars extends View {
         final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         final float[] phase = {0f, 1.7f, 3.1f, 0.9f};
@@ -283,6 +283,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             int n = phase.length;
             float w = getWidth(), h = getHeight();
             float bw = w / (n * 1.6f), step = w / n;
+            // the accent (nothing accent in the nothing styles), white if the tile is that colour
+            paint.setColor(EqColor.pick(this));
             for (int i = 0; i < n; i++) {
                 float f = playing
                         ? 0.25f + 0.75f * Math.abs((float) Math.sin(t * (1 + i * 0.35f) + phase[i]))
