@@ -131,7 +131,105 @@ object ClockFace {
             }
         }
 
+        /** The nothing style: dot-matrix time, small uppercase monospace date with a red dot. */
+        private val nothing = NothingLook.enabled
+
         init {
+            if (nothing) buildNothing(tw, th, k) else buildWindows(size, tw, th, k)
+            update()
+        }
+
+        private fun buildNothing(tw: Int, th: Int, k: Float) {
+            val dots = NothingLook.dotsFont(this)
+            val mono = NothingLook.monoFont(this)
+            val ink = NothingLook.ink()
+            val pad = dp(if (medium) 12f else 16f)
+            listOf(time, date, temp, desc, sunLine).forEach { it.setTextColor(ink) }
+            icon.setColor(ink)
+            time.typeface = dots ?: Typeface.create("monospace", Typeface.BOLD)
+            time.includeFontPadding = false
+            time.setPadding(0, 0, 0, 0)
+            listOf(date, temp, desc, sunLine).forEach { v ->
+                v.typeface = mono ?: Typeface.MONOSPACE
+                v.isAllCaps = true
+                v.letterSpacing = 0.04f
+            }
+            date.alpha = 0.75f
+            // the date line: a small red dot, then the date (Nothing's widget)
+            val dateRow = LinearLayout(act)
+            dateRow.gravity = Gravity.CENTER_VERTICAL
+            val dot = View(act)
+            dot.background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(NothingLook.RED)
+            }
+            val ds = dp(5f)
+            dateRow.addView(dot, LinearLayout.LayoutParams(ds, ds).also { it.rightMargin = dp(6f) })
+            dateRow.addView(date)
+            val dlp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.START)
+            dlp.setMargins(pad, 0, pad, pad)
+            addView(dateRow, dlp)
+            watchDate(dateRow)
+            if (medium) {
+                // hours over minutes, big, like the dot clock on Nothing phones
+                time.setSingleLine(false)
+                time.maxLines = 2
+                time.setLineSpacing(0f, 0.86f)
+                time.setTextSize(TypedValue.COMPLEX_UNIT_PX, th * 0.33f / k)
+                val tlp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.START)
+                tlp.setMargins(pad, pad, 0, 0)
+                addView(time, tlp)
+                date.setTextSize(TypedValue.COMPLEX_UNIT_PX, th * 0.07f / k)
+                temp.setTextSize(TypedValue.COMPLEX_UNIT_PX, th * 0.09f / k)
+                val wlp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.END)
+                wlp.setMargins(0, pad, pad, 0)
+                addView(temp, wlp)
+                watchWeather(temp)
+            } else {
+                val base = minOf(th.toFloat(), tw * 0.34f)
+                time.setSingleLine(true)
+                time.setTextSize(TypedValue.COMPLEX_UNIT_PX, base * 0.5f / k)
+                val tlp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.START)
+                tlp.setMargins(pad, pad, 0, 0)
+                addView(time, tlp)
+                val dMax = (base * 0.1f).toInt().coerceAtLeast(2)
+                date.setTextSize(TypedValue.COMPLEX_UNIT_PX, dMax.toFloat())
+                val col = LinearLayout(act)
+                col.orientation = LinearLayout.VERTICAL
+                col.gravity = Gravity.END
+                val row = LinearLayout(act)
+                row.gravity = Gravity.CENTER_VERTICAL
+                val g = (base * 0.16f).toInt()
+                row.addView(icon, LinearLayout.LayoutParams(g, g))
+                temp.setTextSize(TypedValue.COMPLEX_UNIT_PX, base * 0.16f / k)
+                temp.setPadding(dp(6f), 0, 0, 0)
+                row.addView(temp)
+                col.addView(row, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
+                val sunW = (tw * 0.5f).toInt() - pad
+                desc.setTextSize(TypedValue.COMPLEX_UNIT_PX, base * 0.085f / k)
+                desc.alpha = 0.75f
+                desc.gravity = Gravity.END
+                desc.setSingleLine(true)
+                desc.maxWidth = sunW
+                desc.setPadding(0, dp(6f), 0, 0)
+                col.addView(desc, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
+                val sMax = (base * 0.08f).toInt().coerceAtLeast(2)
+                sunLine.alpha = 0.65f
+                sunLine.gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                sunLine.setSingleLine(true)
+                sunLine.setAutoSizeTextTypeUniformWithConfiguration((sMax * 0.6f).toInt().coerceAtLeast(1), sMax, 1, TypedValue.COMPLEX_UNIT_PX)
+                col.addView(sunLine, LinearLayout.LayoutParams(sunW, (sMax * 1.35f).toInt()).also {
+                    it.gravity = Gravity.END
+                    it.topMargin = dp(4f)
+                })
+                val clp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.END)
+                clp.setMargins(0, pad, pad, 0)
+                addView(col, clp)
+                watchWeather(col)
+            }
+        }
+
+        private fun buildWindows(size: Char, tw: Int, th: Int, k: Float) {
             val full = size == 'f' || size == 'l'
             fun px(v: TextView, f: Float) = v.setTextSize(TypedValue.COMPLEX_UNIT_PX, th * f / k)
             val side = dp(if (medium) 10f else 14f)
@@ -252,7 +350,6 @@ object ClockFace {
                     if (strip.visibility != want) strip.post { strip.visibility = want }
                 }
             }
-            update()
         }
 
         private fun dp(v: Float) = (v * d).toInt()
@@ -283,9 +380,10 @@ object ClockFace {
             val now = Date()
             val lc = Locale.getDefault()
             val clock = SimpleDateFormat(if (DateFormat.is24HourFormat(act)) "HH:mm" else "h:mm", lc)
-            time.text = clock.format(now)
+            time.text = if (nothing && medium) clock.format(now).replace(":", "\n") else clock.format(now)
             // "Tuesday, December 8" (no year, like Samsung's widgets), in the phone's own language
-            date.text = if (medium) SimpleDateFormat("EEE d MMM", lc).format(now)
+            date.text = if (nothing) SimpleDateFormat("EEE d MMM", lc).format(now)
+            else if (medium) SimpleDateFormat("EEE d MMM", lc).format(now)
             else if (!fullRow) SimpleDateFormat("EEEE d MMMM", lc).format(now)
             else SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(lc, "EEEEMMMMd"), lc).format(now)
 
@@ -294,7 +392,7 @@ object ClockFace {
                 !w.hasPlace() -> {
                     icon.setType(Icon.PARTLY)
                     temp.text = ""
-                    desc.text = "tap to set your city"
+                    desc.text = if (nothing) "set city" else "tap to set your city"
                 }
                 !w.hasReading() -> {
                     icon.setType(Icon.CLOUD)

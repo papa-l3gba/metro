@@ -1,0 +1,267 @@
+package com.ludwig.metrostart
+
+import android.content.SharedPreferences
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.util.TypedValue
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import android.view.Window
+import android.view.WindowInsetsController
+import android.widget.ImageView
+import android.widget.TextView
+
+/**
+ * The "nothing" tile style (Ludwig's Nothing OS screenshots): plain dark grey (or white) rounded
+ * tiles on a black (or light grey) page with a faint dot grid, monochrome icons, big numbers in a
+ * dot-matrix font (Doto, SIL OFL), tiny uppercase labels in a monospace font (Space Mono, SIL OFL)
+ * and red counts. Only how Start looks changes: tile sizes, spots and the locked margins stay.
+ *
+ * Prefs: "nothing" (boolean) turns it on, "nothingLight" (boolean) picks the light version.
+ * Both are read null-safe with false as fallback, so older data simply keeps its style.
+ */
+object NothingLook {
+
+    @JvmStatic
+    var enabled = false
+
+    @JvmStatic
+    var light = false
+
+    /** Nothing's red, for counts and the dot before the date. */
+    const val RED = 0xFFD71921.toInt()
+
+    private const val TILE_DARK = 0xFF1C1C1C.toInt()
+    private const val TILE_LIGHT = 0xFFFFFFFF.toInt()
+    private const val PAGE_DARK = 0xFF000000.toInt()
+    private const val PAGE_LIGHT = 0xFFE9E9E9.toInt()
+    private const val INK_LIGHT = 0xFF141414.toInt()
+
+    private var dots: Typeface? = null
+    private var mono: Typeface? = null
+    private var loaded = false
+
+    @JvmStatic
+    fun load(sp: SharedPreferences?) {
+        val p = sp ?: return
+        enabled = runCatching { p.getBoolean("nothing", false) }.getOrDefault(false)
+        light = enabled && runCatching { p.getBoolean("nothingLight", false) }.getOrDefault(false)
+    }
+
+    private fun fonts(v: View) {
+        if (loaded) return
+        loaded = true
+        val res = v.resources ?: return
+        dots = runCatching { res.getFont(R.font.doto_black) }.getOrNull()
+        mono = runCatching { res.getFont(R.font.space_mono) }.getOrNull()
+    }
+
+    @JvmStatic
+    fun dotsFont(v: View): Typeface? {
+        fonts(v)
+        return dots
+    }
+
+    @JvmStatic
+    fun monoFont(v: View): Typeface? {
+        fonts(v)
+        return mono
+    }
+
+    /** Tile colour: dark grey, or white in the light version. */
+    @JvmStatic
+    fun tileColor(): Int = if (light) TILE_LIGHT else TILE_DARK
+
+    /** Main text and icon colour on the tiles. */
+    @JvmStatic
+    fun ink(): Int = if (light) INK_LIGHT else Color.WHITE
+
+    @JvmStatic
+    fun tile(radius: Float): GradientDrawable = GradientDrawable().apply {
+        cornerRadius = radius
+        setColor(tileColor())
+    }
+
+    /** The Start page behind the tiles: plain colour with a faint dot grid. */
+    @JvmStatic
+    fun page(density: Float): Drawable = DotGrid(
+        if (light) PAGE_LIGHT else PAGE_DARK,
+        if (light) 0xFFCFCFCF.toInt() else 0xFF262626.toInt(),
+        14f * density,
+        maxOf(1f, 1.1f * density),
+    )
+
+    /** Dark status and navigation bar icons on the light Start page, light ones everywhere else. */
+    @JvmStatic
+    fun bars(w: Window?, onStart: Boolean) {
+        val win = w ?: return
+        runCatching {
+            val dark = enabled && light && onStart
+            if (Build.VERSION.SDK_INT >= 30) {
+                val c = win.insetsController ?: return@runCatching
+                val m = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                c.setSystemBarsAppearance(if (dark) m else 0, m)
+            } else {
+                oldBars(win, dark)
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun oldBars(win: Window, dark: Boolean) {
+        val d = win.decorView
+        val f = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        d.systemUiVisibility = if (dark) d.systemUiVisibility or f else d.systemUiVisibility and f.inv()
+    }
+
+    /** A tile's name: tiny, uppercase, monospace and a little dimmed, like Nothing's widgets. */
+    @JvmStatic
+    fun label(tv: TextView?) {
+        if (!enabled) return
+        val v = tv ?: return
+        runCatching {
+            monoFont(v)?.let { v.typeface = it }
+            v.isAllCaps = true
+            v.letterSpacing = 0.04f
+            v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            v.setTextColor(if (light) 0xFF8A8A8A.toInt() else 0xFF9A9A9A.toInt())
+        }
+    }
+
+    /** Notification counts: red dot-matrix digits. */
+    @JvmStatic
+    fun badge(tv: TextView?) {
+        if (!enabled) return
+        val v = tv ?: return
+        runCatching {
+            dotsFont(v)?.let { v.typeface = it }
+            v.setTextColor(RED)
+            v.setTextSize(TypedValue.COMPLEX_UNIT_PX, v.textSize * 1.25f)
+        }
+    }
+
+    /** App glyphs are white pictures; the light version paints them in dark ink. */
+    @JvmStatic
+    fun glyph(iv: ImageView?, tintable: Boolean) {
+        val v = iv ?: return
+        v.setTag(R.id.metro_glyph, true)
+        if (enabled && light && tintable) v.colorFilter = PorterDuffColorFilter(INK_LIGHT, PorterDuff.Mode.SRC_IN)
+    }
+
+    /** Fixes every text and line icon inside [root] for this style (cheap: done views are skipped). */
+    @JvmStatic
+    fun apply(root: View?) {
+        if (!enabled || root == null) return
+        fonts(root)
+        walk(root, root.resources.displayMetrics.density, false)
+    }
+
+    /** A cover, photo or video thumbnail fills (most of) this group: its text stays light. */
+    private fun holdsPicture(g: ViewGroup): Boolean {
+        for (i in 0 until g.childCount) {
+            val c = g.getChildAt(i) ?: continue
+            if (c is ImageView && c.getTag(R.id.metro_glyph) == null && c.drawable != null &&
+                c.visibility == View.VISIBLE && g.width > 0 && c.width >= g.width / 2) return true
+        }
+        return false
+    }
+
+    private fun lightGrey(c: Int): Boolean {
+        val r = Color.red(c)
+        val g = Color.green(c)
+        val b = Color.blue(c)
+        return r >= 0xB0 && g >= 0xB0 && b >= 0xB0 && maxOf(r, g, b) - minOf(r, g, b) < 0x30
+    }
+
+    private fun walk(v: View, density: Float, overPic: Boolean) {
+        // pictures (covers, photos, videos) keep their own look, so does text drawn over them
+        if (v is TextView) {
+            val tf = v.typeface
+            val d = dots
+            if (d != null && tf !== d && tf !== mono && v.textSize >= 34f * density) v.typeface = d
+            if (light && !overPic && v.shadowRadius <= 0f) {
+                val c = v.currentTextColor
+                if (lightGrey(c)) v.setTextColor(Color.argb(Color.alpha(c), Color.red(INK_LIGHT), Color.green(INK_LIGHT), Color.blue(INK_LIGHT)))
+            }
+        } else if (v is Icon && light && !overPic) {
+            if (lightGrey(v.color)) v.setColor(Color.argb(Color.alpha(v.color), Color.red(INK_LIGHT), Color.green(INK_LIGHT), Color.blue(INK_LIGHT)))
+        }
+        if (v is ViewGroup) {
+            val pic = overPic || (light && holdsPicture(v))
+            for (i in 0 until v.childCount) {
+                val c = v.getChildAt(i) ?: continue
+                walk(c, density, pic)
+            }
+        }
+    }
+
+    /** Keeps the style on text live tiles add or change later. */
+    @JvmStatic
+    fun watch(canvas: ViewGroup?) {
+        if (canvas == null || canvas.getTag(R.id.metro_nothing) != null) return
+        val l = ViewTreeObserver.OnGlobalLayoutListener {
+            CrashGuard.safe("nothing look") { apply(canvas) }
+        }
+        canvas.setTag(R.id.metro_nothing, l)
+        canvas.viewTreeObserver.addOnGlobalLayoutListener(l)
+        // live tiles often only change a text's colour or words without a new layout
+        val tick = object : Runnable {
+            override fun run() {
+                if (!canvas.isAttachedToWindow) return
+                if (enabled) CrashGuard.safe("nothing look") { apply(canvas) }
+                canvas.postDelayed(this, 1500L)
+            }
+        }
+        canvas.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                canvas.removeCallbacks(tick)
+                canvas.postDelayed(tick, 1500L)
+            }
+
+            override fun onViewDetachedFromWindow(v: View) {
+                canvas.removeCallbacks(tick)
+            }
+        })
+        if (canvas.isAttachedToWindow) canvas.postDelayed(tick, 1500L)
+    }
+
+    /** Solid colour with small round dots every [step] pixels, aligned to the page. */
+    private class DotGrid(private val bg: Int, dot: Int, private val step: Float, private val r: Float) : Drawable() {
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dot }
+
+        override fun draw(c: Canvas) {
+            val b = bounds
+            c.drawColor(bg)
+            var y = b.top + step / 2f
+            while (y < b.bottom) {
+                var x = b.left + step / 2f
+                while (x < b.right) {
+                    c.drawCircle(x, y, r, p)
+                    x += step
+                }
+                y += step
+            }
+        }
+
+        override fun setAlpha(alpha: Int) {
+            p.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            p.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.OPAQUE
+    }
+}

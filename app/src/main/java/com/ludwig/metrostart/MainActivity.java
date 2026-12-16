@@ -476,6 +476,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         glass = sp.getBoolean("glass", false);
         modern = !glass && sp.getBoolean("modern", false);
         windowTiles = !glass && !modern && sp.getBoolean("windowTiles", false);
+        // the "nothing" style (Nothing OS look); old data without the pref keeps its style
+        CrashGuard.safe("nothing look", () -> NothingLook.load(sp));
+        if (NothingLook.getEnabled()) { glass = false; modern = false; windowTiles = false; }
         dockOn = sp.getBoolean("dock", true);
         slideSec = sp.getInt("slideSec", new int[]{20, 12, 7}[Math.max(0, Math.min(2, sp.getInt("liveSpeed", 1)))]);
         badges = sp.getBoolean("badges", true);
@@ -1041,6 +1044,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER);
         getWindow().setBackgroundDrawable(new ColorDrawable(system ? Color.TRANSPARENT : Color.BLACK));
         boolean picture = "picture".equals(wall);
+        if (NothingLook.getEnabled()) {
+            applyNothingBackground();
+            return;
+        }
+        NothingLook.bars(getWindow(), false);
         if (windowTiles && !system) {
             applyWindowTiles(gen, picture);
             return;
@@ -1093,6 +1101,24 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         pager.setBackgroundColor(Color.TRANSPARENT);
         startPage.setBackgroundColor(Color.TRANSPARENT);
         appsPage.setBackgroundColor(shows ? 0xE0000000 : Color.TRANSPARENT);
+    }
+
+    /** The nothing style: black behind everything, a dotted black or light grey page under the tiles. */
+    void applyNothingBackground() {
+        frost = null;
+        windowPic = null;
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER);
+        getWindow().setBackgroundDrawable(new ColorDrawable(Color.BLACK));
+        root.setBackgroundColor(Color.BLACK);
+        bgImage.animate().cancel();
+        bgImage.setImageBitmap(null);
+        bgImage.setVisibility(View.GONE);
+        getWindow().setStatusBarColor(Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        pager.setBackgroundColor(Color.TRANSPARENT);
+        startPage.setBackground(NothingLook.page(density));
+        appsPage.setBackgroundColor(Color.TRANSPARENT);
+        NothingLook.bars(getWindow(), page == 0);
     }
 
     /** Wallpaper in tiles: the page stays black and only the tiles show the picture (or gradient). */
@@ -1468,6 +1494,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             TileFont.watch(canvas);
             TileFont.apply(canvas);
         });
+        // the nothing style: dot-matrix numbers, dark ink on the light version
+        CrashGuard.safe("nothing look", () -> {
+            NothingLook.watch(canvas);
+            NothingLook.apply(canvas);
+        });
     }
 
     /**
@@ -1582,7 +1613,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             c = colorFor(pin.key);
         } catch (Exception ignored) {
         }
-        t.setBackgroundColor(c);
+        if (NothingLook.getEnabled()) t.setBackground(NothingLook.tile(dp(20)));
+        else t.setBackgroundColor(c);
         AppEntry e = byKey.get(pin.key);
         TextView name = new TextView(this);
         String title = "";
@@ -1628,7 +1660,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         paintTile(t, colorFor(pin.key), pin.key);
         // sliding pages must never draw outside their own tile
         t.setClipChildren(true);
-        t.setOutlineProvider(glass || modern ? rounded() : ViewOutlineProvider.BOUNDS);
+        t.setOutlineProvider(glass || modern || NothingLook.getEnabled() ? rounded() : ViewOutlineProvider.BOUNDS);
         t.setClipToOutline(true);
 
         if (pin.key.equals(CLOCK) && ClockNotif.on(sp)) {
@@ -1678,6 +1710,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             if (pin.size != 's') {
                 TextView lbl = label(e.label, 12);
                 lbl.setPadding(dp(8), 0, dp(30), dp(6));
+                NothingLook.label(lbl);
                 front.addView(lbl, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                         Gravity.BOTTOM | Gravity.START));
@@ -1694,6 +1727,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             bdg.setIncludeFontPadding(false);
             bdg.setPadding(dp(4), dp(2), dp(pin.size == 's' ? 4 : 8), dp(pin.size == 's' ? 3 : 6));
             bdg.setVisibility(View.GONE);
+            NothingLook.badge(bdg); // red dot-matrix count in the nothing style
             // count in the bottom-right corner, the label keeps the bottom-left
             t.addView(bdg, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -4688,6 +4722,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     void paintTile(View v, int c, String key) {
+        if (NothingLook.getEnabled()) {
+            // the nothing style: plain grey (or white) rounded tiles, no app colours
+            frosted.remove(v);
+            v.setBackground(NothingLook.tile(dp(20)));
+            return;
+        }
         if (windowTiles && !"system".equals(wall) && wallInTile(key)) {
             v.setBackground(new WallWindowDrawable(v, root, () -> windowPic));
             if (!frosted.contains(v)) frosted.add(v);
@@ -4709,12 +4749,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** App list icon square: rounded like the tiles in the modern and glass styles (Ludwig). */
     void paintListBox(View box, int c) {
-        if (modern || glass) box.setBackground(TileLook.INSTANCE.roundSolid(c, dp(12)));
+        if (NothingLook.getEnabled()) box.setBackground(TileLook.INSTANCE.roundSolid(0xFF1C1C1C, dp(12)));
+        else if (modern || glass) box.setBackground(TileLook.INSTANCE.roundSolid(c, dp(12)));
         else box.setBackgroundColor(c);
     }
 
     ViewOutlineProvider rounded() {
-        final float r = dp(modern || glass ? 20 : 14);
+        final float r = dp(modern || glass || NothingLook.getEnabled() ? 20 : 14);
         return new ViewOutlineProvider() {
             @Override
             public void getOutline(View v, android.graphics.Outline o) {
@@ -4957,6 +4998,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     void addGlyph(FrameLayout parent, AppEntry e, int g, int gravity, boolean onTile) {
         String ov = onTile ? TileIcons.INSTANCE.override(sp, e.key) : null;
         boolean wh = IconPackAll.INSTANCE.white(whiteIcons, packOn, e.themed);
+        // the nothing style: monochrome icons on the tiles (an icon pack or own pick still wins)
+        if (onTile && ov == null && !packOn && NothingLook.getEnabled()) wh = true;
         String ck = e.key + "@" + g + (ov != null ? ov : wh ? "w" : "o");
         Bitmap b;
         if (glyphCache.containsKey(ck)) {
@@ -4968,11 +5011,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (b != null) {
             ImageView iv = new ImageView(this);
             iv.setImageBitmap(b);
+            if (onTile) NothingLook.glyph(iv, !TileIcons.COLOR.equals(ov));
             parent.addView(iv, new FrameLayout.LayoutParams(g, g, gravity));
         } else {
             TextView letter = new TextView(this);
             letter.setText(e.label.isEmpty() ? "?" : e.label.substring(0, 1).toUpperCase(Locale.getDefault()));
-            letter.setTextColor(Color.WHITE);
+            letter.setTextColor(onTile && NothingLook.getEnabled() ? NothingLook.ink() : Color.WHITE);
             letter.setGravity(Gravity.CENTER);
             letter.setIncludeFontPadding(false);
             letter.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
@@ -5798,16 +5842,24 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             showMenu("background", labels, acts, sel);
         });
 
-        settingsItem(col, "tile style", glass ? "glass, frosted see-through tiles"
+        settingsItem(col, "tile style", NothingLook.getEnabled()
+                ? (NothingLook.getLight() ? "nothing light, white tiles, dot clock" : "nothing dark, grey tiles, dot clock")
+                : glass ? "glass, frosted see-through tiles"
                 : modern ? "modern, rounded tiles in their full colour"
                 : windowTiles ? "wallpaper in tiles, your background shows only through the tiles"
                 : "classic, flat windows phone tiles", 0, () -> {
-            // classic -> glass -> modern -> wallpaper in tiles -> classic
-            if (glass) { glass = false; modern = true; }
+            // classic -> glass -> modern -> wallpaper in tiles -> nothing dark -> nothing light -> classic
+            boolean nothing = NothingLook.getEnabled(), nLight = NothingLook.getLight();
+            if (nothing && !nLight) { nLight = true; }
+            else if (nothing) { nothing = false; nLight = false; }
+            else if (glass) { glass = false; modern = true; }
             else if (modern) { modern = false; windowTiles = true; }
-            else if (windowTiles) { windowTiles = false; }
+            else if (windowTiles) { windowTiles = false; nothing = true; nLight = false; }
             else { glass = true; }
-            sp.edit().putBoolean("glass", glass).putBoolean("modern", modern).putBoolean("windowTiles", windowTiles).apply();
+            NothingLook.setEnabled(nothing);
+            NothingLook.setLight(nothing && nLight);
+            sp.edit().putBoolean("glass", glass).putBoolean("modern", modern).putBoolean("windowTiles", windowTiles)
+                    .putBoolean("nothing", nothing).putBoolean("nothingLight", nothing && nLight).apply();
             // modern sits on AMOLED black; glass keeps your background showing through (Ludwig)
             if (modern && !"black".equals(wall)) { wall = "black"; sp.edit().putString("wall", "black").apply(); }
             // wallpaper in tiles: use your own picture when you have one (modern had switched to black)
@@ -5833,7 +5885,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             } else {
                 sp.edit().putString("wallBeforeAmoled", wall).putInt("tileSeeBeforeAmoled", tileAlpha)
                         .putInt("tileSee", 100).putBoolean("glass", false).putBoolean("modern", false)
-                        .putBoolean("windowTiles", false).apply();
+                        .putBoolean("windowTiles", false).putBoolean("nothing", false).putBoolean("nothingLight", false).apply();
+                NothingLook.setEnabled(false);
+                NothingLook.setLight(false);
                 tileAlpha = 100;
                 glass = false;
                 modern = false;
@@ -6838,6 +6892,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
             boolean changed = p != page;
             page = p;
+            if (changed) CrashGuard.safe("bars", () -> NothingLook.bars(getWindow(), p == 0));
             if (changed && p == -1 && calPage != null) calPage.refresh();
             if (changed && p == -2 && sportPage != null) sportPage.refresh();
             if (changed) applyPlayerTiles(); // bars only dance while Start is showing
