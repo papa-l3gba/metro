@@ -54,9 +54,14 @@ object HaFacts {
     fun display(s: Snapshot?): List<Fact> {
         if (s == null) return listOf(Fact("wait", "…", "home assistant", ""))
         if (s.error == SETUP) return listOf(Fact("setup", "+", "connect your home", "settings > tiles > home assistant"))
+        if (s.facts.isEmpty() && s.error == null) return listOf(Fact("quiet", "", "all quiet", ""))
         if (s.facts.isEmpty()) return listOf(Fact("error", "!", "home assistant", s.error ?: "nothing to show"))
         return s.facts
     }
+
+    /** Nothing on, open or running: the tile keeps its icon instead of flipping (Ludwig: no "0 doors open"). */
+    @JvmStatic
+    fun quiet(s: Snapshot?): Boolean = s != null && s.error == null && s.facts.isEmpty()
 
     private class E(val id: String, val state: String, val name: String, val dc: String, val at: JSONObject?) {
         val domain = id.substringBefore('.')
@@ -96,9 +101,8 @@ object HaFacts {
             .ifEmpty { live.filter { it.domain == "light" } }
         if (lightEs.isNotEmpty()) {
             val on = names(lightEs.filter { it.state == "on" })
-            out.add(
-                if (on.isEmpty()) Fact("lights", "0", "lights on", "all ${lightEs.size} off")
-                else Fact(
+            if (on.isNotEmpty()) out.add(
+                Fact(
                     "lights", on.size.toString(), if (on.size == 1) "light on" else "lights on",
                     on.joinToString(", ") + " · ${lightEs.size - on.size} off",
                 )
@@ -112,10 +116,7 @@ object HaFacts {
         }
         if (doorEs.isNotEmpty()) {
             val open = names(doorEs.filter { it.state == "on" || it.state == "open" || it.state == "opening" })
-            out.add(
-                if (open.isNotEmpty()) Fact("doors", open.size.toString(), if (open.size == 1) "door open" else "doors open", open.joinToString(", "))
-                else Fact("doors", "0", "doors open", "all ${doorEs.size} closed")
-            )
+            if (open.isNotEmpty()) out.add(Fact("doors", open.size.toString(), if (open.size == 1) "door open" else "doors open", open.joinToString(", ")))
         }
         val windows = live.filter { it.domain == "binary_sensor" && it.dc == "window" && it.state == "on" }
         if (windows.isNotEmpty()) {
@@ -127,10 +128,7 @@ object HaFacts {
         val lockEs = live.filter { it.domain == "lock" }
         if (lockEs.isNotEmpty()) {
             val open = names(lockEs.filter { it.state != "locked" })
-            out.add(
-                if (open.isNotEmpty()) Fact("locks", open.size.toString(), "unlocked", open.joinToString(", "))
-                else Fact("locks", lockEs.size.toString(), if (lockEs.size == 1) "locked" else "all locked", names(lockEs).joinToString(", "))
-            )
+            if (open.isNotEmpty()) out.add(Fact("locks", open.size.toString(), "unlocked", open.joinToString(", ")))
         }
 
         // a person at the door (camera detection) or motion in a room, only when there is some
@@ -188,7 +186,7 @@ object HaFacts {
         }
 
         // alarm armed or not
-        for (a in live.filter { it.domain == "alarm_control_panel" }) {
+        for (a in live.filter { it.domain == "alarm_control_panel" && it.state != "disarmed" }) {
             out.add(Fact("alarm_${a.id}", if (a.state == "disarmed") "off" else "on", "alarm", "${a.name} · ${a.state.replace('_', ' ')}"))
         }
 

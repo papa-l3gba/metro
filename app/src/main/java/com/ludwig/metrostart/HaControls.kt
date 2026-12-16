@@ -42,7 +42,7 @@ import kotlin.math.sin
  */
 object HaControls {
 
-    enum class Kind { LIGHT, FAN, LOCK, HOME }
+    enum class Kind { LIGHT, FAN, LOCK, HOME, POWER }
 
     class Device(val id: String, val name: String, val kind: Kind, var on: Boolean, var busy: Boolean = false, val group: Boolean = false) {
         var level: Int? = null      // brightness (lights) or speed (fans), 0..100
@@ -345,7 +345,7 @@ object HaControls {
     private fun sectionTitle(ctx: Context, k: Kind, accent: Int): View {
         val d = ctx.resources.displayMetrics.density
         return TextView(ctx).apply {
-            text = when (k) { Kind.LIGHT -> "lights"; Kind.FAN -> "fans"; Kind.LOCK -> "locks"; Kind.HOME -> "" }
+            text = when (k) { Kind.LIGHT -> "lights"; Kind.FAN -> "fans"; Kind.LOCK -> "locks"; else -> "" }
             setTextColor(accent)
             textSize = 20f
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
@@ -809,7 +809,7 @@ object HaControls {
                     addUpdateListener {
                         val f = it.animatedValue as Float
                         level = from + ((if (on) 1f else 0f) - from) * f
-                        glow = if ((kind == Kind.LIGHT || kind == Kind.HOME) && turnedOn) f else 0f
+                        glow = if (kind != Kind.FAN && kind != Kind.LOCK && turnedOn) f else 0f
                         invalidate()
                     }
                     start()
@@ -887,6 +887,7 @@ object HaControls {
                 Kind.FAN -> drawFan(c, cx, cy, s, ink)
                 Kind.LOCK -> drawLock(c, cx, cy, s, ink)
                 Kind.HOME -> drawHome(c, cx, cy, s)
+                Kind.POWER -> drawPower(c, cx, cy, s)
             }
         }
 
@@ -960,6 +961,19 @@ object HaControls {
             fill.color = mix(0x00FFFFFF, accent, level)
             c.drawRect(oval, fill)
             c.drawRect(oval, line)
+        }
+
+        /** Power symbol: an open ring with a bar through its gap, in the accent while a light is on. */
+        private fun drawPower(c: Canvas, cx: Float, cy: Float, s: Float) {
+            line.color = mix(0xD0FFFFFF.toInt(), accent, level)
+            val r = s * 0.2f
+            if (glow > 0f && glow < 1f) {
+                fill.color = (accent and 0x00FFFFFF) or (((1f - glow) * 0x70).toInt() shl 24)
+                c.drawCircle(cx, cy, r * (1f + 0.6f * glow), fill)
+            }
+            oval.set(cx - r, cy - r + s * 0.02f, cx + r, cy + r + s * 0.02f)
+            c.drawArc(oval, -60f, 300f, false, line)
+            c.drawLine(cx, cy - r - s * 0.04f, cx, cy - s * 0.01f, line)
         }
 
         private fun drawLock(c: Canvas, cx: Float, cy: Float, s: Float, ink: Int) {

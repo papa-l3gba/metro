@@ -1979,8 +1979,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         // round light button in the corner: opens the home controls card (Ludwig, Dec 16)
         if (pin.size != 's') {
             try {
-                // a house, not a bulb: it controls the whole home (Ludwig); its window glows while a light is on
-                HaControls.DeviceIcon bulb = new HaControls.DeviceIcon(this, HaControls.Kind.HOME,
+                // a power button (Ludwig); it lights up in the accent while a light is on
+                HaControls.DeviceIcon bulb = new HaControls.DeviceIcon(this, HaControls.Kind.POWER,
                         NothingLook.INSTANCE.accentOr(Color.WHITE));
                 bulb.setClickable(true);
                 bulb.setContentDescription("home controls");
@@ -2048,6 +2048,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** Next face of a Home Assistant tile: the next fact, or the icon after a full round. */
     void advanceHome(Live l) {
+        if (HaFacts.quiet(haState)) {
+            // all quiet at home: the tile rests on its icon
+            l.haShown = 0;
+            if (l.idx != 0) showPage(l, 0, true);
+            return;
+        }
         List<HaFacts.Fact> fs = HaFacts.display(haState);
         if (l.idx != 0 && l.haShown >= fs.size()) {
             l.haShown = 0;
