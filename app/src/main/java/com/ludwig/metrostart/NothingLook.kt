@@ -101,6 +101,16 @@ object NothingLook {
         setColor(tileColor())
     }
 
+    /** A Nothing tile in the colour picked for it, or the plain grey/white one by default. */
+    @JvmStatic
+    fun tile(v: View?, radius: Float, custom: Int?): GradientDrawable {
+        v?.setTag(R.id.metro_tint, NothingColors.inkFor(custom))
+        return GradientDrawable().apply {
+            cornerRadius = r(radius)
+            setColor(custom ?: tileColor())
+        }
+    }
+
     /** The Start page behind the tiles: plain black, or light grey in the light version (no dots, Ludwig). */
     @JvmStatic
     fun pageColor(): Int = if (light) PAGE_LIGHT else PAGE_DARK
@@ -167,7 +177,7 @@ object NothingLook {
     @JvmStatic
     fun glyph(iv: ImageView?, tintable: Boolean) {
         val v = iv ?: return
-        v.setTag(R.id.metro_glyph, true)
+        v.setTag(R.id.metro_glyph, tintable)
         if (enabled && light && tintable) v.colorFilter = PorterDuffColorFilter(INK_LIGHT, PorterDuff.Mode.SRC_IN)
     }
 
@@ -176,7 +186,7 @@ object NothingLook {
     fun apply(root: View?) {
         if (!enabled || root == null) return
         fonts(root)
-        walk(root, root.resources.displayMetrics.density, false)
+        walk(root, root.resources.displayMetrics.density, false, NothingColors.INK_STYLE)
     }
 
     /** A cover, photo or video thumbnail fills (most of) this group: its text stays light. */
@@ -196,24 +206,43 @@ object NothingLook {
         return r >= 0xB0 && g >= 0xB0 && b >= 0xB0 && maxOf(r, g, b) - minOf(r, g, b) < 0x30
     }
 
-    private fun walk(v: View, density: Float, overPic: Boolean) {
+    private fun toInk(c: Int): Int = Color.argb(Color.alpha(c), Color.red(INK_LIGHT), Color.green(INK_LIGHT), Color.blue(INK_LIGHT))
+
+    private fun toWhite(c: Int): Int = Color.argb(Color.alpha(c), 255, 255, 255)
+
+    private fun inkish(c: Int): Boolean = Color.red(c) < 0x40 && Color.green(c) < 0x40 && Color.blue(c) < 0x40
+
+    /**
+     * [ink] comes from the nearest tile with a picked colour (NothingColors): dark ink on light
+     * colours, light text on dark ones; INK_STYLE keeps the style's own rule.
+     */
+    private fun walk(v: View, density: Float, overPic: Boolean, inkIn: Int) {
+        val tagged = v.getTag(R.id.metro_tint) as? Int
+        val ink = tagged ?: inkIn
+        val dark = ink == NothingColors.INK_DARK || (ink == NothingColors.INK_STYLE && light)
+        val white = ink == NothingColors.INK_LIGHT && light
         // pictures (covers, photos, videos) keep their own look, so does text drawn over them
         if (v is TextView) {
             val tf = v.typeface
             val d = dots
             if (d != null && tf !== d && tf !== mono && v.textSize >= 34f * density) v.typeface = d
-            if (light && !overPic && v.shadowRadius <= 0f) {
+            if (!overPic && v.shadowRadius <= 0f) {
                 val c = v.currentTextColor
-                if (lightGrey(c)) v.setTextColor(Color.argb(Color.alpha(c), Color.red(INK_LIGHT), Color.green(INK_LIGHT), Color.blue(INK_LIGHT)))
+                if (dark && lightGrey(c)) v.setTextColor(toInk(c))
+                else if (white && inkish(c)) v.setTextColor(toWhite(c))
             }
-        } else if (v is Icon && light && !overPic) {
-            if (lightGrey(v.color)) v.setColor(Color.argb(Color.alpha(v.color), Color.red(INK_LIGHT), Color.green(INK_LIGHT), Color.blue(INK_LIGHT)))
+        } else if (v is Icon && !overPic) {
+            if (dark && lightGrey(v.color)) v.setColor(toInk(v.color))
+            else if (white && inkish(v.color)) v.setColor(toWhite(v.color))
+        } else if (v is ImageView && !overPic && v.getTag(R.id.metro_glyph) == true && ink != NothingColors.INK_STYLE) {
+            // app glyphs on a tile with a picked colour: dark on light colours, white on dark ones
+            if (dark) v.colorFilter = PorterDuffColorFilter(INK_LIGHT, PorterDuff.Mode.SRC_IN) else v.clearColorFilter()
         }
         if (v is ViewGroup) {
             val pic = overPic || (light && holdsPicture(v))
             for (i in 0 until v.childCount) {
                 val c = v.getChildAt(i) ?: continue
-                walk(c, density, pic)
+                walk(c, density, pic, ink)
             }
         }
     }
