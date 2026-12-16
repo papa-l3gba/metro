@@ -11,6 +11,7 @@ import android.graphics.Color;
 import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
+import android.media.session.MediaSession;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
 import android.os.Build;
@@ -191,6 +192,8 @@ final class NowPlaying {
             }
         }
         started = false;
+        handler.removeCallbacks(repickRun);
+        watchOthers(null);
         setCtrl(null);
     }
 
@@ -221,8 +224,10 @@ final class NowPlaying {
                     break;
                 }
             }
+            // nothing plays: the most recent session (Android lists it first), e.g. the Short
+            // just paused, unless it is an empty leftover with no song and no player state
             if (best == null) for (MediaController c : list) {
-                if (hasTitle(c)) {
+                if (hasTitle(c) || isLive(c)) {
                     best = c;
                     break;
                 }
@@ -230,7 +235,65 @@ final class NowPlaying {
             if (best == null && !list.isEmpty()) best = list.get(0);
         }
         setCtrl(best);
+        watchOthers(list);
         listener.onMusicChanged();
+    }
+
+    /** Every other player session, watched so the card switches the moment one starts playing. */
+    private final java.util.Map<MediaSession.Token, MediaController> watched = new java.util.HashMap<>();
+
+    private final MediaController.Callback watchCb = new MediaController.Callback() {
+        @Override
+        public void onPlaybackStateChanged(PlaybackState state) {
+            // another session started playing (a YouTube Short, a new video): follow it
+            if (state != null && isPlayingState(state.getState())) repick();
+        }
+
+        @Override
+        public void onMetadataChanged(MediaMetadata metadata) {
+            repick();
+        }
+
+        @Override
+        public void onSessionDestroyed() {
+            repick();
+        }
+    };
+
+    private final Runnable repickRun = this::refresh;
+
+    /** Re-reads the sessions a moment later (several changes at once count as one). */
+    private void repick() {
+        handler.removeCallbacks(repickRun);
+        handler.postDelayed(repickRun, 150);
+    }
+
+    private void watchOthers(List<MediaController> list) {
+        java.util.Map<MediaSession.Token, MediaController> keep = new java.util.HashMap<>();
+        if (list != null && started) {
+            for (MediaController c : list) {
+                try {
+                    MediaSession.Token t = c.getSessionToken();
+                    if (ctrl != null && t.equals(ctrl.getSessionToken())) continue;
+                    MediaController old = watched.remove(t);
+                    if (old != null) {
+                        keep.put(t, old);
+                    } else {
+                        c.registerCallback(watchCb, handler);
+                        keep.put(t, c);
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        for (MediaController gone : watched.values()) {
+            try {
+                gone.unregisterCallback(watchCb);
+            } catch (Exception ignored) {
+            }
+        }
+        watched.clear();
+        watched.putAll(keep);
     }
 
     private void setCtrl(MediaController c) {
@@ -310,6 +373,18 @@ final class NowPlaying {
         return s.isEmpty() ? null : s;
     }
 
+    /** Playing or paused (a real player state), unlike an empty session left behind. */
+    private static boolean isLive(MediaController c) {
+        try {
+            PlaybackState s = c.getPlaybackState();
+            if (s == null) return false;
+            int st = s.getState();
+            return isPlayingState(st) || st == PlaybackState.STATE_PAUSED;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private static boolean isPlaying(MediaController c) {
         PlaybackState s = c.getPlaybackState();
         return s != null && isPlayingState(s.getState());
@@ -332,7 +407,7 @@ final class NowPlaying {
             if (t == null) t = clean(m.getText(MediaMetadata.METADATA_KEY_DISPLAY_TITLE));
         }
         if (t == null) t = notifTitle(); // the session has no title: what its notification shows
-        if (t == null && isPlaying(ctrl)) t = appLabel(); // playing with no title at all (Shorts): the app's name
+        if (t == null && isLive(ctrl)) t = appLabel(); // playing or paused with no title at all (Shorts): the app's name
         return t;
     }
 
