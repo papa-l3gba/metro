@@ -92,7 +92,11 @@ object NothingLook {
         setColor(tileColor())
     }
 
-    /** The Start page behind the tiles: plain colour with a faint dot grid. */
+    /** The Start page behind the tiles: plain black, or light grey in the light version (no dots, Ludwig). */
+    @JvmStatic
+    fun pageColor(): Int = if (light) PAGE_LIGHT else PAGE_DARK
+
+    /** Unused since Ludwig wanted no dots; kept for reference. */
     @JvmStatic
     fun page(density: Float): Drawable = DotGrid(
         if (light) PAGE_LIGHT else PAGE_DARK,

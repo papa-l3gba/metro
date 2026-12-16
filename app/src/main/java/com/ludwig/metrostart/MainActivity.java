@@ -1139,7 +1139,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
         pager.setBackgroundColor(Color.TRANSPARENT);
-        startPage.setBackground(NothingLook.page(density));
+        startPage.setBackgroundColor(NothingLook.pageColor()); // plain, no dots (Ludwig)
         appsPage.setBackgroundColor(Color.TRANSPARENT);
         NothingLook.bars(getWindow(), page == 0);
     }
