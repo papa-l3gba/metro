@@ -1103,16 +1103,20 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         appsPage.setBackgroundColor(shows ? 0xE0000000 : Color.TRANSPARENT);
     }
 
-    /** 0 windows, 1 glass, 2 modern, 3 wallpaper in tiles, 4 nothing dark, 5 nothing light. */
+    /** 0 windows, 1 glass, 2 modern, 3 wallpaper in tiles, 4 nothing dark, 5 nothing light, 6/7 the same with flat rectangular tiles. */
     void setTileStyle(int pick) {
         glass = pick == 1;
         modern = pick == 2;
         windowTiles = pick == 3;
-        boolean nothing = pick == 4 || pick == 5;
+        boolean nothing = pick >= 4;
+        boolean nLight = pick == 5 || pick == 7;
+        boolean nSquare = pick == 6 || pick == 7;
         NothingLook.setEnabled(nothing);
-        NothingLook.setLight(pick == 5);
+        NothingLook.setLight(nLight);
+        NothingLook.setSquare(nSquare);
         sp.edit().putBoolean("glass", glass).putBoolean("modern", modern).putBoolean("windowTiles", windowTiles)
-                .putBoolean("nothing", nothing).putBoolean("nothingLight", pick == 5).apply();
+                .putBoolean("nothing", nothing).putBoolean("nothingLight", nLight)
+                .putBoolean("nothingSquare", nSquare).apply();
         // modern sits on AMOLED black; glass keeps your background showing through (Ludwig)
         if (modern && !"black".equals(wall)) { wall = "black"; sp.edit().putString("wall", "black").apply(); }
         // wallpaper in tiles: use your own picture when you have one (modern had switched to black)
@@ -1139,7 +1143,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
         pager.setBackgroundColor(Color.TRANSPARENT);
-        startPage.setBackground(NothingLook.page(density));
+        startPage.setBackgroundColor(NothingLook.pageColor()); // plain, no dots (Ludwig)
         appsPage.setBackgroundColor(Color.TRANSPARENT);
         NothingLook.bars(getWindow(), page == 0);
     }
@@ -4774,13 +4778,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** App list icon square: rounded like the tiles in the modern and glass styles (Ludwig). */
     void paintListBox(View box, int c) {
-        if (NothingLook.getEnabled()) box.setBackground(TileLook.INSTANCE.roundSolid(0xFF1C1C1C, dp(12)));
+        if (NothingLook.getEnabled()) box.setBackground(TileLook.INSTANCE.roundSolid(0xFF1C1C1C, NothingLook.r(dp(12))));
         else if (modern || glass) box.setBackground(TileLook.INSTANCE.roundSolid(c, dp(12)));
         else box.setBackgroundColor(c);
     }
 
     ViewOutlineProvider rounded() {
-        final float r = dp(modern || glass || NothingLook.getEnabled() ? 20 : 14);
+        final float r = NothingLook.getEnabled() ? NothingLook.r(dp(20)) : dp(modern || glass ? 20 : 14);
         return new ViewOutlineProvider() {
             @Override
             public void getOutline(View v, android.graphics.Outline o) {
@@ -5123,8 +5127,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** The nothing style: a letter in dot-matrix type on a grey rounded square, no accent colour. */
     void nothingLetter(TextView box) {
-        box.setBackground(TileLook.INSTANCE.roundSolid(0xFF1C1C1C, dp(12)));
-        box.setTextColor(Color.WHITE);
+        box.setBackground(TileLook.INSTANCE.roundSolid(0xFF1C1C1C, NothingLook.r(dp(12))));
+        box.setTextColor(NothingLook.RED); // red letters (Ludwig)
         Typeface d = NothingLook.dotsFont(box);
         if (d != null) box.setTypeface(d);
     }
@@ -5198,8 +5202,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             t.setPadding(dp(8), 0, 0, dp(4));
             t.setTextColor(has ? Color.WHITE : 0xFF4A4A4A);
             if (NothingLook.getEnabled()) {
+                t.setTextColor(has ? NothingLook.RED : 0xFF4A4A4A);
                 // nothing style: grey rounded squares, dot-matrix letters, no accent colour
-                t.setBackground(TileLook.INSTANCE.roundSolid(has ? 0xFF2A2A2A : 0xFF121212, dp(12)));
+                t.setBackground(TileLook.INSTANCE.roundSolid(has ? 0xFF2A2A2A : 0xFF121212, NothingLook.r(dp(12))));
                 Typeface d = NothingLook.dotsFont(t);
                 if (d != null) t.setTypeface(d);
             } else {
@@ -5891,8 +5896,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
         final String[] styleNames = {"windows, flat rectangular tiles", "glass, frosted see-through tiles",
                 "modern, rounded tiles in their full colour", "wallpaper in tiles, your background shows only through the tiles",
-                "nothing dark, grey tiles, dot clock", "nothing light, white tiles, dot clock"};
-        final int styleNow = NothingLook.getEnabled() ? (NothingLook.getLight() ? 5 : 4)
+                "nothing dark, grey tiles, dot clock", "nothing light, white tiles, dot clock",
+                "nothing dark rectangular, flat grey tiles", "nothing light rectangular, flat white tiles"};
+        final int styleNow = NothingLook.getEnabled() ? 4 + (NothingLook.getSquare() ? 2 : 0) + (NothingLook.getLight() ? 1 : 0)
                 : glass ? 1 : modern ? 2 : windowTiles ? 3 : 0;
         settingsItem(col, "tile style", styleNames[styleNow], 0, () -> {
             // one list, one tap (Ludwig: cycling through every style took too many taps)
@@ -5924,6 +5930,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                         .putBoolean("windowTiles", false).putBoolean("nothing", false).putBoolean("nothingLight", false).apply();
                 NothingLook.setEnabled(false);
                 NothingLook.setLight(false);
+                NothingLook.setSquare(false);
                 tileAlpha = 100;
                 glass = false;
                 modern = false;
