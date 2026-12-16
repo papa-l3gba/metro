@@ -4491,6 +4491,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     int colorFor(String key) {
         Integer c = customColors.get(key);
         if (c != null) return c;
+        return defaultColorFor(key);
+    }
+
+    /** The tile's colour in the current style when no colour was picked for it. */
+    int defaultColorFor(String key) {
         if (key.equals(CLOCK) || key.equals(MUSIC) || key.equals(WEATHER) || key.equals(WeatherTile.KEY) || key.equals(PHOTOS)
                 || key.equals(SYSTEM) || key.equals(PEOPLE) || key.equals(ME) || SportTile.INSTANCE.isTeam(key)
                 || WidgetTiles.isWidget(key) || isFolder(key) || key.equals(ArcadeTile.KEY)) {
@@ -4789,6 +4794,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
      */
     boolean wallInTile(String key) {
         if (key == null) return false;
+        if (customColors.containsKey(key)) return false; // a colour picked for the tile wins over the wallpaper
         if (key.equals(MUSIC) || key.equals(PHOTOS) || key.equals(ME) || key.equals(PEOPLE)) return false;
         if (SportTile.INSTANCE.isTeam(key) || WidgetTiles.isWidget(key)) return false;
         AppEntry e = byKey.get(key);
@@ -5604,7 +5610,20 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
             return;
         }
-        showColorPicker(title + " colour", true, colorFor(key), cb);
+        // every other style: "default" brings back the style's own colour for this tile
+        pickerDefaultName = "default";
+        int def = accent;
+        try {
+            def = defaultColorFor(key);
+        } catch (Exception ignored) {
+        }
+        pickerDefaultFill = def;
+        try {
+            showColorPicker(title + " colour", true, colorFor(key), cb);
+        } finally {
+            pickerDefaultName = null;
+            pickerDefaultFill = null;
+        }
     }
 
     String pickerDefaultName;
@@ -5788,7 +5807,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             if (c == null) {
                 TextView d = new TextView(this);
                 d.setText(pickerDefaultName != null ? pickerDefaultName : "auto");
-                d.setTextColor(pickerDefaultFill != null ? NothingLook.ink() : Color.WHITE);
+                // readable on the default swatch's own colour (dark text on light colours)
+                d.setTextColor(pickerDefaultFill == null ? Color.WHITE
+                        : NothingColors.inkFor(pickerDefaultFill) == NothingColors.INK_DARK ? 0xFF1A1A1A : Color.WHITE);
                 d.setTextSize(13);
                 d.setGravity(Gravity.CENTER);
                 GradientDrawable bd = new GradientDrawable();
