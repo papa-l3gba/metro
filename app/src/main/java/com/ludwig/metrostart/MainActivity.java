@@ -1738,7 +1738,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             // Immich: a live photo tile, like the gallery's (ImmichTile.kt)
             boolean immich = !yt && e != null && ImmichTile.isImmich(e.pkg, e.label);
             boolean player = !yt && !immich && e != null && isPlayerApp(e.pkg);
-            boolean home = !player && e != null && HomeAssistant.isApp(e.pkg) && HomeAssistant.configured(this);
+            // with no address/token yet it shows a "connect your home" face, not the app's notifications
+            boolean home = !player && e != null && HomeAssistant.isApp(e.pkg);
             // medium, wide and large app tiles flip to their newest notification (Windows Phone live tile)
             boolean notifLive = !yt && !immich && !player && !home && e != null && pin.size != 's';
             FrameLayout front = yt || immich || player || home || notifLive ? page() : t;
