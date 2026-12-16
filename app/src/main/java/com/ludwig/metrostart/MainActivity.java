@@ -4679,6 +4679,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             Object tag = box.getTag();
             if (tag instanceof AppEntry) {
                 paintListBox(box, listColor((AppEntry) tag));
+            } else if ("letter".equals(tag) && box instanceof TextView && NothingLook.getEnabled()) {
+                nothingLetter((TextView) box);
             } else if ("letter".equals(tag) && box instanceof TextView) {
                 ((TextView) box).setTextColor(accent);
                 if (box.getBackground() instanceof GradientDrawable) {
@@ -5090,9 +5092,18 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (modern || glass) border.setCornerRadius(dp(12)); // rounded like the tiles
         box.setBackground(border);
         box.setTag("letter");
+        if (NothingLook.getEnabled()) nothingLetter(box);
         box.setOnClickListener(v -> showJumpGrid());
         row.addView(box, new LinearLayout.LayoutParams(dp(50), dp(50)));
         return row;
+    }
+
+    /** The nothing style: a letter in dot-matrix type on a grey rounded square, no accent colour. */
+    void nothingLetter(TextView box) {
+        box.setBackground(TileLook.INSTANCE.roundSolid(0xFF1C1C1C, dp(12)));
+        box.setTextColor(Color.WHITE);
+        Typeface d = NothingLook.dotsFont(box);
+        if (d != null) box.setTypeface(d);
     }
 
     View appRow(final AppEntry e) {
@@ -5105,6 +5116,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         box.setTag(e); // so the list can be recoloured in place when the accent changes
         // Ludwig (Dec 11): the list shows the same icon as the tile ("edit icon" choice included)
         addGlyph(box, e, dp(32), Gravity.CENTER, true);
+        // the list sits on black: icons stay white here even in the light nothing style
+        for (int i = 0; i < box.getChildCount(); i++) {
+            View c = box.getChildAt(i);
+            if (c instanceof ImageView) ((ImageView) c).setColorFilter(null);
+            else if (c instanceof TextView) ((TextView) c).setTextColor(Color.WHITE);
+        }
         row.addView(box, new LinearLayout.LayoutParams(dp(50), dp(50)));
 
         TextView name = new TextView(this);
@@ -5157,7 +5174,14 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             t.setGravity(Gravity.BOTTOM | Gravity.START);
             t.setPadding(dp(8), 0, 0, dp(4));
             t.setTextColor(has ? Color.WHITE : 0xFF4A4A4A);
-            t.setBackgroundColor(has ? accent : 0xFF1A1A1A);
+            if (NothingLook.getEnabled()) {
+                // nothing style: grey rounded squares, dot-matrix letters, no accent colour
+                t.setBackground(TileLook.INSTANCE.roundSolid(has ? 0xFF2A2A2A : 0xFF121212, dp(12)));
+                Typeface d = NothingLook.dotsFont(t);
+                if (d != null) t.setTypeface(d);
+            } else {
+                t.setBackgroundColor(has ? accent : 0xFF1A1A1A);
+            }
             if (has) {
                 t.setOnClickListener(v -> {
                     dlg.dismiss();
@@ -5869,6 +5893,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
             applyBackground();
             rebuildStart();
+            CrashGuard.safe("app list", this::rebuildAll); // the app list follows the style too
             animateTilesIn();
             refresh.run();
         });
@@ -5895,6 +5920,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 setWall("black");
             }
             rebuildStart();
+            CrashGuard.safe("app list", this::rebuildAll);
             refresh.run();
         });
         int ai = 0;
