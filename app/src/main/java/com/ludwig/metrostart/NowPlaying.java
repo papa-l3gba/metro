@@ -207,8 +207,8 @@ final class NowPlaying {
     private void pick(List<MediaController> list) {
         MediaController best = null;
         if (list != null) {
-            // a session with a real song wins: an app that leaves an empty session behind
-            // (YouTube does) must never blank the music card
+            // whatever plays wins (YouTube Shorts too, even without a title); among the rest,
+            // one with a real song beats an empty session an app left behind
             for (MediaController c : list) {
                 if (isPlaying(c) && hasTitle(c)) {
                     best = c;
@@ -216,13 +216,13 @@ final class NowPlaying {
                 }
             }
             if (best == null) for (MediaController c : list) {
-                if (hasTitle(c)) {
+                if (isPlaying(c)) {
                     best = c;
                     break;
                 }
             }
             if (best == null) for (MediaController c : list) {
-                if (isPlaying(c)) {
+                if (hasTitle(c)) {
                     best = c;
                     break;
                 }
@@ -258,12 +258,48 @@ final class NowPlaying {
     private static boolean hasTitle(MediaController c) {
         try {
             MediaMetadata m = c.getMetadata();
-            if (m == null) return false;
-            CharSequence t = m.getText(MediaMetadata.METADATA_KEY_TITLE);
-            if (t == null || t.toString().trim().isEmpty()) t = m.getText(MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
-            return t != null && !t.toString().trim().isEmpty();
+            if (m != null) {
+                CharSequence t = m.getText(MediaMetadata.METADATA_KEY_TITLE);
+                if (t == null || t.toString().trim().isEmpty()) t = m.getText(MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
+                if (t != null && !t.toString().trim().isEmpty()) return true;
+            }
+            // no title in the session: its media notification may have one (YouTube)
+            return MediaNotif.title(c.getPackageName()) != null;
         } catch (Exception e) {
             return false;
+        }
+    }
+
+    private boolean sessionTitleMissing() {
+        MediaMetadata m = ctrl == null ? null : ctrl.getMetadata();
+        if (m == null) return true;
+        return clean(m.getText(MediaMetadata.METADATA_KEY_TITLE)) == null
+                && clean(m.getText(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)) == null;
+    }
+
+    private String appLabel() {
+        try {
+            android.content.pm.PackageManager pm = ctx.getPackageManager();
+            CharSequence l = pm.getApplicationLabel(pm.getApplicationInfo(ctrl.getPackageName(), 0));
+            return clean(l);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private String notifTitle() {
+        try {
+            return ctrl == null ? null : MediaNotif.title(ctrl.getPackageName());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private String notifText() {
+        try {
+            return ctrl == null ? null : MediaNotif.text(ctrl.getPackageName());
+        } catch (Exception e) {
+            return null;
         }
     }
 
@@ -290,9 +326,13 @@ final class NowPlaying {
     String title() {
         if (ctrl == null) return clean(fbTitle);
         MediaMetadata m = ctrl.getMetadata();
-        if (m == null) return null;
-        String t = clean(m.getText(MediaMetadata.METADATA_KEY_TITLE));
-        if (t == null) t = clean(m.getText(MediaMetadata.METADATA_KEY_DISPLAY_TITLE));
+        String t = null;
+        if (m != null) {
+            t = clean(m.getText(MediaMetadata.METADATA_KEY_TITLE));
+            if (t == null) t = clean(m.getText(MediaMetadata.METADATA_KEY_DISPLAY_TITLE));
+        }
+        if (t == null) t = notifTitle(); // the session has no title: what its notification shows
+        if (t == null && isPlaying(ctrl)) t = appLabel(); // playing with no title at all (Shorts): the app's name
         return t;
     }
 
@@ -333,19 +373,32 @@ final class NowPlaying {
     String artist() {
         if (ctrl == null) return clean(fbArtist);
         MediaMetadata m = ctrl.getMetadata();
-        if (m == null) return null;
-        String t = clean(m.getText(MediaMetadata.METADATA_KEY_ARTIST));
-        if (t == null) t = clean(m.getText(MediaMetadata.METADATA_KEY_ALBUM_ARTIST));
-        if (t == null) t = clean(m.getText(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE));
+        String t = null;
+        if (m != null) {
+            t = clean(m.getText(MediaMetadata.METADATA_KEY_ARTIST));
+            if (t == null) t = clean(m.getText(MediaMetadata.METADATA_KEY_ALBUM_ARTIST));
+            if (t == null) t = clean(m.getText(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE));
+        }
+        if (t == null && notifTitle() != null && sessionTitleMissing()) t = notifText();
         return t;
     }
 
     Bitmap art() {
-        MediaMetadata m = ctrl == null ? null : ctrl.getMetadata();
-        if (m == null) return null;
-        Bitmap b = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
-        if (b == null) b = m.getBitmap(MediaMetadata.METADATA_KEY_ART);
-        if (b == null) b = m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
+        if (ctrl == null) return null;
+        MediaMetadata m = ctrl.getMetadata();
+        Bitmap b = null;
+        if (m != null) {
+            b = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
+            if (b == null) b = m.getBitmap(MediaMetadata.METADATA_KEY_ART);
+            if (b == null) b = m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
+        }
+        // no cover in the session (YouTube): the picture its media notification shows
+        if (b == null) {
+            try {
+                b = MediaNotif.art(ctrl.getPackageName());
+            } catch (Exception ignored) {
+            }
+        }
         return isPlaceholder(b) ? null : b;
     }
 
