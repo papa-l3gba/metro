@@ -80,7 +80,7 @@ object Forecast {
         col.addView(days)
 
         val change = text(act, "change city", 18f, false)
-        change.setTextColor(act.accent)
+        change.setTextColor(NothingLook.accentOr(act.accent))
         change.setPadding(0, dp(26), 0, dp(10))
         change.setOnClickListener {
             dlg.dismiss()
@@ -191,7 +191,7 @@ object Forecast {
 
     private fun section(act: MainActivity, s: String): TextView =
         text(act, s, 20f, true).also {
-            it.setTextColor(act.accent)
+            it.setTextColor(NothingLook.accentOr(act.accent))
             it.setPadding(0, (24 * act.density).toInt(), 0, (10 * act.density).toInt())
         }
 

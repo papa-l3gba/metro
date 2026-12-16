@@ -200,7 +200,7 @@ class Standings(private val act: MainActivity, private val page: SportsPage) {
         if (named && g.name.isNotBlank()) {
             into.addView(TextView(act).apply {
                 text = g.name.lowercase(Locale.getDefault())
-                setTextColor(act.accent)
+                setTextColor(NothingLook.accentOr(act.accent))
                 textSize = 16f
                 setPadding(0, dp(12), 0, dp(2))
             })
@@ -208,9 +208,9 @@ class Standings(private val act: MainActivity, private val page: SportsPage) {
         into.addView(line(null, "#", null, "team", g.heads, null, head = true))
         for (r in g.rows) {
             val fav = page.isFollowed(r.id)
-            val v = line(r.noteColor, r.rank.toString(), r.logo, r.name, r.values, if (fav) act.accent else null, head = false)
+            val v = line(r.noteColor, r.rank.toString(), r.logo, r.name, r.values, if (fav) NothingLook.accentOr(act.accent) else null, head = false)
             // my team's row stands out in a soft band of the accent, easy to find in a long table
-            if (fav) v.setBackgroundColor((act.accent and 0x00FFFFFF) or 0x33000000)
+            if (fav) v.setBackgroundColor((NothingLook.accentOr(act.accent) and 0x00FFFFFF) or 0x33000000)
             v.setOnClickListener { teamMenu(lg, r) }
             into.addView(v)
         }

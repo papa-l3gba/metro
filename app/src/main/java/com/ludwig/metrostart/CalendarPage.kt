@@ -117,7 +117,7 @@ class CalendarPage(private val act: MainActivity) : FrameLayout(act) {
         allow.text = "allow calendar access to see your Google Calendar here"
         allow.setTextColor(Color.WHITE)
         allow.textSize = 16f
-        allow.setBackgroundColor(act.accent)
+        allow.setBackgroundColor(NothingLook.accentOr(act.accent))
         allow.setPadding(dp(14), dp(12), dp(14), dp(12))
         allow.setOnClickListener {
             act.askPermission(Manifest.permission.READ_CALENDAR, MainActivity.REQ_CALENDAR, "calendar")
@@ -241,7 +241,7 @@ class CalendarPage(private val act: MainActivity) : FrameLayout(act) {
                             c.getLong(0),
                             c.getString(1)?.takeIf { it.isNotBlank() } ?: "(no title)",
                             bg, en, allDay, c.getString(5)?.takeIf { it.isNotBlank() },
-                            if (c.isNull(6)) act.accent else (c.getInt(6) or 0xFF000000.toInt()),
+                            if (c.isNull(6)) NothingLook.accentOr(act.accent) else (c.getInt(6) or 0xFF000000.toInt()),
                         )
                         var day = Instant.ofEpochMilli(bg).atZone(zone).toLocalDate()
                         val last = Instant.ofEpochMilli((en - 1).coerceAtLeast(bg)).atZone(zone).toLocalDate()
@@ -305,7 +305,7 @@ class CalendarPage(private val act: MainActivity) : FrameLayout(act) {
                 "$dow ${day.dayOfMonth} $mon"
             }
         }
-        t.setTextColor(act.accent)
+        t.setTextColor(NothingLook.accentOr(act.accent))
         t.textSize = 16f
         t.setPadding(0, dp(16), 0, dp(4))
         return t
@@ -404,7 +404,7 @@ class CalendarPage(private val act: MainActivity) : FrameLayout(act) {
                 val isToday = day == today
                 p.style = Paint.Style.FILL
                 p.color = when {
-                    isToday -> act.accent
+                    isToday -> NothingLook.accentOr(act.accent)
                     inMonth -> 0xFF1F1F1F.toInt()
                     else -> 0xFF101010.toInt()
                 }

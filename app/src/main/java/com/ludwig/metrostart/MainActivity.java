@@ -5858,7 +5858,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
         TextView app = new TextView(this);
         app.setText(settingsCat == null ? "FENÊTRES · Made by Ludwig Stephan Toussaint" : "SETTINGS");
-        app.setTextColor(Color.WHITE);
+        app.setTextColor(NothingLook.accentOr(accent)); // the theme's accent (red in the nothing style)
         app.setTextSize(14);
         app.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         col.addView(app);
@@ -6589,7 +6589,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         text.addView(t);
         TextView v = new TextView(this);
         v.setText(value);
-        v.setTextColor(action == null ? DIM_TEXT : accent); // the live accent, so it follows the album cover like the tiles (Ludwig)
+        v.setTextColor(action == null ? DIM_TEXT : NothingLook.accentOr(accent)); // nothing style: red; else the live accent, so it follows the album cover like the tiles (Ludwig)
         v.setTextSize(14);
         text.addView(v);
         item.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -6879,7 +6879,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             final int idx = i;
             TextView item = new TextView(this);
             item.setText(labels.get(i));
-            item.setTextColor(i == selected ? accent : Color.WHITE);
+            item.setTextColor(i == selected ? NothingLook.accentOr(accent) : Color.WHITE);
             item.setTextSize(26);
             item.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
             item.setPadding(0, dp(9), 0, dp(9));
