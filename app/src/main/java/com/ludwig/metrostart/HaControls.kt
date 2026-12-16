@@ -44,7 +44,7 @@ object HaControls {
 
     enum class Kind { LIGHT, FAN, LOCK, HOME }
 
-    class Device(val id: String, val name: String, val kind: Kind, var on: Boolean, var busy: Boolean = false)
+    class Device(val id: String, val name: String, val kind: Kind, var on: Boolean, var busy: Boolean = false, val group: Boolean = false)
 
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -79,7 +79,7 @@ object HaControls {
         else -> state == "on"
     }
 
-    /** Blocking. Every light (groups only if there are no single lights), fan and lock. Null if HA can't be read. */
+    /** Blocking. Every light (light groups after the single ones), fan and lock. Null if HA can't be read. */
     fun devices(c: Context): List<Device>? {
         val body = request(c, "GET", "/api/states", null) ?: return null
         return try {
@@ -96,13 +96,16 @@ object HaControls {
                 val at = o.optJSONObject("attributes")
                 val name = at?.optString("friendly_name", "")?.trim().orEmpty().ifEmpty { id.substringAfter('.') }
                 when (id.substringBefore('.')) {
-                    "light" -> (if (at?.has("entity_id") == true) groups else lights).add(Device(id, name, Kind.LIGHT, isOn(Kind.LIGHT, st)))
+                    "light" -> {
+                        val g = at?.has("entity_id") == true
+                        (if (g) groups else lights).add(Device(id, name, Kind.LIGHT, isOn(Kind.LIGHT, st), group = g))
+                    }
                     "fan" -> fans.add(Device(id, name, Kind.FAN, isOn(Kind.FAN, st)))
                     "lock" -> locks.add(Device(id, name, Kind.LOCK, isOn(Kind.LOCK, st)))
                 }
             }
             val byName = compareBy<Device, String>(String.CASE_INSENSITIVE_ORDER) { it.name }
-            (lights.ifEmpty { groups }).sortedWith(byName) + fans.sortedWith(byName) + locks.sortedWith(byName)
+            lights.sortedWith(byName) + groups.sortedWith(byName) + fans.sortedWith(byName) + locks.sortedWith(byName)
         } catch (e: Exception) {
             null
         }
@@ -136,7 +139,8 @@ object HaControls {
      * accent while on. [accent] is the app accent (the nothing accent in the nothing styles).
      * [onChange] runs after a device changed, so the tile can refresh its numbers.
      */
-    fun card(ctx: Context, accent: Int, onChange: Runnable?): View {
+    @JvmOverloads
+    fun card(ctx: Context, accent: Int, onChange: Runnable?, startEditing: Boolean = false): View {
         val d = ctx.resources.displayMetrics.density
         fun dp(v: Float) = (v * d).toInt()
         val col = LinearLayout(ctx)
@@ -178,6 +182,21 @@ object HaControls {
             if (scroll.height > maxH) scroll.layoutParams = scroll.layoutParams.also { it.height = maxH }
         }
 
+        // "choose" / "done" at the top right: pick the favourite devices (Ludwig)
+        val edit = TextView(ctx).apply {
+            text = "choose"
+            setTextColor(accent)
+            textSize = 16f
+            setPadding(dp(12f), dp(8f), 0, dp(8f))
+            visibility = View.GONE
+        }
+        val top = FrameLayout(ctx)
+        val head0 = col.getChildAt(1)
+        col.removeView(head0)
+        top.addView(head0)
+        top.addView(edit, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL))
+        col.addView(top, 1)
+
         val app = ctx.applicationContext
         io.execute {
             val devs = devices(app)
@@ -190,39 +209,134 @@ object HaControls {
                     summary.text = "no lights, fans or locks found"
                     return@post
                 }
-                val refresh = Runnable { summary.text = summaryOf(devs) }
-                refresh.run()
-                for (k in Kind.values()) {
-                    val group = devs.filter { it.kind == k }
-                    if (group.isEmpty()) continue
-                    list.addView(TextView(ctx).apply {
-                        text = when (k) { Kind.LIGHT -> "lights"; Kind.FAN -> "fans"; Kind.LOCK -> "locks"; Kind.HOME -> "" }
-                        setTextColor(accent)
-                        textSize = 20f
-                        typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-                        setPadding(0, dp(12f), 0, dp(6f))
-                    })
-                    var row: LinearLayout? = null
-                    group.forEachIndexed { i, dev ->
-                        if (i % 3 == 0) {
-                            row = LinearLayout(ctx).also { r ->
-                                list.addView(r, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(96f)).also { it.bottomMargin = dp(6f) })
-                            }
+                edit.visibility = View.VISIBLE
+                var editing = false
+                lateinit var render: () -> Unit
+                render = {
+                    list.removeAllViews()
+                    val favs = favourites(app)
+                    if (editing) {
+                        edit.text = "done"
+                        summary.text = "tap the devices you want on the card"
+                        chooser(ctx, list, devs, accent, favs)
+                    } else {
+                        edit.text = "choose"
+                        val shown = if (favs.isNotEmpty()) devs.filter { it.id in favs }
+                        else devs.filter { !it.group && (it.kind != Kind.LIGHT || it.on) }
+                        val refresh = Runnable {
+                            summary.text = summaryOf(devs.filter { !it.group }) +
+                                if (favs.isEmpty()) "\nshowing lights that are on. tap choose to pick your devices" else ""
                         }
-                        row?.addView(cell(ctx, dev, accent, Runnable { refresh.run(); runCatching { onChange?.run() } }),
-                            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).also {
-                                it.rightMargin = if (i % 3 == 2) 0 else dp(6f)
-                            })
-                    }
-                    // keep the last row's tiles the same size as the others
-                    val left = (3 - group.size % 3) % 3
-                    repeat(left) { j ->
-                        row?.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f).also { it.rightMargin = if (j == left - 1) 0 else dp(6f) })
+                        refresh.run()
+                        if (shown.isEmpty()) summary.text = "none of your picked devices were found. tap choose"
+                        grid(ctx, list, shown, accent, Runnable { refresh.run(); runCatching { onChange?.run() } })
                     }
                 }
+                edit.setOnClickListener {
+                    editing = !editing
+                    render()
+                }
+                editing = startEditing
+                render()
             }
         }
         return col
+    }
+
+    // ------------------------------------------------------------------ favourites
+
+    private fun prefs(c: Context) = c.getSharedPreferences("ha_devices", Context.MODE_PRIVATE)
+
+    /** The device ids picked for the card; empty when none were picked yet. */
+    fun favourites(c: Context): Set<String> =
+        runCatching { prefs(c).getStringSet("favs", null)?.toSet() }.getOrNull() ?: emptySet()
+
+    private fun saveFavourites(c: Context, ids: Set<String>) {
+        runCatching { prefs(c).edit().putStringSet("favs", HashSet(ids)).apply() }
+    }
+
+    /** Every device with a tick box; tapping one adds or removes it from the favourites at once. */
+    private fun chooser(ctx: Context, list: LinearLayout, devs: List<Device>, accent: Int, start: Set<String>) {
+        val d = ctx.resources.displayMetrics.density
+        fun dp(v: Float) = (v * d).toInt()
+        val picked = HashSet(start)
+        var last: Kind? = null
+        for (dev in devs) {
+            if (dev.kind != last) {
+                last = dev.kind
+                list.addView(sectionTitle(ctx, dev.kind, accent))
+            }
+            val row = LinearLayout(ctx)
+            row.gravity = Gravity.CENTER_VERTICAL
+            row.setPadding(0, dp(8f), 0, dp(8f))
+            row.isClickable = true
+            val box = View(ctx)
+            val boxBg = GradientDrawable().apply { setStroke(dp(2f), Color.WHITE) }
+            box.background = boxBg
+            fun paint() {
+                val on = dev.id in picked
+                boxBg.setColor(if (on) accent else Color.TRANSPARENT)
+                boxBg.setStroke(dp(2f), if (on) accent else Color.WHITE)
+            }
+            paint()
+            row.addView(box, LinearLayout.LayoutParams(dp(22f), dp(22f)))
+            row.addView(TextView(ctx).apply {
+                text = if (dev.group) "${dev.name} (group)" else dev.name
+                setTextColor(Color.WHITE)
+                textSize = 18f
+                setSingleLine(true)
+                ellipsize = TextUtils.TruncateAt.END
+                typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { it.leftMargin = dp(14f) })
+            row.setOnClickListener {
+                if (!picked.add(dev.id)) picked.remove(dev.id)
+                saveFavourites(ctx.applicationContext, picked)
+                paint()
+                box.scaleX = 0.8f
+                box.scaleY = 0.8f
+                box.animate().scaleX(1f).scaleY(1f).setDuration(160L).start()
+            }
+            list.addView(row)
+        }
+    }
+
+    private fun sectionTitle(ctx: Context, k: Kind, accent: Int): View {
+        val d = ctx.resources.displayMetrics.density
+        return TextView(ctx).apply {
+            text = when (k) { Kind.LIGHT -> "lights"; Kind.FAN -> "fans"; Kind.LOCK -> "locks"; Kind.HOME -> "" }
+            setTextColor(accent)
+            textSize = 20f
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            setPadding(0, (12 * d).toInt(), 0, (6 * d).toInt())
+        }
+    }
+
+    /** The devices as small tiles, three to a row, grouped by kind. */
+    private fun grid(ctx: Context, list: LinearLayout, shown: List<Device>, accent: Int, changed: Runnable) {
+        val d = ctx.resources.displayMetrics.density
+        fun dp(v: Float) = (v * d).toInt()
+        for (k in Kind.values()) {
+            val group = shown.filter { it.kind == k }
+            if (group.isEmpty()) continue
+            list.addView(sectionTitle(ctx, k, accent))
+            var row: LinearLayout? = null
+            group.forEachIndexed { i, dev ->
+                if (i % 3 == 0) {
+                    row = LinearLayout(ctx).also { r ->
+                        list.addView(r, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(96f)).also { it.bottomMargin = dp(6f) })
+                    }
+                }
+                row?.addView(cell(ctx, dev, accent, changed),
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).also {
+                        it.rightMargin = if (i % 3 == 2) 0 else dp(6f)
+                    })
+            }
+            // keep the last row's tiles the same size as the others
+            val left = (3 - group.size % 3) % 3
+            repeat(left) { j ->
+                row?.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f).also { it.rightMargin = if (j == left - 1) 0 else dp(6f) })
+            }
+        }
     }
 
     private fun summaryOf(devs: List<Device>): String {

@@ -2012,6 +2012,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** Lights, fans and locks with on/off buttons, from the Home Assistant tile's round button. */
     void openHomeControls() {
+        openHomeControls(false);
+    }
+
+    void openHomeControls(boolean choose) {
         if (!HomeAssistant.configured(this)) {
             askHomeAssistant();
             return;
@@ -2023,7 +2027,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 // the tile reads again a moment after the last tap, once the devices have reported back
                 handler.removeCallbacks(haRefresh);
                 handler.postDelayed(haRefresh, 1500);
-            });
+            }, choose);
         } catch (Exception e) {
             Toast.makeText(this, "couldn't open home controls", Toast.LENGTH_SHORT).show();
             return;
@@ -2188,6 +2192,16 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 refreshSettings();
             });
             col.addView(off);
+            TextView pick = new TextView(this);
+            pick.setText("choose home devices");
+            pick.setTextColor(Color.WHITE);
+            pick.setTextSize(16);
+            pick.setPadding(0, dp(14), 0, 0);
+            pick.setOnClickListener(v -> {
+                dlg.dismiss();
+                openHomeControls(true);
+            });
+            col.addView(pick);
         }
         showOverlay(dlg, col);
         url.requestFocus();
