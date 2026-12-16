@@ -585,6 +585,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             rebuildAll();
         }
         weather.refresh(false, this::updateWeather);
+        CrashGuard.safe("daily backup", () -> AutoBackup.maybeRun(this, sp, bg)); // once a day, quietly
         updateAgenda(true);
         updateHome(true);
         if (page == -1 && calPage != null) calPage.refresh(); // new events, or calendar access just allowed
@@ -6466,6 +6467,24 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 () -> DriveBackup.restore(this, REQ_RESTORE));
         settingsItem(col, "share backup", "send the backup file to any app", 0,
                 () -> DriveBackup.share(this, sp));
+        settingsItem(col, "daily backup to Google Drive", AutoBackup.summary(sp), 0, () -> {
+            if (!AutoBackup.isOn(sp)) {
+                AutoBackup.choose(this);
+                return;
+            }
+            List<String> labels = new ArrayList<>();
+            List<Runnable> acts = new ArrayList<>();
+            labels.add("back up now");
+            acts.add(() -> AutoBackup.runNow(this, sp, bg, true, refresh));
+            labels.add("pick another file");
+            acts.add(() -> AutoBackup.choose(this));
+            labels.add("turn off");
+            acts.add(() -> {
+                AutoBackup.turnOff(this, sp);
+                refresh.run();
+            });
+            showMenu("daily backup", labels, acts);
+        });
         settingsItem(col, "restore layout", "load a backup file", 0, () -> {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("*/*");
@@ -6715,6 +6734,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (WidgetTiles.INSTANCE.onResult(this, req, res, data)) return;
         if (res != RESULT_OK || data == null || data.getData() == null) return;
         final Uri uri = data.getData();
+        if (req == AutoBackup.REQ_PICK) {
+            CrashGuard.safe("daily backup", () -> AutoBackup.picked(this, sp, uri, bg, null));
+            if (settingsDlg != null) settingsDlg.dismiss(); // the setting's line shows the new state next time
+            return;
+        }
         if (req == REQ_PICTURE) {
             final int W = getResources().getDisplayMetrics().widthPixels;
             final int H = getResources().getDisplayMetrics().heightPixels;
