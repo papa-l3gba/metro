@@ -75,6 +75,7 @@ object ArcadeTile {
             header.addView(button(">") { switchGame(1) })
             header.addView(View(act), LinearLayout.LayoutParams(0, 1, 1f))
             header.addView(statusView)
+            header.addView(button("FULL") { fullSize() }.apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f) })
             header.addView(button("X") { stopPlay() })
             box.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (30 * d).toInt()))
             box.addView(holder, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -204,6 +205,13 @@ object ArcadeTile {
             gameName = names[Math.floorMod(i + delta, names.size)]
             runCatching { act.sp.edit().putString(PREF_GAME, gameName).apply() }
             startPlay()
+        }
+
+        /** The current game on the full-screen page (the tile goes back to its egg). */
+        fun fullSize() {
+            val n = gameName
+            runner?.stop()
+            ArcadePage.show(act, n)
         }
 
         fun stopPlay() {

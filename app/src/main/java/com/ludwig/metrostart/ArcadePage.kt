@@ -46,7 +46,8 @@ object ArcadePage {
     }
 
     @JvmStatic
-    fun show(act: MainActivity) {
+    @JvmOverloads
+    fun show(act: MainActivity, startGame: String? = null) {
         prefs = act.sp
         current?.dlg?.dismiss()
         val dlg = Dialog(act, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
@@ -70,6 +71,7 @@ object ArcadePage {
             CrashGuard.safe("arcade tile") { act.rebuildStart() } // the tile shows the egg's new state
         }
         menu(s)
+        if (startGame != null && Arcade.NAMES.contains(startGame)) play(s, startGame)
         dlg.show()
         CardMotion.rise(body)
     }

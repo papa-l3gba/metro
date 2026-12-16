@@ -167,7 +167,9 @@ class EggGame : Game(20, 26) {
 class SnakeGame : Game(18, 26) {
     override val name = "snake"
     override val hint = "swipe to steer"
-    override val tickMs = 130L
+
+    /** Slow to start, quicker with every apple (like the real one). */
+    override val tickMs: Long get() = (230L - score * 6L).coerceAtLeast(90L)
     private val body = ArrayDeque<Int>()
     private var dir = 1
     private var next = 1
@@ -245,6 +247,9 @@ class BreakoutGame : Game(20, 28) {
     override val name = "breakout"
     override val hint = "drag to move the bat"
     override val tickMs = 45L
+
+    /** Ball pace: gentle at first, faster with every brick. */
+    private fun spd() = (0.6f + score * 0.02f).coerceAtMost(1.4f)
     private val pw = 5
     private var paddle = 7.5f
     private var bx = 10f
@@ -266,8 +271,8 @@ class BreakoutGame : Game(20, 28) {
 
     override fun tick() {
         if (over) return
-        bx += vx
-        by += vy
+        bx += vx * spd()
+        by += vy * spd()
         if (bx < 0f) {
             bx = 0f
             vx = abs(vx)
@@ -297,10 +302,7 @@ class BreakoutGame : Game(20, 28) {
                 bricks[i] = false
                 vy = -vy
                 score++
-                if (bricks.none { it }) {
-                    bricks.fill(true)
-                    vy *= 1.1f
-                }
+                if (bricks.none { it }) bricks.fill(true)
             }
         }
     }
@@ -324,6 +326,9 @@ class PongGame : Game(18, 28) {
     override val name = "pong"
     override val hint = "drag to move your bat"
     override val tickMs = 45L
+
+    /** Ball pace: gentle at first, faster with every point. */
+    private fun spd() = (0.6f + score * 0.03f).coerceAtMost(1.5f)
     private val pw = 5
     private var me = 6.5f
     private var cpu = 6.5f
@@ -345,8 +350,8 @@ class PongGame : Game(18, 28) {
 
     override fun tick() {
         if (over) return
-        bx += vx
-        by += vy
+        bx += vx * spd()
+        by += vy * spd()
         if (bx < 0f) {
             bx = 0f
             vx = abs(vx)
@@ -357,7 +362,7 @@ class PongGame : Game(18, 28) {
         }
         // the computer follows the ball, a little behind
         val target = bx - pw / 2f
-        val step = 0.33f
+        val step = 0.28f * spd()
         cpu += (target - cpu).coerceIn(-step, step)
         cpu = cpu.coerceIn(0f, (cols - pw).toFloat())
         if (vy < 0f && by <= 2.6f) {
@@ -372,7 +377,7 @@ class PongGame : Game(18, 28) {
             }
         }
         if (vy > 0f && by >= rows - 3f && by <= rows - 1.6f && bx >= me - 0.6f && bx <= me + pw + 0.6f) {
-            vy = -abs(vy) * 1.04f
+            vy = -abs(vy)
             vx = (((bx - (me + pw / 2f)) / (pw / 2f)) * 0.65f).coerceIn(-0.65f, 0.65f)
             by = rows - 3.1f
             score++
@@ -480,7 +485,8 @@ class TetrisGame : Game(12, 24) {
         if (over) return
         // falls every few ticks, faster the more lines are cleared
         wait++
-        if (wait < (6 - (lines / 5).coerceAtMost(4))) return
+        // like the real one: slow to start, quicker with every few lines
+        if (wait < (11 - lines / 3).coerceAtLeast(2)) return
         wait = 0
         if (fits(cells, px, py + 1)) py++ else lock()
     }
@@ -528,6 +534,7 @@ class FlappyGame : Game(18, 26) {
     override val hint = "tap to flap"
     override val tickMs = 55L
     override val instantTap = true
+    private fun scroll() = (0.28f + score * 0.01f).coerceAtMost(0.5f)
     private var y = 12f
     private var vy = 0f
     private val pipeX = ArrayList<Float>()
@@ -558,14 +565,14 @@ class FlappyGame : Game(18, 26) {
 
     override fun tick() {
         if (over || !started) return
-        vy += 0.1f
+        vy += 0.07f
         y += vy
         if (y < 0f || y >= rows) {
             over = true
             return
         }
         for (i in pipeX.indices) {
-            pipeX[i] = pipeX[i] - 0.45f
+            pipeX[i] = pipeX[i] - scroll()
             val x = pipeX[i]
             val inX = birdX >= x.toInt() && birdX < x.toInt() + 2
             if (inX && (y.toInt() < pipeGap[i] || y.toInt() >= pipeGap[i] + gap)) over = true
@@ -585,7 +592,7 @@ class FlappyGame : Game(18, 26) {
     override fun tap(x: Float, y: Float) {
         if (over) return
         started = true
-        vy = -0.85f
+        vy = -0.68f
     }
 
     override fun draw(s: DotScreen) {
@@ -628,7 +635,7 @@ class DodgeGame : Game(16, 26) {
         if (over) return
         t++
         // the blocks fall faster as the score grows
-        val every = (3 - score / 15).coerceAtLeast(1)
+        val every = (5 - score / 10).coerceAtLeast(1)
         if (t % every == 0) {
             val it = blocks.iterator()
             while (it.hasNext()) {
@@ -644,7 +651,7 @@ class DodgeGame : Game(16, 26) {
         if (spawnIn <= 0) {
             val w = 2 + rnd.nextInt(4)
             blocks.add(Block(rnd.nextInt(cols - w + 1), -1, w))
-            spawnIn = (8 - score / 10).coerceAtLeast(3) + rnd.nextInt(3)
+            spawnIn = (12 - score / 6).coerceAtLeast(4) + rnd.nextInt(3)
         }
         val mx = me.toInt()
         for (b in blocks) {
@@ -685,7 +692,7 @@ class WhackGame : Game(17, 23) {
         rest = 4
     }
 
-    private fun life() = (14 - score / 2).coerceAtLeast(5)
+    private fun life() = (22 - score / 2).coerceAtLeast(6)
 
     override fun tick() {
         if (over) return
