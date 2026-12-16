@@ -23,6 +23,27 @@ object TextFit {
     /** What each view was last fitted for (text and width): the same again changes nothing. */
     private val done = WeakHashMap<TextView, String>()
 
+    /** How each fitted view was fitted: 0 = one line, else its max lines; and its min scale. */
+    private val mode = WeakHashMap<TextView, Pair<Int, Float>>()
+
+    /**
+     * The view's font changed (nothing styles): its size is multiplied by [k] and, if TextFit
+     * fits it, it is fitted again for the new font so a long title never gets cut.
+     */
+    @JvmStatic
+    fun scaled(tv: TextView?, k: Float) {
+        val v = tv ?: return
+        runCatching {
+            val b = base[v]
+            if (b != null) base[v] = b * k
+            else if (k != 1f) v.setTextSize(TypedValue.COMPLEX_UNIT_PX, v.textSize * k)
+            done.remove(v)
+            val md = mode[v] ?: return@runCatching
+            if (b != null && k != 1f) v.setTextSize(TypedValue.COMPLEX_UNIT_PX, b * k)
+            v.post { runCatching { if (md.first == 0) fitOne(v, md.second) else fitLines(v, md.first, md.second) } }
+        }
+    }
+
     private fun same(tv: TextView, w: Int): Boolean {
         val k = "$w|${tv.text}"
         if (done[tv] == k) return true
@@ -36,6 +57,7 @@ object TextFit {
     fun oneLine(tv: TextView?, minScale: Float = 0.72f) {
         val v = tv ?: return
         runCatching { baseOf(v) }
+        mode[v] = Pair(0, minScale)
         v.post { runCatching { fitOne(v, minScale) } }
     }
 
@@ -71,6 +93,7 @@ object TextFit {
     fun lines(tv: TextView?, maxLines: Int, minScale: Float = 0.75f) {
         val v = tv ?: return
         runCatching { baseOf(v) }
+        mode[v] = Pair(maxLines.coerceAtLeast(1), minScale)
         v.post { runCatching { fitLines(v, maxLines, minScale) } }
     }
 

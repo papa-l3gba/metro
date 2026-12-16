@@ -267,9 +267,7 @@ object NothingLook {
         // pictures (covers, photos, videos) keep their own look, so does text drawn over them
         if (v is TextView) {
             if (v.getTag(R.id.metro_label) == true) twoTone(v)
-            val tf = v.typeface
-            val d = dots
-            if (d != null && tf !== d && tf !== mono && v.textSize >= 34f * density) v.typeface = d
+            font(v, density)
             if (!overPic && v.shadowRadius <= 0f) {
                 val c = v.currentTextColor
                 if (dark && lightGrey(c)) v.setTextColor(toInk(c))
@@ -288,6 +286,37 @@ object NothingLook {
                 val c = v.getChildAt(i) ?: continue
                 walk(c, density, pic, ink)
             }
+        }
+    }
+
+    private val NUMERIC = Regex("^[0-9:.,\\s\\-–°%+apmAPM]+$")
+
+    /**
+     * Every text on Start in Nothing's type (Ludwig: "do it like nice modern"): big text and
+     * times/scores in the dot font, everything else (songs, teams, messages, videos) in the mono
+     * font, a touch smaller so it keeps its room. Texts styled on purpose (labels, counts) stay.
+     * Long titles fitted by TextFit are fitted again for the new font, so nothing gets cut.
+     */
+    private fun font(v: TextView, density: Float) {
+        if (v is android.widget.EditText) return
+        val d = dots ?: return
+        val m = mono ?: return
+        val ours = v.getTag(R.id.metro_font) as? Boolean
+        val tf = v.typeface
+        if (ours == null && (tf === d || tf === m)) return // labels, counts, clock: already styled
+        if (v.getTag(R.id.metro_label) == true) return
+        val size = v.textSize
+        val text = v.text?.toString().orEmpty().trim()
+        val numeric = text.isNotEmpty() && text.length <= 12 && text.any { it.isDigit() } && NUMERIC.matches(text)
+        val target = if (size >= 34f * density || (numeric && size >= 22f * density)) d else m
+        if (tf === target) return
+        v.typeface = target
+        if (ours == null) {
+            v.setTag(R.id.metro_font, true)
+            // Space Mono runs wider and taller than the phone font: a little smaller keeps the room
+            if (target === m) TextFit.scaled(v, 0.88f) else TextFit.scaled(v, 1f)
+        } else {
+            TextFit.scaled(v, 1f)
         }
     }
 
