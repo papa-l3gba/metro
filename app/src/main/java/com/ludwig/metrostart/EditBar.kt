@@ -159,6 +159,11 @@ object EditBar {
 
         override fun drawableStateChanged() {
             super.drawableStateChanged()
+            if (NothingLook.enabled) {
+                // a small press-in, like Nothing OS buttons
+                val k = if (isPressed) 0.9f else 1f
+                animate().scaleX(k).scaleY(k).setDuration(90).start()
+            }
             invalidate()
         }
 
@@ -169,12 +174,30 @@ object EditBar {
             circle.style = Paint.Style.FILL
             circle.color = face()
             c.drawCircle(cx, cy, r, circle)
+            if (NothingLook.enabled) {
+                // Nothing look: a thin white ring just inside the red disc, like the red play button
+                circle.style = Paint.Style.STROKE
+                circle.strokeWidth = 1.2f * d
+                circle.color = Color.WHITE
+                c.drawCircle(cx, cy, r - 2.2f * d, circle)
+            }
             // glyph on a 24 unit grid inside the circle
             val g = r * 1.15f
             c.save()
             c.translate(cx - g / 2f, cy - g / 2f)
             c.scale(g / 24f, g / 24f)
             ink.color = glyph()
+            if (NothingLook.enabled) {
+                // thin line glyphs and dot-matrix dots, Nothing OS style
+                when (kind) {
+                    UNPIN -> drawNothingUnpin(c)
+                    GROW -> drawNothingArrow(c, grow = true)
+                    SHRINK -> drawNothingArrow(c, grow = false)
+                    else -> drawNothingDots(c)
+                }
+                c.restore()
+                return
+            }
             when (kind) {
                 UNPIN -> drawUnpin(c)
                 GROW -> drawArrow(c, grow = true)
@@ -220,6 +243,60 @@ object EditBar {
             ink.color = glyph()
             ink.strokeWidth = 1.8f
             c.drawLine(4.5f, 4.5f, 19.5f, 19.5f, ink)
+        }
+
+        /** Nothing unpin: an outlined pin crossed by a clean slash, the slash cut out of the pin. */
+        private fun drawNothingUnpin(c: Canvas) {
+            ink.style = Paint.Style.STROKE
+            ink.strokeCap = Paint.Cap.ROUND
+            ink.strokeJoin = Paint.Join.ROUND
+            ink.strokeWidth = 1.6f
+            c.save()
+            c.rotate(45f, 12f, 12f)
+            path.reset()
+            path.moveTo(9.5f, 3.5f)
+            path.lineTo(14.5f, 3.5f)
+            path.moveTo(10.5f, 3.5f)
+            path.lineTo(10.5f, 9f)
+            path.lineTo(7.5f, 12.5f)
+            path.lineTo(16.5f, 12.5f)
+            path.lineTo(13.5f, 9f)
+            path.lineTo(13.5f, 3.5f)
+            c.drawPath(path, ink)
+            c.drawLine(12f, 12.5f, 12f, 20.5f, ink)
+            c.restore()
+            // the slash with a red gap on each side so it cuts cleanly through the pin
+            ink.color = face()
+            ink.strokeWidth = 4.6f
+            c.drawLine(5f, 5f, 19f, 19f, ink)
+            ink.color = glyph()
+            ink.strokeWidth = 1.6f
+            c.drawLine(5f, 5f, 19f, 19f, ink)
+        }
+
+        /** Nothing resize: a thin arrow with an open head. */
+        private fun drawNothingArrow(c: Canvas, grow: Boolean) {
+            c.save()
+            if (!grow) c.rotate(180f, 12f, 12f)
+            ink.style = Paint.Style.STROKE
+            ink.strokeCap = Paint.Cap.ROUND
+            ink.strokeJoin = Paint.Join.ROUND
+            ink.strokeWidth = 1.7f
+            c.drawLine(6.5f, 6.5f, 17f, 17f, ink)
+            path.reset()
+            path.moveTo(10f, 17.5f)
+            path.lineTo(17.5f, 17.5f)
+            path.lineTo(17.5f, 10f)
+            c.drawPath(path, ink)
+            c.restore()
+        }
+
+        /** Nothing options: a 3x3 grid of round dots, the dot-matrix look. */
+        private fun drawNothingDots(c: Canvas) {
+            ink.style = Paint.Style.FILL
+            for (row in 0..2) for (col in 0..2) {
+                c.drawCircle(7f + col * 5f, 7f + row * 5f, 1.45f, ink)
+            }
         }
 
         /** A diagonal arrow: down right when the tile grows, up left when it goes back to small. */
