@@ -44,7 +44,38 @@ object HaControls {
 
     enum class Kind { LIGHT, FAN, LOCK, HOME }
 
-    class Device(val id: String, val name: String, val kind: Kind, var on: Boolean, var busy: Boolean = false, val group: Boolean = false)
+    class Device(val id: String, val name: String, val kind: Kind, var on: Boolean, var busy: Boolean = false, val group: Boolean = false) {
+        var level: Int? = null      // brightness (lights) or speed (fans), 0..100
+        var dimmable = false        // light: has brightness; fan: has speeds
+        var colour = false          // light: any colour mode
+        var temp = false            // light: white temperature
+        var rgb: Int? = null        // light: current colour
+        var step = 1                // fan: speed step in %
+    }
+
+    /** Reads brightness, colour and speed abilities from a state's attributes. */
+    private fun abilities(dev: Device, at: JSONObject?) {
+        if (at == null) return
+        runCatching {
+            if (dev.kind == Kind.LIGHT) {
+                val modes = at.optJSONArray("supported_color_modes")
+                val list = (0 until (modes?.length() ?: 0)).mapNotNull { modes?.optString(it) }
+                dev.dimmable = list.any { it != "onoff" } || at.has("brightness")
+                dev.colour = list.any { it in setOf("hs", "rgb", "rgbw", "rgbww", "xy") }
+                dev.temp = list.contains("color_temp")
+                val b = at.optDouble("brightness", Double.NaN)
+                dev.level = if (b.isNaN()) (if (dev.on) null else 0) else Math.round(b * 100 / 255).toInt().coerceIn(1, 100)
+                val c = at.optJSONArray("rgb_color")
+                if (c != null && c.length() >= 3) dev.rgb = Color.rgb(c.optInt(0), c.optInt(1), c.optInt(2))
+            } else if (dev.kind == Kind.FAN) {
+                dev.dimmable = (at.optInt("supported_features", 0) and 1) != 0 || at.has("percentage")
+                val pc = at.optDouble("percentage", Double.NaN)
+                dev.level = if (pc.isNaN()) (if (dev.on) null else 0) else pc.toInt().coerceIn(0, 100)
+                val st = at.optDouble("percentage_step", 1.0)
+                dev.step = if (st.isNaN() || st < 1) 1 else st.toInt().coerceIn(1, 100)
+            }
+        }
+    }
 
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -98,9 +129,9 @@ object HaControls {
                 when (id.substringBefore('.')) {
                     "light" -> {
                         val g = at?.has("entity_id") == true
-                        (if (g) groups else lights).add(Device(id, name, Kind.LIGHT, isOn(Kind.LIGHT, st), group = g))
+                        (if (g) groups else lights).add(Device(id, name, Kind.LIGHT, isOn(Kind.LIGHT, st), group = g).also { abilities(it, at) })
                     }
-                    "fan" -> fans.add(Device(id, name, Kind.FAN, isOn(Kind.FAN, st)))
+                    "fan" -> fans.add(Device(id, name, Kind.FAN, isOn(Kind.FAN, st)).also { abilities(it, at) })
                     "lock" -> locks.add(Device(id, name, Kind.LOCK, isOn(Kind.LOCK, st)))
                 }
             }
@@ -132,7 +163,7 @@ object HaControls {
 
     // ------------------------------------------------------------------ card
 
-    private fun radius(d: Float): Float = if (NothingLook.enabled) NothingLook.r(8 * d) else 6 * d
+    fun radius(d: Float): Float = if (NothingLook.enabled) NothingLook.r(8 * d) else 6 * d
 
     /**
      * The card's content: title, then the devices as small tiles, three to a row, filled with the
@@ -211,11 +242,18 @@ object HaControls {
                 }
                 edit.visibility = View.VISIBLE
                 var editing = false
+                var detail: Device? = null
                 lateinit var render: () -> Unit
+                val changedAll = Runnable { runCatching { onChange?.run() } }
                 render = {
                     list.removeAllViews()
                     val favs = favourites(app)
-                    if (editing) {
+                    val open = detail
+                    if (open != null) {
+                        edit.text = "back"
+                        summary.text = ""
+                        detailView(ctx, list, open, accent, changedAll)
+                    } else if (editing) {
                         edit.text = "done"
                         summary.text = "tap the devices you want on the card"
                         chooser(ctx, list, devs, accent, favs)
@@ -225,15 +263,19 @@ object HaControls {
                         else devs.filter { !it.group && (it.kind != Kind.LIGHT || it.on) }
                         val refresh = Runnable {
                             summary.text = summaryOf(devs.filter { !it.group }) +
-                                if (favs.isEmpty()) "\nshowing lights that are on. tap choose to pick your devices" else ""
+                                (if (favs.isEmpty()) "\nshowing lights that are on. tap choose to pick your devices" else "") +
+                                "\nhold a light or fan for brightness, colour and speed"
                         }
                         refresh.run()
                         if (shown.isEmpty()) summary.text = "none of your picked devices were found. tap choose"
-                        grid(ctx, list, shown, accent, Runnable { refresh.run(); runCatching { onChange?.run() } })
+                        grid(ctx, list, shown, accent, Runnable { refresh.run(); runCatching { onChange?.run() } }) { dev ->
+                            detail = dev
+                            render()
+                        }
                     }
                 }
                 edit.setOnClickListener {
-                    editing = !editing
+                    if (detail != null) detail = null else editing = !editing
                     render()
                 }
                 editing = startEditing
@@ -312,7 +354,7 @@ object HaControls {
     }
 
     /** The devices as small tiles, three to a row, grouped by kind. */
-    private fun grid(ctx: Context, list: LinearLayout, shown: List<Device>, accent: Int, changed: Runnable) {
+    private fun grid(ctx: Context, list: LinearLayout, shown: List<Device>, accent: Int, changed: Runnable, hold: (Device) -> Unit) {
         val d = ctx.resources.displayMetrics.density
         fun dp(v: Float) = (v * d).toInt()
         for (k in Kind.values()) {
@@ -326,7 +368,7 @@ object HaControls {
                         list.addView(r, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(96f)).also { it.bottomMargin = dp(6f) })
                     }
                 }
-                row?.addView(cell(ctx, dev, accent, changed),
+                row?.addView(cell(ctx, dev, accent, changed, hold),
                     LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).also {
                         it.rightMargin = if (i % 3 == 2) 0 else dp(6f)
                     })
@@ -351,7 +393,7 @@ object HaControls {
         return parts.joinToString(" · ")
     }
 
-    private fun cell(ctx: Context, dev: Device, accent: Int, changed: Runnable): View {
+    private fun cell(ctx: Context, dev: Device, accent: Int, changed: Runnable, hold: (Device) -> Unit): View {
         val d = ctx.resources.displayMetrics.density
         fun dp(v: Float) = (v * d).toInt()
         val offBg = 0xFF1F1F1F.toInt()
@@ -390,6 +432,7 @@ object HaControls {
             state.text = when {
                 confirm -> "tap again to unlock"
                 dev.kind == Kind.LOCK -> if (dev.on) "locked" else "unlocked"
+                dev.on && dev.dimmable && (dev.level ?: 0) > 0 -> "on · ${dev.level}%"
                 else -> if (dev.on) "on" else "off"
             }
             state.setTextColor(if (dev.on) 0xDDFFFFFF.toInt() else 0xFF9A9A9A.toInt())
@@ -411,6 +454,14 @@ object HaControls {
 
         var armedUntil = 0L
         var gen = 0
+        // hold a light or fan: brightness, colour, speed
+        if (dev.kind != Kind.LOCK) {
+            cell.setOnLongClickListener {
+                runCatching { cell.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) }
+                hold(dev)
+                true
+            }
+        }
         cell.setOnClickListener {
             // unlocking needs a second tap within 3 seconds
             if (dev.kind == Kind.LOCK && dev.on) {
@@ -475,6 +526,257 @@ object HaControls {
                 main.post { if (my == gen()) then(real) }
             }
         }, delay)
+    }
+
+    // ------------------------------------------------------------------ brightness, colour, speed
+
+    /** Blocking. Any service call with a JSON body; true if HA took it. */
+    private fun call(c: Context, domain: String, service: String, body: JSONObject): Boolean =
+        request(c, "POST", "/api/services/$domain/$service", body.toString()) != null
+
+    private fun callAsync(c: Context, domain: String, service: String, body: JSONObject, done: Runnable) {
+        val app = c.applicationContext
+        io.execute {
+            val ok = runCatching { call(app, domain, service, body) }.getOrDefault(false)
+            main.post {
+                if (!ok) Toast.makeText(app, "couldn't reach home assistant", Toast.LENGTH_SHORT).show()
+                runCatching { done.run() }
+            }
+        }
+    }
+
+    /** One device opened up: big icon, name, and its sliders. Calls go out when a finger lifts. */
+    private fun detailView(ctx: Context, list: LinearLayout, dev: Device, accent: Int, changed: Runnable) {
+        val d = ctx.resources.displayMetrics.density
+        fun dp(v: Float) = (v * d).toInt()
+        val top = LinearLayout(ctx)
+        top.gravity = Gravity.CENTER_VERTICAL
+        top.setPadding(0, dp(8f), 0, dp(12f))
+        val icon = DeviceIcon(ctx, dev.kind, accent)
+        icon.set(dev.on, false)
+        top.addView(icon, LinearLayout.LayoutParams(dp(64f), dp(64f)))
+        val texts = LinearLayout(ctx)
+        texts.orientation = LinearLayout.VERTICAL
+        texts.addView(TextView(ctx).apply {
+            text = dev.name
+            setTextColor(Color.WHITE)
+            textSize = 24f
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        })
+        val state = TextView(ctx).apply { textSize = 14f; setTextColor(0xFF9A9A9A.toInt()) }
+        texts.addView(state)
+        top.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { it.leftMargin = dp(16f) })
+        list.addView(top)
+        val dom = dev.id.substringBefore('.')
+        fun showState() {
+            state.text = when {
+                !dev.on -> "off"
+                dev.kind == Kind.FAN && dev.dimmable -> "speed ${dev.level ?: 100}%"
+                dev.dimmable -> "on · ${dev.level ?: 100}%"
+                else -> "on"
+            }
+        }
+        showState()
+        fun label(t: String) = TextView(ctx).apply {
+            text = t
+            setTextColor(accent)
+            textSize = 18f
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            setPadding(0, dp(14f), 0, dp(8f))
+        }
+        fun live(v: Int) {
+            dev.level = v
+            val now = v > 0
+            if (now != dev.on) {
+                dev.on = now
+                icon.set(now, true)
+            }
+            showState()
+        }
+
+        if (dev.dimmable) {
+            list.addView(label(if (dev.kind == Kind.FAN) "speed" else "brightness"))
+            val step = if (dev.kind == Kind.FAN) dev.step else 1
+            val slider = Slider(ctx, accent, step)
+            slider.value = if (dev.on) (dev.level ?: 100) else 0
+            slider.onMove = { live(it) }
+            slider.onRelease = { v ->
+                live(v)
+                val body = JSONObject().put("entity_id", dev.id)
+                when {
+                    v == 0 -> callAsync(ctx, dom, "turn_off", body, changed)
+                    dev.kind == Kind.FAN -> callAsync(ctx, dom, "set_percentage", body.put("percentage", v), changed)
+                    else -> callAsync(ctx, dom, "turn_on", body.put("brightness_pct", v), changed)
+                }
+            }
+            list.addView(slider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52f)))
+        }
+
+        if (dev.kind == Kind.LIGHT && dev.colour) {
+            list.addView(label("colour"))
+            val hue = HueStrip(ctx)
+            dev.rgb?.let { c ->
+                val hsv = FloatArray(3)
+                Color.colorToHSV(c, hsv)
+                hue.hue = hsv[0]
+            }
+            hue.onRelease = { h ->
+                val c = Color.HSVToColor(floatArrayOf(h, 1f, 1f))
+                dev.rgb = c
+                if (!dev.on) live(dev.level?.takeIf { it > 0 } ?: 100)
+                val body = JSONObject().put("entity_id", dev.id)
+                    .put("rgb_color", JSONArray().put(Color.red(c)).put(Color.green(c)).put(Color.blue(c)))
+                callAsync(ctx, dom, "turn_on", body, changed)
+            }
+            list.addView(hue, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44f)))
+        }
+
+        if (dev.kind == Kind.LIGHT && (dev.temp || dev.colour)) {
+            if (!dev.colour) list.addView(label("white"))
+            val whites = LinearLayout(ctx)
+            whites.setPadding(0, dp(10f), 0, 0)
+            val opts = listOf("warm" to 2700, "neutral" to 4000, "cool" to 6000)
+            opts.forEachIndexed { i, (name, k) ->
+                val chip = TextView(ctx).apply {
+                    text = name
+                    gravity = Gravity.CENTER
+                    textSize = 15f
+                    setTextColor(Color.WHITE)
+                    background = GradientDrawable().apply {
+                        cornerRadius = radius(d)
+                        setColor(when (k) { 2700 -> 0xFF6B4A22.toInt(); 4000 -> 0xFF4A4A40.toInt(); else -> 0xFF2E4058.toInt() })
+                    }
+                    isClickable = true
+                    setOnClickListener {
+                        animate().cancel()
+                        scaleX = 0.92f
+                        scaleY = 0.92f
+                        animate().scaleX(1f).scaleY(1f).setDuration(160L).start()
+                        if (!dev.on) live(dev.level?.takeIf { it > 0 } ?: 100)
+                        val body = JSONObject().put("entity_id", dev.id)
+                        if (dev.temp) body.put("color_temp_kelvin", k)
+                        else body.put("rgb_color", when (k) {
+                            2700 -> JSONArray().put(255).put(170).put(90)
+                            4000 -> JSONArray().put(255).put(220).put(180)
+                            else -> JSONArray().put(255).put(255).put(255)
+                        })
+                        callAsync(ctx, dom, "turn_on", body, changed)
+                    }
+                }
+                whites.addView(chip, LinearLayout.LayoutParams(0, dp(44f), 1f).also { it.rightMargin = if (i < opts.size - 1) dp(6f) else 0 })
+            }
+            list.addView(whites)
+        }
+
+        if (!dev.dimmable && !(dev.kind == Kind.LIGHT && (dev.colour || dev.temp))) {
+            list.addView(TextView(ctx).apply {
+                text = "this one only turns on and off"
+                setTextColor(0xFF9A9A9A.toInt())
+                textSize = 15f
+                setPadding(0, dp(8f), 0, 0)
+            })
+        }
+    }
+
+    /** A wide rounded bar filled with the accent up to its value, the % written inside. */
+    class Slider(ctx: Context, private val accent: Int, private val step: Int) : View(ctx) {
+        var value = 0
+            set(v) { field = v.coerceIn(0, 100); invalidate() }
+        var onMove: ((Int) -> Unit)? = null
+        var onRelease: ((Int) -> Unit)? = null
+        private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1F1F1F.toInt() }
+        private val fg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
+        private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 16 * ctx.resources.displayMetrics.density
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+        private val r = RectF()
+
+        override fun onDraw(c: Canvas) {
+            val rad = HaControls.radius(resources.displayMetrics.density).coerceAtLeast(2f)
+            r.set(0f, 0f, width.toFloat(), height.toFloat())
+            c.drawRoundRect(r, rad, rad, bg)
+            if (value > 0) {
+                c.save()
+                c.clipRect(0f, 0f, width * value / 100f, height.toFloat())
+                c.drawRoundRect(r, rad, rad, fg)
+                c.restore()
+            }
+            val pad = 14 * resources.displayMetrics.density
+            c.drawText(if (value == 0) "off" else "$value%", pad, height / 2f - (text.descent() + text.ascent()) / 2f, text)
+        }
+
+        private fun at(x: Float): Int {
+            val raw = (x / width.coerceAtLeast(1) * 100f).coerceIn(0f, 100f)
+            val s = step.coerceAtLeast(1)
+            return (Math.round(raw / s) * s).coerceIn(0, 100)
+        }
+
+        override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    value = at(e.x); onMove?.invoke(value)
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val v = at(e.x)
+                    if (v != value) { value = v; onMove?.invoke(value) }
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    value = at(e.x); onRelease?.invoke(value)
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                }
+                android.view.MotionEvent.ACTION_CANCEL -> parent?.requestDisallowInterceptTouchEvent(false)
+            }
+            return true
+        }
+    }
+
+    /** A rainbow bar; slide along it to pick the light's colour. */
+    class HueStrip(ctx: Context) : View(ctx) {
+        var hue = 30f
+            set(v) { field = v.coerceIn(0f, 360f); invalidate() }
+        var onRelease: ((Float) -> Unit)? = null
+        private val bar = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.WHITE }
+        private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val r = RectF()
+
+        override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+            val cols = IntArray(13) { Color.HSVToColor(floatArrayOf(it * 30f, 1f, 1f)) }
+            bar.shader = android.graphics.LinearGradient(0f, 0f, w.toFloat(), 0f, cols, null, android.graphics.Shader.TileMode.CLAMP)
+        }
+
+        override fun onDraw(c: Canvas) {
+            val d = resources.displayMetrics.density
+            val rad = HaControls.radius(d).coerceAtLeast(2f)
+            val inset = height / 2f
+            r.set(0f, height * 0.2f, width.toFloat(), height * 0.8f)
+            c.drawRoundRect(r, rad, rad, bar)
+            val x = inset + (width - 2 * inset) * hue / 360f
+            dot.color = Color.HSVToColor(floatArrayOf(hue, 1f, 1f))
+            ring.strokeWidth = 3 * d
+            c.drawCircle(x, height / 2f, height / 2f - 3 * d, dot)
+            c.drawCircle(x, height / 2f, height / 2f - 3 * d, ring)
+        }
+
+        override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+            val inset = height / 2f
+            val h = ((e.x - inset) / (width - 2 * inset).coerceAtLeast(1f) * 360f).coerceIn(0f, 360f)
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { parent?.requestDisallowInterceptTouchEvent(true); hue = h }
+                android.view.MotionEvent.ACTION_MOVE -> hue = h
+                android.view.MotionEvent.ACTION_UP -> {
+                    hue = h; onRelease?.invoke(hue)
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                }
+                android.view.MotionEvent.ACTION_CANCEL -> parent?.requestDisallowInterceptTouchEvent(false)
+            }
+            return true
+        }
     }
 
     // ------------------------------------------------------------------ animated icon
