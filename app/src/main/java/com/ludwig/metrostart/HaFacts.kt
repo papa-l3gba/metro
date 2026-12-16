@@ -9,8 +9,8 @@ import kotlin.math.roundToInt
 
 /**
  * What the Home Assistant live tile flips through, read from /api/states: alerts first (leaks,
- * smoke, open doors), then lights, the temperature inside and outside, locks, who's home, motion
- * and what's playing. Each fact is one tile face: a big value, what it means, and which ones.
+ * smoke), then lights on (how many and which), doors, windows, locks, a person at the door,
+ * motion, appliances running, media playing, curtains, fans, climate and the alarm. No weather. Each fact is one tile face: a big value, what it means, and which ones.
  * The tile used to have only a doors face and a lights face, and after every rebuild it started
  * on doors again, so it looked like it only ever showed the door (Ludwig).
  */
@@ -20,9 +20,13 @@ object HaFacts {
 
     class Snapshot(val facts: List<Fact>, val error: String?)
 
+    /** No address or token yet: the tile asks for them instead of showing the app's notifications. */
+    const val SETUP = "setup"
+
     /** Blocking: call it off the main thread. */
     @JvmStatic
     fun fetch(c: Context): Snapshot {
+        if (!HomeAssistant.configured(c)) return Snapshot(emptyList(), SETUP)
         var con: HttpURLConnection? = null
         return try {
             val conn = URL(HomeAssistant.url(c) + "/api/states").openConnection() as HttpURLConnection
@@ -49,6 +53,7 @@ object HaFacts {
     @JvmStatic
     fun display(s: Snapshot?): List<Fact> {
         if (s == null) return listOf(Fact("wait", "…", "home assistant", ""))
+        if (s.error == SETUP) return listOf(Fact("setup", "+", "connect your home", "settings > tiles > home assistant"))
         if (s.facts.isEmpty()) return listOf(Fact("error", "!", "home assistant", s.error ?: "nothing to show"))
         return s.facts
     }
@@ -66,11 +71,6 @@ object HaFacts {
     )
     private val DOORS = setOf("door", "garage_door", "opening")
     private val MOTION = setOf("motion", "occupancy", "presence")
-    private val NOT_A_ROOM = listOf(
-        "cpu", "chip", "core", "package", "acpi", "average", "dew", "high temp", "low temp", "normal",
-        "wind", "humidex", "chill", "disk", "gpu", "nvme", "ssd", "battery", "outdoor", "outside",
-        "exterior", "feels", "apparent", "forecast", "water heater", "fridge", "freezer",
-    )
 
     private fun parse(arr: JSONArray): List<Fact> {
         val all = ArrayList<E>()
@@ -91,6 +91,20 @@ object HaFacts {
             if (on.isNotEmpty()) out.add(Fact("alert_$dc", on.size.toString(), if (on.size == 1) words.first else words.second, on.joinToString(", ")))
         }
 
+        // lights: how many are on and which (Ludwig: the main thing a home tile should say)
+        val lightEs = live.filter { it.domain == "light" && it.at?.has("entity_id") != true }
+            .ifEmpty { live.filter { it.domain == "light" } }
+        if (lightEs.isNotEmpty()) {
+            val on = names(lightEs.filter { it.state == "on" })
+            out.add(
+                if (on.isEmpty()) Fact("lights", "0", "lights on", "all ${lightEs.size} off")
+                else Fact(
+                    "lights", on.size.toString(), if (on.size == 1) "light on" else "lights on",
+                    on.joinToString(", ") + " · ${lightEs.size - on.size} off",
+                )
+            )
+        }
+
         // doors: which are open, or how many are all shut
         val doorEs = live.filter {
             (it.domain == "binary_sensor" && it.dc in DOORS) ||
@@ -109,54 +123,6 @@ object HaFacts {
             out.add(Fact("windows", w.size.toString(), if (w.size == 1) "window open" else "windows open", w.joinToString(", ")))
         }
 
-        // lights
-        val lightEs = live.filter { it.domain == "light" }
-        if (lightEs.isNotEmpty()) {
-            val on = names(lightEs.filter { it.state == "on" })
-            out.add(
-                Fact(
-                    "lights", on.size.toString(), if (on.size == 1) "light on" else "lights on",
-                    if (on.isEmpty()) "all ${lightEs.size} off" else on.joinToString(", "),
-                )
-            )
-        }
-
-        // inside: the room temperature sensors, averaged, each room listed
-        val rooms = live.filter { e ->
-            e.domain == "sensor" && e.dc == "temperature" && e.at?.has("attribution") != true &&
-                NOT_A_ROOM.none { w -> e.name.lowercase().contains(w) || e.id.lowercase().contains(w.replace(' ', '_')) }
-        }.mapNotNull { e ->
-            val v = e.state.toDoubleOrNull() ?: return@mapNotNull null
-            val c = if (e.at?.optString("unit_of_measurement", "")?.contains("F") == true) (v - 32) * 5 / 9 else v
-            if (c < 5 || c > 40) null else e to v
-        }.distinctBy { it.first.name }
-        if (rooms.isNotEmpty()) {
-            val avg = rooms.map { it.second }.average()
-            out.add(
-                Fact(
-                    "inside", "${avg.roundToInt()}°", "inside",
-                    rooms.joinToString(" · ") { "${room(it.first.name)} ${it.second.roundToInt()}°" },
-                )
-            )
-        }
-
-        // outside: the weather entity (weather.home first)
-        val wx = live.filter { it.domain == "weather" && it.at?.has("temperature") == true }
-            .sortedBy { if (it.id == "weather.home" || it.id == "weather.forecast_home") 0 else 1 }
-            .firstOrNull()
-        val wt = wx?.at?.optDouble("temperature", Double.NaN)
-        if (wx != null && wt != null && !wt.isNaN()) {
-            val cond = wx.state.replace("partlycloudy", "partly cloudy").replace("clear-night", "clear")
-                .replace("lightning-rainy", "storms").replace("snowy-rainy", "sleet").replace('-', ' ')
-            val hum = wx.at?.optDouble("humidity", Double.NaN) ?: Double.NaN
-            out.add(
-                Fact(
-                    "outside", "${wt.roundToInt()}°", "outside",
-                    if (hum.isNaN()) cond else "$cond · ${hum.roundToInt()}% humidity",
-                )
-            )
-        }
-
         // locks: what's unlocked, or all locked
         val lockEs = live.filter { it.domain == "lock" }
         if (lockEs.isNotEmpty()) {
@@ -167,7 +133,48 @@ object HaFacts {
             )
         }
 
-        // climate that's running
+        // a person at the door (camera detection) or motion in a room, only when there is some
+        val people = live.filter {
+            it.domain == "binary_sensor" && it.dc in MOTION && it.state == "on" && it.name.lowercase().contains("person")
+        }.map { room(it.name).replace(Regex("(?i)\\s*person$"), "").ifEmpty { it.name } }.distinct()
+        if (people.isNotEmpty()) out.add(Fact("person", people.size.toString(), "person seen", people.joinToString(", ")))
+        val moving = live.filter {
+            it.domain == "binary_sensor" && it.dc == "motion" && it.state == "on"
+        }.map { room(it.name) }.distinct()
+        if (moving.isNotEmpty()) out.add(Fact("motion", moving.size.toString(), "motion", moving.joinToString(", ")))
+
+        // washer, dryer, dishwasher... while they run
+        val running = live.filter { e ->
+            e.state == "on" && e.domain == "binary_sensor" && e.dc in setOf("running", "power", "vibration", "") &&
+                APPLIANCES.any { e.name.lowercase().contains(it) }
+        }.map { appliance(it.name) }.distinct()
+        if (running.isNotEmpty()) out.add(Fact("appliances", running.size.toString(), "running", running.joinToString(", ")))
+
+        // what's playing in the house
+        val playing = live.filter { it.domain == "media_player" && it.state == "playing" }
+            .distinctBy { it.name }
+            .map { p ->
+                val t = p.at?.optString("media_title", "").orEmpty()
+                if (t.isEmpty()) p.name else "${p.name}: $t"
+            }
+        if (playing.isNotEmpty()) out.add(Fact("media", playing.size.toString(), "playing", playing.joinToString(", ")))
+
+        // curtains and blinds that are open
+        val covers = live.filter {
+            it.domain == "cover" && it.dc !in setOf("door", "garage", "gate") && (it.state == "open" || it.state == "opening")
+        }
+        if (covers.isNotEmpty()) {
+            val c = names(covers)
+            out.add(Fact("covers", c.size.toString(), "open", c.joinToString(", ")))
+        }
+
+        // fans and vacuums at work
+        val fans = names(live.filter { it.domain == "fan" && it.state == "on" })
+        if (fans.isNotEmpty()) out.add(Fact("fans", fans.size.toString(), if (fans.size == 1) "fan on" else "fans on", fans.joinToString(", ")))
+        val vac = names(live.filter { it.domain == "vacuum" && (it.state == "cleaning" || it.state == "returning") })
+        if (vac.isNotEmpty()) out.add(Fact("vacuum", vac.size.toString(), "cleaning", vac.joinToString(", ")))
+
+        // heating or cooling that's running
         for (c in live.filter { it.domain == "climate" && it.state != "off" }) {
             val cur = c.at?.optDouble("current_temperature", Double.NaN) ?: Double.NaN
             val target = c.at?.optDouble("temperature", Double.NaN) ?: Double.NaN
@@ -180,11 +187,16 @@ object HaFacts {
             )
         }
 
-        // who's home
-        val people = live.filter { it.domain == "person" }
-        if (people.isNotEmpty()) {
-            val home = people.filter { it.state == "home" }
-            val away = people.filter { it.state != "home" }.joinToString(", ") { "${it.name} ${it.state.replace("not_home", "away")}" }
+        // alarm armed or not
+        for (a in live.filter { it.domain == "alarm_control_panel" }) {
+            out.add(Fact("alarm_${a.id}", if (a.state == "disarmed") "off" else "on", "alarm", "${a.name} · ${a.state.replace('_', ' ')}"))
+        }
+
+        // who's home: only worth a face when more than one person lives there
+        val persons = live.filter { it.domain == "person" }
+        if (persons.size > 1) {
+            val home = persons.filter { it.state == "home" }
+            val away = persons.filter { it.state != "home" }.joinToString(", ") { "${it.name} ${it.state.replace("not_home", "away")}" }
             out.add(
                 Fact(
                     "people", home.size.toString(), "home",
@@ -193,21 +205,19 @@ object HaFacts {
             )
         }
 
-        // motion right now (only when there is some)
-        val moving = live.filter { it.domain == "binary_sensor" && it.dc in MOTION && it.state == "on" }
-            .map { room(it.name) }.distinct()
-        if (moving.isNotEmpty()) out.add(Fact("motion", moving.size.toString(), "motion", moving.joinToString(", ")))
-
-        // what's playing in the house
-        val playing = live.filter { it.domain == "media_player" && it.state == "playing" }
-            .distinctBy { it.name }
-            .map { p ->
-                val t = p.at?.optString("media_title", "").orEmpty()
-                if (t.isEmpty()) p.name else "${p.name}: $t"
-            }
-        if (playing.isNotEmpty()) out.add(Fact("media", playing.size.toString(), "playing", playing.joinToString(", ")))
-
+        // no weather or room temperatures: Ludwig found outside temperature useless on a home tile
         return out
+    }
+
+    private val APPLIANCES = listOf("washer", "dryer", "dishwasher", "washing", "oven", "laundry")
+
+    /** "Washer Running" -> "Washer", "Dryer Active" -> "Dryer". */
+    private fun appliance(name: String): String {
+        var n = name
+        for (w in listOf(" running", " active", " vibration", " power", " status")) {
+            if (n.lowercase().endsWith(w)) n = n.dropLast(w.length)
+        }
+        return n.trim().ifEmpty { name }
     }
 
     private fun names(l: List<E>): List<String> = l.map { it.name }.distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
