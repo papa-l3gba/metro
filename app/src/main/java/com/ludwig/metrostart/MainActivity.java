@@ -1445,6 +1445,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     boolean valid(Pin p) {
         return p.key.equals(CLOCK) || p.key.equals(MUSIC) || p.key.equals(PEOPLE) || p.key.equals(WeatherTile.KEY)
+                || p.key.equals(ArcadeTile.KEY)
                 || p.key.equals(ME) || SportTile.INSTANCE.isTeam(p.key)
                 || (WidgetTiles.isWidget(p.key) && WidgetTiles.INSTANCE.exists(this, p.key))
                 || p.key.equals(PHOTOS) || p.key.equals(SYSTEM) || byKey.containsKey(p.key)
@@ -1711,6 +1712,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             MeTile.build(this, t, pin.size, tw, th);
         } else if (pin.key.equals(WeatherTile.KEY)) {
             addLive(pin, t, WeatherTile.pages(this, pin.size, tw, th));
+        } else if (pin.key.equals(ArcadeTile.KEY)) {
+            ArcadeTile.build(this, t, pin.size, tw, th);
         } else if (SportTile.INSTANCE.isTeam(pin.key)) {
             SportTile.INSTANCE.build(this, t, pin.key, pin.size, tw, th);
 
@@ -3865,6 +3868,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             return;
         }
         View tile = tileViews.get(pin);
+        if (pin.key.equals(ArcadeTile.KEY)) {
+            CrashGuard.safe("arcade", () -> ArcadePage.show(this));
+            return;
+        }
         if (pin.key.equals(WeatherTile.KEY)) {
             WeatherTile.tap(this, tile);
             return;
@@ -4430,6 +4437,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (key.equals(MUSIC)) return "now playing";
         if (key.equals(WEATHER) || key.equals(WeatherTile.KEY)) return "weather";
         if (key.equals(PHOTOS)) return "photos";
+        if (key.equals(ArcadeTile.KEY)) return "arcade";
         if (key.equals(SYSTEM)) return "battery & volume";
         if (key.equals(PEOPLE)) return "people";
         if (key.equals(ME)) return "notifications";
@@ -4447,7 +4455,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (c != null) return c;
         if (key.equals(CLOCK) || key.equals(MUSIC) || key.equals(WEATHER) || key.equals(WeatherTile.KEY) || key.equals(PHOTOS)
                 || key.equals(SYSTEM) || key.equals(PEOPLE) || key.equals(ME) || SportTile.INSTANCE.isTeam(key)
-                || WidgetTiles.isWidget(key) || isFolder(key)) {
+                || WidgetTiles.isWidget(key) || isFolder(key) || key.equals(ArcadeTile.KEY)) {
             return accent;
         }
         return autoColor(byKey.get(key));
@@ -6285,6 +6293,18 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             } else {
                 pinSpecial(WeatherTile.KEY, 'm');
                 if (!weather.hasPlace()) showCityPicker();
+            }
+            refresh.run();
+        });
+        settingsItem(col, "arcade tile", isPinned(ArcadeTile.KEY)
+                ? "pinned to start. tap to remove it"
+                : "dot-matrix tile with mini games: snake, tetris, pong and more. tap to pin", 0, () -> {
+            if (isPinned(ArcadeTile.KEY)) {
+                for (int i = pins.size() - 1; i >= 0; i--) if (pins.get(i).key.equals(ArcadeTile.KEY)) pins.remove(i);
+                savePins();
+                rebuildStart();
+            } else {
+                pinSpecial(ArcadeTile.KEY, 'w');
             }
             refresh.run();
         });
