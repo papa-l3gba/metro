@@ -54,6 +54,37 @@ object NothingAccent {
         }
     }
 
+    /**
+     * The nothing clock, two-tone like Nothing's own widgets: hours in the tile's ink, minutes in
+     * the accent. Works for "8:25" and the medium tile's "08\n25".
+     */
+    fun time(s: String): CharSequence {
+        val cut = s.indexOfFirst { it == ':' || it == '\n' }
+        if (cut < 0 || cut >= s.length - 1) return s
+        val b = SpannableStringBuilder(s)
+        b.setSpan(ForegroundColorSpan(NothingLook.RED), cut + 1, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return b
+    }
+
+    /** "3°" with the degree sign in the accent. */
+    fun temp(s: String): CharSequence {
+        val i = s.lastIndexOf('°')
+        if (i < 0) return s
+        val b = SpannableStringBuilder(s)
+        b.setSpan(ForegroundColorSpan(NothingLook.RED), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return b
+    }
+
+    /** A tile name with its first letter in the accent ("PHONE" -> red P). */
+    @JvmStatic
+    fun firstLetter(s: String): CharSequence {
+        val i = s.indexOfFirst { it.isLetterOrDigit() }
+        if (i < 0) return s
+        val b = SpannableStringBuilder(s)
+        b.setSpan(ForegroundColorSpan(NothingLook.RED), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return b
+    }
+
     private fun up(s: String) = s.uppercase(Locale.getDefault())
 
     private fun dim(b: SpannableStringBuilder, s: String, f: Float) {

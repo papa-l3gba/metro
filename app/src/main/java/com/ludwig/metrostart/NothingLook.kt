@@ -183,7 +183,17 @@ object NothingLook {
             v.letterSpacing = 0.04f
             v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             v.setTextColor(if (light) 0xFF8A8A8A.toInt() else 0xFF9A9A9A.toInt())
+            // two-tone like Nothing OS: the first letter in the accent (kept up to date in walk)
+            v.setTag(R.id.metro_label, true)
+            twoTone(v)
         }
+    }
+
+    /** A tile name that isn't two-tone yet gets its first letter in the accent. */
+    private fun twoTone(v: TextView) {
+        val t = v.text ?: return
+        if (t.isEmpty() || t is android.text.Spanned) return
+        v.text = NothingAccent.firstLetter(t.toString())
     }
 
     /** Notification counts: red dot-matrix digits. */
@@ -248,6 +258,7 @@ object NothingLook {
         val white = ink == NothingColors.INK_LIGHT && light
         // pictures (covers, photos, videos) keep their own look, so does text drawn over them
         if (v is TextView) {
+            if (v.getTag(R.id.metro_label) == true) twoTone(v)
             val tf = v.typeface
             val d = dots
             if (d != null && tf !== d && tf !== mono && v.textSize >= 34f * density) v.typeface = d
