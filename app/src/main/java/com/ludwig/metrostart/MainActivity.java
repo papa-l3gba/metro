@@ -2348,6 +2348,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             ctl.addView(roundControl(Icon.PREV, v -> np.prev()), plp);
             musicPlay = roundControl(Icon.PLAY, v -> np.playPause());
             musicPlay.setOnLongClickListener(v -> openMusicPage());
+            NothingAccent.playButton(musicPlay, sp.getBoolean("roundMusicButtons", true)); // accent in nothing styles
             ctl.addView(musicPlay, mlp);
             ctl.addView(roundControl(Icon.NEXT, v -> np.next()), nlp2);
             musicControls = ctl;
@@ -2367,6 +2368,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                     Gravity.BOTTOM));
             musicPlay = roundControl(Icon.PLAY, v -> np.playPause());
             musicPlay.setOnLongClickListener(v -> openMusicPage());
+            NothingAccent.playButton(musicPlay, sp.getBoolean("roundMusicButtons", true)); // accent in nothing styles
             FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(dp(34), dp(34), Gravity.TOP | Gravity.END);
             rlp.setMargins(0, dp(6), dp(6), 0);
             t.addView(musicPlay, rlp);

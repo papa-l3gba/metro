@@ -40,6 +40,20 @@ object NothingAccent {
         return b
     }
 
+    /**
+     * The music card's play/pause button in the nothing styles: glyph and round outline in the
+     * accent (Ludwig picked blue, so it follows the pick). Prev/next stay white. No-op elsewhere.
+     */
+    @JvmStatic
+    fun playButton(i: Icon?, round: Boolean) {
+        if (!NothingLook.enabled) return
+        val b = i ?: return
+        runCatching {
+            b.setColor(NothingLook.RED)
+            if (round) RoundIcon.ring(b, NothingLook.RED)
+        }
+    }
+
     private fun up(s: String) = s.uppercase(Locale.getDefault())
 
     private fun dim(b: SpannableStringBuilder, s: String, f: Float) {
