@@ -247,6 +247,8 @@ object NothingLook {
         }
     }
 
+    private val sleepHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+
     /** Keeps the style on text live tiles add or change later. */
     @JvmStatic
     fun watch(canvas: ViewGroup?) {
@@ -260,6 +262,11 @@ object NothingLook {
         val tick = object : Runnable {
             override fun run() {
                 if (!canvas.isAttachedToWindow) return
+                if (Wake.sleeping()) {
+                    // Start hidden or screen off: no restyling until it is back (battery)
+                    Wake.park(sleepHandler, this, 1500L)
+                    return
+                }
                 if (enabled) CrashGuard.safe("nothing look") { apply(canvas) }
                 canvas.postDelayed(this, 1500L)
             }
@@ -272,6 +279,7 @@ object NothingLook {
 
             override fun onViewDetachedFromWindow(v: View) {
                 canvas.removeCallbacks(tick)
+                Wake.cancel(tick)
             }
         })
         if (canvas.isAttachedToWindow) canvas.postDelayed(tick, 1500L)

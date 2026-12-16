@@ -1,6 +1,7 @@
 package com.ludwig.metrostart
 
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -187,8 +188,9 @@ object ArcadeTile {
             nameView.text = g.name.uppercase()
             val screen = DotScreen(act, g.cols, g.rows)
             holder.addView(screen, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            val r = GameRunner(act, g, screen, act.sp) { gg ->
-                statusView.text = if (gg.over) "OVER" else gg.status()
+            val r = GameRunner(act, g, screen, act.sp, { gg -> showStatus(gg) }) {
+                // leaving the tile pauses the game: another page, edit mode, or scrolled away
+                act.page == 0 && !act.editMode && screen.isShown && screen.getGlobalVisibleRect(Rect())
             }
             runner = r
             // the tile was rebuilt or removed: the game must not keep running unseen
@@ -202,6 +204,18 @@ object ArcadeTile {
             // the tile is back in the user's hands while it is being edited
             r.wire { !act.editMode }
             r.start()
+        }
+
+        /** Score while playing; at the end the best score (or NEW BEST); PAUSED while frozen. */
+        fun showStatus(g: Game) {
+            val r = runner
+            statusView.text = when {
+                g.name == "egg" -> g.status()
+                g.over && r?.newBest == true -> "NEW BEST"
+                g.over -> "BEST ${Arcade.best(act.sp, g.name)}"
+                r?.paused == true -> "PAUSED"
+                else -> g.status()
+            }
         }
 
         fun switchGame(delta: Int) {

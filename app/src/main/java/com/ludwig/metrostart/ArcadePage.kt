@@ -181,9 +181,17 @@ object ArcadePage {
 
     /** The score, best score and hint line follow the game. */
     private fun update(s: Session, g: Game) {
-        s.status?.text = g.status()
-        s.best?.text = if (g.name == "egg") "" else "BEST ${Arcade.best(prefs, g.name)}"
-        if (g.over) {
+        val r = s.runner
+        s.status?.text = if (r?.paused == true) "PAUSED" else g.status()
+        s.best?.text = when {
+            g.name == "egg" -> ""
+            g.over && r?.newBest == true -> "NEW BEST!"
+            else -> "BEST ${Arcade.best(prefs, g.name)}"
+        }
+        if (r?.paused == true) {
+            s.hint?.text = "PAUSED - TAP TO PLAY ON"
+            s.hint?.setTextColor(DotScreen.RED)
+        } else if (g.over) {
             s.hint?.text = "GAME OVER - TAP TO PLAY AGAIN"
             s.hint?.setTextColor(DotScreen.RED)
         } else {

@@ -498,6 +498,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         CrashGuard.safe("tiles in", this::animateTilesIn);
         if (safeMode) Toast.makeText(this, "Fenêtres opened in safe mode after a crash. Settings > last error", Toast.LENGTH_LONG).show();
 
+        CrashGuard.safe("screen state", () -> ScreenState.watch(this, on -> {
+            onScreenChanged(on);
+            return kotlin.Unit.INSTANCE;
+        }));
+
         pkgReceiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context c, Intent i) {
@@ -521,10 +526,20 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     @Override
     protected void onResume() {
         super.onResume();
-        resumed = true;
-        CrashGuard.safe("wake tiles", Wake::resumed); // tile timers that slept while Start was hidden start again
+        lifeResumed = true;
         // running steadily for 8 seconds means this start didn't crash
         handler.postDelayed(() -> CrashGuard.markStable(this, safeMode), 8000);
+        wakeUp();
+    }
+
+    /** Android resumed Start (the screen may still go off while it is): see onScreenChanged. */
+    boolean lifeResumed;
+
+    /** Start is on screen with the screen on: tiles run again. */
+    void wakeUp() {
+        resumed = true;
+        Wake.setLive(true);
+        CrashGuard.safe("wake tiles", Wake::resumed); // tile timers that slept while Start was hidden start again
         if (safeMode) return;
         CrashGuard.safe("resume", this::resumeStart);
         CrashGuard.safe("resume music", () -> {
@@ -579,8 +594,23 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     @Override
     protected void onPause() {
         super.onPause();
+        lifeResumed = false;
+        if (!resumed) return; // the screen went off first: already asleep
         resumed = false;
+        Wake.setLive(false);
         CrashGuard.safe("pause", this::pauseSteps);
+    }
+
+    /** Screen off: every live tile stops at once, even if Android keeps Start resumed. */
+    void onScreenChanged(boolean on) {
+        if (!on) {
+            if (!resumed) return;
+            resumed = false;
+            Wake.setLive(false);
+            CrashGuard.safe("screen off", this::pauseSteps);
+        } else if (lifeResumed && !resumed) {
+            wakeUp();
+        }
     }
 
     void pauseSteps() {
@@ -615,6 +645,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        ScreenState.stop(this);
         np.release();
         if (updateReceiver != null) {
             try {
