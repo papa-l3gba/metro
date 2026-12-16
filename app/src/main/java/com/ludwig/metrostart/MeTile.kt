@@ -408,10 +408,16 @@ object MeTile {
         /** Base size of the caller's name, set when the tile is built (0 on small tiles). */
         private var callWhoSp = 0f
         private val callTimer = TextView(act)
+        /** Base size of the call timer, and the tile's width, for fitting the call line. */
+        private var callTimerSp = 0f
+        private val tileW = tw
+        /** Timer length the call line was last fitted for (refit when 9:59 becomes 10:00). */
+        private var fittedLen = -1
         private val callTick = object : Runnable {
             override fun run() {
                 val c = NotifStore.call ?: return
                 callTimer.text = callTime(c.start)
+                if (callTimer.text.length != fittedLen) fitCallLine()
                 // tick right on the call's own second boundaries, like the phone's timer
                 val ms = (System.currentTimeMillis() - c.start).mod(1000L)
                 ticker.postDelayed(this, 1000L - ms + 5L)
@@ -549,6 +555,7 @@ object MeTile {
             callTimer.includeFontPadding = false
             callTimer.setSingleLine(true)
             callTimer.textSize = if (small) 18f else if (wide) 40f else 28f
+            callTimerSp = if (small) 0f else if (wide) 40f else 28f
             if (small) {
                 callTimer.gravity = Gravity.CENTER
                 callPage.addView(callTimer, match())
@@ -578,32 +585,53 @@ object MeTile {
         }
 
         /**
-         * The caller's whole name always shows (Ludwig): it shrinks to fit its line, and a name too
-         * long even then goes on two lines. Never throws.
+         * Fits the call line inside the tile (Ludwig: "it cut"): the timer always shows whole,
+         * shrinking if it must (long calls, wide dot fonts), and the caller's name gets the room
+         * left: it shrinks to fit, and a name too long even then goes on two lines. Measured with
+         * the views' current font, so the nothing dot font counts too. Never throws.
          */
-        private fun fitCallWho() {
+        private fun fitCallLine() {
             runCatching {
-                val base = callWhoSp
-                if (base <= 0f) return
-                val maxW = callWho.maxWidth
-                if (maxW <= 0 || maxW == Int.MAX_VALUE) return
-                val name = callWho.text?.toString()?.uppercase() ?: return
-                val paint = android.text.TextPaint(callWho.paint)
+                val tBase = callTimerSp
+                val nBase = callWhoSp
+                if (tBase <= 0f || nBase <= 0f || tileW <= 0) return
                 val sd = act.resources.displayMetrics.scaledDensity
-                var sp = base
-                val min = base * 0.5f
-                while (sp > min) {
-                    paint.textSize = sp * sd
-                    if (paint.measureText(name) <= maxW) break
+                val avail = tileW - dp(28) - (if (wide) dp(14) else 0)
+                if (avail <= 0) return
+                // the timer: widest digits, so it doesn't jump while it ticks
+                val t = callTimer.text?.toString().orEmpty().map { if (it.isDigit()) '8' else it }.joinToString("")
+                fittedLen = callTimer.text?.length ?: -1
+                val tp = android.text.TextPaint(callTimer.paint)
+                val tMax = if (wide) avail * 0.45f else avail.toFloat()
+                var tsp = tBase
+                while (tsp > tBase * 0.5f) {
+                    tp.textSize = tsp * sd
+                    if (tp.measureText(t) <= tMax) break
+                    tsp -= 1f
+                }
+                callTimer.textSize = tsp
+                tp.textSize = tsp * sd
+                val timerW = tp.measureText(t).toInt() + dp(2)
+                // the name gets what is left on its line
+                val maxW = if (wide) avail - timerW else avail
+                if (maxW <= 0) return
+                callWho.maxWidth = maxW
+                val raw = callWho.text?.toString() ?: return
+                val name = if (callWho.isAllCaps) raw.uppercase() else raw
+                val np = android.text.TextPaint(callWho.paint)
+                var sp = nBase
+                while (sp > nBase * 0.5f) {
+                    np.textSize = sp * sd
+                    if (np.measureText(name) <= maxW) break
                     sp -= 1f
                 }
                 callWho.textSize = sp
-                paint.textSize = sp * sd
-                val fits = paint.measureText(name) <= maxW
+                np.textSize = sp * sd
+                val fits = np.measureText(name) <= maxW
                 callWho.setSingleLine(fits)
                 callWho.maxLines = if (fits) 1 else 2
                 callWho.ellipsize = TextUtils.TruncateAt.END
-            }
+            }.onFailure { CrashGuard.record("call line", it) }
         }
 
         private fun dp(v: Int) = (v * d).toInt()
@@ -676,8 +704,10 @@ object MeTile {
         private fun showCall(animate: Boolean) {
             val c = NotifStore.call ?: return
             callWho.text = c.who ?: "on call"
-            fitCallWho()
             callTimer.text = callTime(c.start)
+            fitCallLine()
+            // again once the tile's font (nothing dot font) is on and it is laid out
+            post { fitCallLine() }
             // the numbers in the user's accent colour (Ludwig): the timer always, the caller too
             // when it is a phone number rather than a name. Never throws.
             runCatching {
