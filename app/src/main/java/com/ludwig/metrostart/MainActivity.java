@@ -3869,7 +3869,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
         View tile = tileViews.get(pin);
         if (pin.key.equals(ArcadeTile.KEY)) {
-            CrashGuard.safe("arcade", () -> ArcadePage.show(this));
+            CrashGuard.safe("arcade", () -> ArcadeTile.tap(this, tile));
             return;
         }
         if (pin.key.equals(WeatherTile.KEY)) {
@@ -6298,13 +6298,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         });
         settingsItem(col, "arcade tile", isPinned(ArcadeTile.KEY)
                 ? "pinned to start. tap to remove it"
-                : "dot-matrix tile with mini games: snake, tetris, pong and more. tap to pin", 0, () -> {
+                : "dot-matrix tile you play on: snake, tetris, pong and more. tap to pin", 0, () -> {
             if (isPinned(ArcadeTile.KEY)) {
                 for (int i = pins.size() - 1; i >= 0; i--) if (pins.get(i).key.equals(ArcadeTile.KEY)) pins.remove(i);
                 savePins();
                 rebuildStart();
             } else {
-                pinSpecial(ArcadeTile.KEY, 'w');
+                pinSpecial(ArcadeTile.KEY, 'l');
             }
             refresh.run();
         });
