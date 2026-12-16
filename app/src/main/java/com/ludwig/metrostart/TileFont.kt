@@ -50,7 +50,8 @@ object TileFont {
     /** Swaps the typeface of every text inside [root] (once per view). */
     @JvmStatic
     fun apply(root: View?) {
-        if (!enabled || root == null) return
+        // the nothing style brings its own fonts
+        if (!enabled || NothingLook.enabled || root == null) return
         load(root)
         if (regular == null) return
         walk(root)

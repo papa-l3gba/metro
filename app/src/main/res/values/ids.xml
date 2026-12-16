@@ -3,4 +3,6 @@
     <!-- the photos tile's slow pan animation, kept on its picture -->
     <item name="metro_pan" type="id" />
     <item name="metro_font" type="id" />
+    <item name="metro_nothing" type="id" />
+    <item name="metro_glyph" type="id" />
 </resources>
