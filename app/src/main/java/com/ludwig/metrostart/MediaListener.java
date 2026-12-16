@@ -23,17 +23,27 @@ public class MediaListener extends NotificationListenerService {
 
     static final Map<String, Integer> counts = new HashMap<>();
     static CountsListener listener;
+    /** Called when a player's media notification changes (the music card re-reads it). */
+    static Runnable musicListener;
     private static final Handler main = new Handler(Looper.getMainLooper());
 
     @Override
     public void onListenerConnected() {
         NotifStore.attach(this);
+        try {
+            MediaNotif.attach(this);
+        } catch (Exception ignored) {
+        }
         recount();
     }
 
     @Override
     public void onListenerDisconnected() {
         NotifStore.attach(null);
+        try {
+            MediaNotif.attach(null);
+        } catch (Exception ignored) {
+        }
         synchronized (counts) {
             counts.clear();
         }
@@ -77,6 +87,14 @@ public class MediaListener extends NotificationListenerService {
             counts.putAll(fresh);
         }
         NotifStore.update(all);
+        boolean music = false;
+        try {
+            music = MediaNotif.update(all); // players whose session has no title (YouTube)
+        } catch (Exception ignored) {
+        }
+        if (music) main.post(() -> {
+            if (musicListener != null) musicListener.run();
+        });
         notifyChanged();
     }
 

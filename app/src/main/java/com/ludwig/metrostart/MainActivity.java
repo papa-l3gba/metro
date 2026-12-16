@@ -560,6 +560,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     void resumeTiles() {
         MediaListener.listener = this::onNotificationsChanged;
+        MediaListener.musicListener = () -> CrashGuard.safe("music notif", () -> {
+            if (resumed) { np.refresh(); updateMusic(); }
+        });
         updateBadges();
         if (MaterialYou.INSTANCE.sync(this, sp, PALETTE[5]) && songAccent == 0) {
             // the wallpaper changed while Material You is on: follow its new colour
