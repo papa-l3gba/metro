@@ -5124,7 +5124,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     /** The nothing style: a letter in dot-matrix type on a grey rounded square, no accent colour. */
     void nothingLetter(TextView box) {
         box.setBackground(TileLook.INSTANCE.roundSolid(0xFF1C1C1C, dp(12)));
-        box.setTextColor(Color.WHITE);
+        box.setTextColor(NothingLook.RED); // red letters (Ludwig)
         Typeface d = NothingLook.dotsFont(box);
         if (d != null) box.setTypeface(d);
     }
@@ -5198,6 +5198,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             t.setPadding(dp(8), 0, 0, dp(4));
             t.setTextColor(has ? Color.WHITE : 0xFF4A4A4A);
             if (NothingLook.getEnabled()) {
+                t.setTextColor(has ? NothingLook.RED : 0xFF4A4A4A);
                 // nothing style: grey rounded squares, dot-matrix letters, no accent colour
                 t.setBackground(TileLook.INSTANCE.roundSolid(has ? 0xFF2A2A2A : 0xFF121212, dp(12)));
                 Typeface d = NothingLook.dotsFont(t);
