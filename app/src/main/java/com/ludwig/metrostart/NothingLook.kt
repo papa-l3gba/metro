@@ -301,7 +301,7 @@ object NothingLook {
         if (v is android.widget.EditText) return
         val d = dots ?: return
         val m = mono ?: return
-        val ours = v.getTag(R.id.metro_font) as? Boolean
+        val ours = v.getTag(R.id.metro_ntype) as? Boolean
         val tf = v.typeface
         if (ours == null && (tf === d || tf === m)) return // labels, counts, clock: already styled
         if (v.getTag(R.id.metro_label) == true) return
@@ -312,7 +312,7 @@ object NothingLook {
         if (tf === target) return
         v.typeface = target
         if (ours == null) {
-            v.setTag(R.id.metro_font, true)
+            v.setTag(R.id.metro_ntype, true)
             // Space Mono runs wider and taller than the phone font: a little smaller keeps the room
             if (target === m) TextFit.scaled(v, 0.88f) else TextFit.scaled(v, 1f)
         } else {
