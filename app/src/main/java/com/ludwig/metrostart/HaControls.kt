@@ -163,6 +163,12 @@ object HaControls {
 
     // ------------------------------------------------------------------ card
 
+    /** A light's own colour; white-only lights glow warm white. */
+    fun lightColor(dev: Device): Int = dev.rgb ?: 0xFFFFC98A.toInt()
+
+    /** Bright colours (yellow, white) need dark text and icons on top. */
+    fun bright(c: Int): Boolean = (0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)) / 255 > 0.62
+
     fun radius(d: Float): Float = if (NothingLook.enabled) NothingLook.r(8 * d) else 6 * d
 
     /**
@@ -397,7 +403,9 @@ object HaControls {
         val d = ctx.resources.displayMetrics.density
         fun dp(v: Float) = (v * d).toInt()
         val offBg = 0xFF1F1F1F.toInt()
-        val bg = GradientDrawable().apply { cornerRadius = radius(d); setColor(if (dev.on) accent else offBg) }
+        // a light that's on shows its own colour (Ludwig), other devices the accent
+        fun onColor() = if (dev.kind == Kind.LIGHT) lightColor(dev) else accent
+        val bg = GradientDrawable().apply { cornerRadius = radius(d); setColor(if (dev.on) onColor() else offBg) }
         val cell = FrameLayout(ctx)
         cell.background = bg
         cell.isClickable = true
@@ -435,11 +443,16 @@ object HaControls {
                 dev.on && dev.dimmable && (dev.level ?: 0) > 0 -> "on · ${dev.level}%"
                 else -> if (dev.on) "on" else "off"
             }
-            state.setTextColor(if (dev.on) 0xDDFFFFFF.toInt() else 0xFF9A9A9A.toInt())
+            // dark text and icon on a bright light colour (yellow, white)
+            val dark = dev.on && bright(onColor())
+            val ink = if (dark) 0xFF111111.toInt() else Color.WHITE
+            name.setTextColor(ink)
+            icon.tint(ink)
+            state.setTextColor(if (dev.on) (ink and 0x00FFFFFF) or 0xDD000000.toInt() else 0xFF9A9A9A.toInt())
             if (confirm) state.setTextColor(Color.WHITE)
             if (shownOn != dev.on) {
-                val from = if (shownOn) accent else offBg
-                val to = if (dev.on) accent else offBg
+                val from = if (shownOn) onColor() else offBg
+                val to = if (dev.on) onColor() else offBg
                 shownOn = dev.on
                 colorAnim?.cancel()
                 colorAnim = ValueAnimator.ofArgb(from, to).apply {
@@ -552,7 +565,7 @@ object HaControls {
         val top = LinearLayout(ctx)
         top.gravity = Gravity.CENTER_VERTICAL
         top.setPadding(0, dp(8f), 0, dp(12f))
-        val icon = DeviceIcon(ctx, dev.kind, accent)
+        val icon = DeviceIcon(ctx, dev.kind, if (dev.kind == Kind.LIGHT) lightColor(dev) else accent)
         icon.set(dev.on, false)
         top.addView(icon, LinearLayout.LayoutParams(dp(64f), dp(64f)))
         val texts = LinearLayout(ctx)
@@ -596,13 +609,15 @@ object HaControls {
             showState()
         }
 
+        var slider: Slider? = null
         if (dev.dimmable) {
             list.addView(label(if (dev.kind == Kind.FAN) "speed" else "brightness"))
             val step = if (dev.kind == Kind.FAN) dev.step else 1
-            val slider = Slider(ctx, accent, step)
-            slider.value = if (dev.on) (dev.level ?: 100) else 0
-            slider.onMove = { live(it) }
-            slider.onRelease = { v ->
+            val sl = Slider(ctx, if (dev.kind == Kind.LIGHT) lightColor(dev) else accent, step)
+            slider = sl
+            sl.value = if (dev.on) (dev.level ?: 100) else 0
+            sl.onMove = { live(it) }
+            sl.onRelease = { v ->
                 live(v)
                 val body = JSONObject().put("entity_id", dev.id)
                 when {
@@ -611,7 +626,7 @@ object HaControls {
                     else -> callAsync(ctx, dom, "turn_on", body.put("brightness_pct", v), changed)
                 }
             }
-            list.addView(slider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52f)))
+            list.addView(sl, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52f)))
         }
 
         if (dev.kind == Kind.LIGHT && dev.colour) {
@@ -625,6 +640,8 @@ object HaControls {
             hue.onRelease = { h ->
                 val c = Color.HSVToColor(floatArrayOf(h, 1f, 1f))
                 dev.rgb = c
+                icon.tint(c)
+                slider?.tint(c)
                 if (!dev.on) live(dev.level?.takeIf { it > 0 } ?: 100)
                 val body = JSONObject().put("entity_id", dev.id)
                     .put("rgb_color", JSONArray().put(Color.red(c)).put(Color.green(c)).put(Color.blue(c)))
@@ -656,6 +673,8 @@ object HaControls {
                         animate().scaleX(1f).scaleY(1f).setDuration(160L).start()
                         if (!dev.on) live(dev.level?.takeIf { it > 0 } ?: 100)
                         val body = JSONObject().put("entity_id", dev.id)
+                        dev.rgb = when (k) { 2700 -> 0xFFFFB46B.toInt(); 4000 -> 0xFFFFD9B0.toInt(); else -> 0xFFFFF4EC.toInt() }
+                        dev.rgb?.let { icon.tint(it); slider?.tint(it) }
                         if (dev.temp) body.put("color_temp_kelvin", k)
                         else body.put("rgb_color", when (k) {
                             2700 -> JSONArray().put(255).put(170).put(90)
@@ -681,7 +700,13 @@ object HaControls {
     }
 
     /** A wide rounded bar filled with the accent up to its value, the % written inside. */
-    class Slider(ctx: Context, private val accent: Int, private val step: Int) : View(ctx) {
+    class Slider(ctx: Context, accent: Int, private val step: Int) : View(ctx) {
+        fun tint(c: Int) {
+            fg.color = c
+            text.color = if (bright(c)) 0xFF111111.toInt() else Color.WHITE
+            invalidate()
+        }
+
         var value = 0
             set(v) { field = v.coerceIn(0, 100); invalidate() }
         var onMove: ((Int) -> Unit)? = null
@@ -689,7 +714,7 @@ object HaControls {
         private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1F1F1F.toInt() }
         private val fg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
         private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = if (bright(accent)) 0xFF111111.toInt() else Color.WHITE
             textSize = 16 * ctx.resources.displayMetrics.density
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         }
@@ -706,7 +731,10 @@ object HaControls {
                 c.restore()
             }
             val pad = 14 * resources.displayMetrics.density
+            val tc = text.color
+            if (value < 20) text.color = Color.WHITE // the % sits on the dark part of the bar
             c.drawText(if (value == 0) "off" else "$value%", pad, height / 2f - (text.descent() + text.ascent()) / 2f, text)
+            text.color = tc
         }
 
         private fun at(x: Float): Int {
@@ -782,7 +810,13 @@ object HaControls {
     // ------------------------------------------------------------------ animated icon
 
     /** Bulb that glows on, fan that spins, lock whose shackle drops shut. Animates only while shown. */
-    class DeviceIcon @JvmOverloads constructor(ctx: Context, private val kind: Kind, private val accent: Int, private val ring: Boolean = true) : View(ctx) {
+    class DeviceIcon @JvmOverloads constructor(ctx: Context, private val kind: Kind, private var accent: Int, private val ring: Boolean = true) : View(ctx) {
+        /** New colour for the "on" state (a light's own colour). */
+        fun tint(c: Int) {
+            accent = c
+            invalidate()
+        }
+
         private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private val path = Path()
