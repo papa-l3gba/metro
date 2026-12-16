@@ -66,7 +66,7 @@ class MyTeam(private val act: MainActivity, private val page: SportsPage, privat
         outer.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             .apply { topMargin = dp(8); bottomMargin = dp(4) }
         val bar = View(act)
-        bar.setBackgroundColor(act.accent)
+        bar.setBackgroundColor(NothingLook.accentOr(act.accent))
         outer.addView(bar, LinearLayout.LayoutParams(dp(4), ViewGroup.LayoutParams.MATCH_PARENT))
         val box = LinearLayout(act)
         box.orientation = LinearLayout.VERTICAL
@@ -77,7 +77,7 @@ class MyTeam(private val act: MainActivity, private val page: SportsPage, privat
         labelRow.gravity = Gravity.CENTER_VERTICAL
         labelRow.addView(TextView(act).apply {
             text = "favorite"
-            setTextColor(act.accent)
+            setTextColor(NothingLook.accentOr(act.accent))
             textSize = 14f
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         labelRow.addView(TextView(act).apply {
@@ -135,7 +135,7 @@ class MyTeam(private val act: MainActivity, private val page: SportsPage, privat
         val ours = matches.filter { it.home.id == t.id || it.away.id == t.id }
         val live = ours.firstOrNull { it.state == "in" || (it.state == "pre" && it.start <= now && now - it.start < 3 * 3_600_000L) }
         val next = live ?: ours.filter { it.state == "pre" && it.start > now }.minByOrNull { it.start }
-        box.addView(small(if (next === live && live != null) "live now" else "next", act.accent))
+        box.addView(small(if (next === live && live != null) "live now" else "next", NothingLook.accentOr(act.accent)))
         if (next == null) {
             box.addView(TextView(act).apply {
                 text = "no match this week"
@@ -159,7 +159,7 @@ class MyTeam(private val act: MainActivity, private val page: SportsPage, privat
                 val us = (if (home) next.home.score else next.away.score) ?: "0"
                 val them = opp.score ?: "0"
                 line.text = "$us–$them $where ${opp.name}"
-                line.setTextColor(act.accent)
+                line.setTextColor(NothingLook.accentOr(act.accent))
                 sub.text = next.clock.takeIf { it.isNotBlank() && next.league.sport == "soccer" } ?: "live"
             } else {
                 line.text = "$where ${opp.name}"
@@ -184,7 +184,7 @@ class MyTeam(private val act: MainActivity, private val page: SportsPage, privat
             head.setPadding(0, dp(12), 0, dp(4))
             head.addView(TextView(act).apply {
                 text = "earlier games"
-                setTextColor(act.accent)
+                setTextColor(NothingLook.accentOr(act.accent))
                 textSize = 13f
                 setPadding(0, 0, dp(10), 0)
             })

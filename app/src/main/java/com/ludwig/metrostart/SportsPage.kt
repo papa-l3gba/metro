@@ -632,7 +632,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             syncedAt > 0 -> "↻ updated " + DateFormat.getTimeFormat(act).format(Date(syncedAt))
             else -> "↻ sync"
         }
-        sync.setTextColor(if (busy) act.accent else MainActivity.DIM_TEXT)
+        sync.setTextColor(if (busy) NothingLook.accentOr(act.accent) else MainActivity.DIM_TEXT)
         val t = tab()
         for ((k, v) in tabViews) v.setTextColor(if (k == t) Color.WHITE else 0xFF5A5A5A.toInt())
         edit.visibility = if (fightTab()) View.GONE else View.VISIBLE
@@ -714,7 +714,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             val results = items.filter { it.done && it.day.isBefore(today) && !it.day.isBefore(from) }.sortedWith(order)
             for (m in results) {
                 if (m.day != lastDay) {
-                    val h = header(dayName(m.day), act.accent)
+                    val h = header(dayName(m.day), NothingLook.accentOr(act.accent))
                     pastAnchor = h
                     list.addView(h)
                     lastDay = m.day
@@ -726,7 +726,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
 
         val live = items.filter { it.live }.sortedWith(compareBy<Item>({ !it.first }, { it.start }))
         if (live.isNotEmpty()) {
-            val h = header("live now", act.accent)
+            val h = header("live now", NothingLook.accentOr(act.accent))
             anchor = h
             list.addView(h)
             for (m in live) list.addView(m.view())
@@ -739,7 +739,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         lastDay = null
         for (m in ahead) {
             if (m.day != lastDay) {
-                val h = header(dayName(m.day), act.accent)
+                val h = header(dayName(m.day), NothingLook.accentOr(act.accent))
                 if (anchor == null) anchor = h
                 list.addView(h)
                 lastDay = m.day
@@ -767,7 +767,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         if (withTable) {
             row.addView(TextView(act).apply {
                 text = if (showTable) "matches" else "table"
-                setTextColor(if (showTable) act.accent else MainActivity.DIM_TEXT)
+                setTextColor(if (showTable) NothingLook.accentOr(act.accent) else MainActivity.DIM_TEXT)
                 textSize = 18f
                 typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
                 setPadding(0, dp(20), dp(28), dp(20))
@@ -789,7 +789,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             showPast -> "even earlier games"
             else -> "earlier games"
         }
-        setTextColor(if (olderLoading) act.accent else MainActivity.DIM_TEXT)
+        setTextColor(if (olderLoading) NothingLook.accentOr(act.accent) else MainActivity.DIM_TEXT)
         textSize = 18f
         typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
         setPadding(0, dp(20), 0, dp(20))
@@ -883,7 +883,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         val row = LinearLayout(act)
         row.setPadding(0, dp(7), 0, dp(7))
         val bar = View(act)
-        bar.setBackgroundColor(if (fav) act.accent else 0xFF2A2A2A.toInt())
+        bar.setBackgroundColor(if (fav) NothingLook.accentOr(act.accent) else 0xFF2A2A2A.toInt())
         row.addView(bar, LinearLayout.LayoutParams(dp(4), ViewGroup.LayoutParams.MATCH_PARENT))
 
         val left = TextView(act)
@@ -893,7 +893,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         when (m.state) {
             "in" -> {
                 left.text = liveText(m)
-                left.setTextColor(act.accent)
+                left.setTextColor(NothingLook.accentOr(act.accent))
                 left.typeface = Typeface.DEFAULT_BOLD
             }
             "post" -> {
@@ -902,7 +902,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             }
             else -> if (starting(m)) {
                 left.text = "kick-off"
-                left.setTextColor(act.accent)
+                left.setTextColor(NothingLook.accentOr(act.accent))
                 left.typeface = Typeface.DEFAULT_BOLD
             } else {
                 val postponed = m.detail.contains("postp", true) || m.detail.contains("canc", true)
@@ -977,7 +977,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         if (isFollowed(s.id)) {
             val star = TextView(act)
             star.text = "★"
-            star.setTextColor(act.accent)
+            star.setTextColor(NothingLook.accentOr(act.accent))
             star.textSize = 13f
             star.setPadding(dp(6), 0, dp(6), 0)
             line.addView(star)
@@ -988,7 +988,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             sc.text = s.score ?: ""
             sc.textSize = 20f
             sc.typeface = if (lost) Typeface.create("sans-serif-light", Typeface.NORMAL) else Typeface.DEFAULT
-            sc.setTextColor(if (lost) 0xFF9A9A9A.toInt() else if (m.state == "in") act.accent else Color.WHITE)
+            sc.setTextColor(if (lost) 0xFF9A9A9A.toInt() else if (m.state == "in") NothingLook.accentOr(act.accent) else Color.WHITE)
             sc.gravity = Gravity.END
             sc.minWidth = dp(28)
             line.addView(sc)

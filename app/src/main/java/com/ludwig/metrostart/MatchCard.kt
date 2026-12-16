@@ -148,7 +148,7 @@ object MatchCard {
         col.addView(awayScore.first)
         val state = text(act, stateText(act, m.state, m.detail, m.clock, m.start), 18f, false)
         state.setPadding(0, dp(8), 0, 0)
-        state.setTextColor(if (m.state == "in") act.accent else MainActivity.DIM_TEXT)
+        state.setTextColor(if (m.state == "in") NothingLook.accentOr(act.accent) else MainActivity.DIM_TEXT)
         col.addView(state)
 
         val body = LinearLayout(act)
@@ -161,13 +161,13 @@ object MatchCard {
 
         m.link?.let { link ->
             val espn = text(act, "open on espn", 18f, false)
-            espn.setTextColor(act.accent)
+            espn.setTextColor(NothingLook.accentOr(act.accent))
             espn.setPadding(0, dp(26), 0, dp(6))
             espn.setOnClickListener { page.browse(link, null) }
             col.addView(espn)
         }
         val google = text(act, "search on google", 18f, false)
-        google.setTextColor(act.accent)
+        google.setTextColor(NothingLook.accentOr(act.accent))
         google.setPadding(0, dp(if (m.link == null) 26 else 6), 0, dp(10))
         google.setOnClickListener {
             page.browse("https://www.google.com/search?q=" + Uri.encode("${m.home.name} vs ${m.away.name}"), null)
@@ -194,7 +194,7 @@ object MatchCard {
                             awayScore.second.text = info.awayScore ?: awayScore.second.text
                             val st = info.state ?: m.state
                             state.text = stateText(act, st, info.detail ?: m.detail, info.clock ?: m.clock, m.start)
-                            state.setTextColor(if (st == "in") act.accent else MainActivity.DIM_TEXT)
+                            state.setTextColor(if (st == "in") NothingLook.accentOr(act.accent) else MainActivity.DIM_TEXT)
                             fill(act, body, info, m)
                             live = st == "in"
                         }
@@ -591,7 +591,7 @@ object MatchCard {
         row.gravity = Gravity.CENTER_VERTICAL
         row.setPadding(0, dp(6), 0, dp(6))
         val min = text(act, e.minute, 16f, false)
-        min.setTextColor(act.accent)
+        min.setTextColor(NothingLook.accentOr(act.accent))
         row.addView(min, LinearLayout.LayoutParams(dp(52), ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val mark: View = when (e.kind) {
@@ -642,7 +642,7 @@ object MatchCard {
         for (p in l.starters) c.addView(player(act, p))
         if (l.bench.isNotEmpty()) {
             c.addView(text(act, "came on", 13f, false).also {
-                it.setTextColor(act.accent)
+                it.setTextColor(NothingLook.accentOr(act.accent))
                 it.setPadding(0, dp(10), 0, dp(2))
             })
             for (p in l.bench) c.addView(player(act, p))
@@ -706,7 +706,7 @@ object MatchCard {
 
     private fun section(act: MainActivity, s: String): TextView =
         text(act, s, 20f, true).also {
-            it.setTextColor(act.accent)
+            it.setTextColor(NothingLook.accentOr(act.accent))
             it.setPadding(0, (24 * act.density).toInt(), 0, (8 * act.density).toInt())
         }
 
@@ -742,7 +742,7 @@ object MatchCard {
         if (h + a > 0f) {
             val bar = LinearLayout(act)
             bar.setPadding(0, dp(4), 0, 0)
-            val left = View(act).apply { setBackgroundColor(act.accent) }
+            val left = View(act).apply { setBackgroundColor(NothingLook.accentOr(act.accent)) }
             val right = View(act).apply { setBackgroundColor(0xCCFFFFFF.toInt()) }
             bar.addView(left, LinearLayout.LayoutParams(0, dp(4), h).apply { rightMargin = dp(3) })
             bar.addView(right, LinearLayout.LayoutParams(0, dp(4), a))
@@ -843,7 +843,7 @@ object MatchCard {
             }
         }
         val google = text(act, "search on google", 18f, false)
-        google.setTextColor(act.accent)
+        google.setTextColor(NothingLook.accentOr(act.accent))
         google.setPadding(0, dp(26), 0, dp(10))
         google.setOnClickListener {
             act.startFrom(
