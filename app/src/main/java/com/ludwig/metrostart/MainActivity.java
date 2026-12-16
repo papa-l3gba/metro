@@ -478,6 +478,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         windowTiles = !glass && !modern && sp.getBoolean("windowTiles", false);
         // the "nothing" style (Nothing OS look); old data without the pref keeps its style
         CrashGuard.safe("nothing look", () -> NothingLook.load(sp));
+        CrashGuard.safe("nothing colours", () -> NothingColors.load(sp));
         if (NothingLook.getEnabled()) { glass = false; modern = false; windowTiles = false; }
         dockOn = sp.getBoolean("dock", true);
         slideSec = sp.getInt("slideSec", new int[]{20, 12, 7}[Math.max(0, Math.min(2, sp.getInt("liveSpeed", 1)))]);
@@ -1641,7 +1642,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             c = colorFor(pin.key);
         } catch (Exception ignored) {
         }
-        if (NothingLook.getEnabled()) t.setBackground(NothingLook.tile(dp(20)));
+        if (NothingLook.getEnabled()) t.setBackground(NothingLook.tile(t, dp(20), NothingColors.get(pin.key)));
         else t.setBackgroundColor(c);
         AppEntry e = byKey.get(pin.key);
         TextView name = new TextView(this);
@@ -2253,7 +2254,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             // Wide player = two tiles on the grid: the cover is exactly two columns,
             // then the same black gutter as between app tiles, then the info panel.
             tile.setBackgroundColor(Color.TRANSPARENT);
-            paintTile(musicArt, colorFor(pin.key));
+            paintTile(musicArt, colorFor(pin.key), pin.key);
             if (glass || modern || NothingLook.getEnabled()) { // the cover follows the tile style (Ludwig)
                 musicArt.setOutlineProvider(rounded());
                 musicArt.setClipToOutline(true);
@@ -2347,7 +2348,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             musicControls = ctl;
             text.addView(ctl, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             RoundIcon.fitInside(text, ctl); // never cut off on small screens
-            paintTile(text, colorFor(pin.key));
+            paintTile(text, colorFor(pin.key), pin.key);
             musicPanel = text;
             FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
                     tw - artSize - gap, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END);
@@ -4038,8 +4039,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
         }
         labels.add("change colour...");
-        acts.add(() -> showColorPicker(titleOf(pin.key).toLowerCase(Locale.getDefault()) + " colour",
-                true, colorFor(pin.key), c -> setTileColor(pin, c)));
+        acts.add(() -> pickTileColor(pin.key, titleOf(pin.key).toLowerCase(Locale.getDefault()), c -> setTileColor(pin, c)));
         char[] codes = {'s', 'm', 'w', 'l', 'f'};
         String[] names = {"small", "medium", "wide", "large", "full row"};
         int sel = -1;
@@ -4360,6 +4360,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     void setTileColor(Pin pin, Integer c) {
+        if (NothingLook.getEnabled()) {
+            // nothing style: its own colours; default = the plain Nothing tile (Ludwig, Dec 16)
+            NothingColors.set(sp, pin.key, c);
+            rebuildStart(); // text and icons switch to dark or light ink for the new colour
+            rebuildAll();
+            return;
+        }
         if (c == null) customColors.remove(pin.key);
         else customColors.put(pin.key, c);
         saveCustomColors();
@@ -4518,7 +4525,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         // stays black while anything moves, and while a song plays whose cover hasn't arrived yet
         boolean black = on || coverSliding || c.getScrollX() != 0;
         if (black) c.setBackgroundColor(Color.BLACK);
-        else if (musicWide) paintTile(c, colorFor(MUSIC));
+        else if (musicWide) paintTile(c, colorFor(MUSIC), MUSIC);
         else c.setBackground(null); // small tiles: the tile's own colour shows behind
     }
 
@@ -4713,7 +4720,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             View box = ((ViewGroup) row).getChildAt(0);
             Object tag = box.getTag();
             if (tag instanceof AppEntry) {
-                paintListBox(box, listColor((AppEntry) tag));
+                paintListBox(box, listColor((AppEntry) tag), ((AppEntry) tag).key);
             } else if ("letter".equals(tag) && box instanceof TextView && NothingLook.getEnabled()) {
                 nothingLetter((TextView) box);
             } else if ("letter".equals(tag) && box instanceof TextView) {
@@ -4731,7 +4738,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             Pin pin = en.getKey();
             View v = en.getValue();
             if (pin.key.equals(MUSIC) && isWide(pin)) {
-                if (musicPanel != null) paintTile(musicPanel, colorFor(pin.key));
+                if (musicPanel != null) paintTile(musicPanel, colorFor(pin.key), pin.key);
                 coverBlack(false); // keeps black while the cover moves
             } else {
                 paintTile(v, colorFor(pin.key), pin.key);
@@ -4760,9 +4767,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     void paintTile(View v, int c, String key) {
         if (NothingLook.getEnabled()) {
-            // the nothing style: plain grey (or white) rounded tiles, no app colours
+            // the nothing style: plain grey (or white) rounded tiles, or the colour picked for this tile
             frosted.remove(v);
-            v.setBackground(NothingLook.tile(dp(20)));
+            v.setBackground(NothingLook.tile(v, dp(20), NothingColors.get(key)));
             return;
         }
         if (windowTiles && !"system".equals(wall) && wallInTile(key)) {
@@ -4786,7 +4793,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** App list icon square: rounded like the tiles in the modern and glass styles (Ludwig). */
     void paintListBox(View box, int c) {
-        if (NothingLook.getEnabled()) box.setBackground(TileLook.INSTANCE.roundSolid(0xFF1C1C1C, NothingLook.r(dp(12))));
+        paintListBox(box, c, null);
+    }
+
+    /** The nothing style uses the colour picked for that tile here too, so list and tile match. */
+    void paintListBox(View box, int c, String key) {
+        Integer nc = NothingColors.get(key);
+        if (NothingLook.getEnabled()) box.setBackground(TileLook.INSTANCE.roundSolid(nc != null ? nc : 0xFF1C1C1C, NothingLook.r(dp(12))));
         else if (modern || glass) box.setBackground(TileLook.INSTANCE.roundSolid(c, dp(12)));
         else box.setBackgroundColor(c);
     }
@@ -5147,7 +5160,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         row.setPadding(0, dp(5), 0, dp(5));
 
         FrameLayout box = new FrameLayout(this);
-        paintListBox(box, listColor(e));
+        paintListBox(box, listColor(e), e.key);
         box.setTag(e); // so the list can be recoloured in place when the accent changes
         // Ludwig (Dec 11): the list shows the same icon as the tile ("edit icon" choice included)
         addGlyph(box, e, dp(32), Gravity.CENTER, true);
@@ -5543,8 +5556,37 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         showMenu(e.label, labels, acts);
     }
 
+    /**
+     * The colour chooser for one tile. In the nothing style its first swatch is "default", the plain
+     * Nothing tile, and the pick is kept with the nothing colours; otherwise the usual "auto".
+     */
+    void pickTileColor(String key, String title, ColorPick cb) {
+        if (NothingLook.getEnabled()) {
+            Integer nc = NothingColors.get(key);
+            pickerDefaultName = "default";
+            pickerDefaultFill = NothingLook.tileColor();
+            try {
+                showColorPicker(title + " colour", true, nc != null ? nc : NothingLook.tileColor(), cb);
+            } finally {
+                pickerDefaultName = null;
+                pickerDefaultFill = null;
+            }
+            return;
+        }
+        showColorPicker(title + " colour", true, colorFor(key), cb);
+    }
+
+    String pickerDefaultName;
+    Integer pickerDefaultFill;
+
     void showTileColor(final String key, String title) {
-        showColorPicker(title + " colour", true, colorFor(key), c -> {
+        pickTileColor(key, title, c -> {
+            if (NothingLook.getEnabled()) {
+                NothingColors.set(sp, key, c);
+                rebuildStart();
+                rebuildAll();
+                return;
+            }
             if (c == null) customColors.remove(key);
             else customColors.put(key, c);
             saveCustomColors();
@@ -5714,11 +5756,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             View sw;
             if (c == null) {
                 TextView d = new TextView(this);
-                d.setText("auto");
-                d.setTextColor(Color.WHITE);
+                d.setText(pickerDefaultName != null ? pickerDefaultName : "auto");
+                d.setTextColor(pickerDefaultFill != null ? NothingLook.ink() : Color.WHITE);
                 d.setTextSize(13);
                 d.setGravity(Gravity.CENTER);
                 GradientDrawable bd = new GradientDrawable();
+                if (pickerDefaultFill != null) bd.setColor(pickerDefaultFill);
                 bd.setStroke(dp(2), Color.WHITE);
                 d.setBackground(bd);
                 sw = d;
