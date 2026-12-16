@@ -208,6 +208,14 @@ object NothingLook {
         }
     }
 
+    /** Numbers on tiles (battery, volume, steps): the dot-matrix font in the nothing styles. */
+    @JvmStatic
+    fun number(tv: TextView?) {
+        if (!enabled) return
+        val v = tv ?: return
+        runCatching { dotsFont(v)?.let { v.typeface = it } }
+    }
+
     /** App glyphs are white pictures; the light version paints them in dark ink. */
     @JvmStatic
     fun glyph(iv: ImageView?, tintable: Boolean) {

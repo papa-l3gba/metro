@@ -82,7 +82,9 @@ class PlayBars(c: Context) : View(c) {
         val r = bw / 2f
         // the accent (the picked nothing accent in the nothing styles), white if the tile is that colour
         paint.color = EqColor.pick(this)
-        for (i in 0 until n) {
+        if (NothingLook.enabled) {
+            drawDots(c, w, h, step)
+        } else for (i in 0 until n) {
             val bh = (h * level[i]).coerceAtLeast(bw)
             val x = i * step + (step - bw) / 2f
             paint.alpha = (150 + 105 * ((level[i] - REST) / (1f - REST)).coerceIn(0f, 1f)).toInt()
@@ -96,6 +98,25 @@ class PlayBars(c: Context) : View(c) {
         }
 
         if (playing || moving) postInvalidateOnAnimation() else running = false
+    }
+
+    /** Nothing styles: each bar is a column of glyph dots that light up from the bottom. */
+    private fun drawDots(c: Canvas, w: Float, h: Float, step: Float) {
+        val rows = 4
+        val pitch = minOf(step, h / rows)
+        val r = pitch * 0.36f
+        val lit = paint.color
+        val y0 = h - pitch / 2f
+        for (i in 0 until n) {
+            val on = (kotlin.math.ceil(level[i] * rows).toInt()).coerceIn(1, rows)
+            val x = i * step + step / 2f
+            for (j in 0 until rows) {
+                paint.color = lit
+                paint.alpha = if (j < on) 255 else 60
+                c.drawCircle(x, y0 - j * pitch, r, paint)
+            }
+        }
+        paint.alpha = 255
     }
 
     companion object {

@@ -24,6 +24,8 @@
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <!-- people tile: contact photos, asked only when you tap the tile -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- steps tile: the phone's step counter, asked only when you pin or tap it -->
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
