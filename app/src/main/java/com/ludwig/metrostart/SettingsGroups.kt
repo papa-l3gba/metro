@@ -20,7 +20,7 @@ object SettingsGroups {
             "tiles per row", "dock", "live tile motion", "tile turn animation",
             "background parallax", "slide time", "reset start screen")),
         Group("tiles", "photos, people, weather, teams, clock, widgets", setOf(
-            "photos tile", "photos folder", "people tile", "weather tile", "my teams tile",
+            "photos tile", "photos folder", "arcade tile", "people tile", "weather tile", "my teams tile",
             "clock tile", "battery & volume tile", "widget tile", "home assistant", "immich")),
         Group("music", "now playing tile, buttons, album covers, glance", setOf(
             "now playing tile", "music buttons", "album covers", "glance screen")),
