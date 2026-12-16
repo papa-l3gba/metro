@@ -507,6 +507,7 @@ object YtSubs {
             val bs = dp(if (big) 34 else 28)
             val play = Icon(ctx, Icon.PLAY, RoundIcon.PAD)
             RoundIcon.ring(play)
+            NothingAccent.playButton(play, true) // accent colour in the nothing styles, like the music card
             play.contentDescription = "play this video"
             play.setOnClickListener { onPlay() }
             play.setOnLongClickListener { onHold() }
