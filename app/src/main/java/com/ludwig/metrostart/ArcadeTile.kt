@@ -121,8 +121,10 @@ object ArcadeTile {
                     if (playing || screen.parent == null) return
                     phase++
                     runCatching { drawDemo(screen, cols, rows) }.onFailure { CrashGuard.record("arcade tile", it) }
-                    // hidden Start: no ticking, the egg wakes up the moment you come back
-                    if (act.resumed) h.postDelayed(this, 650L) else Wake.park(h, this, 0L)
+                    // idle tile = almost still (battery, Ludwig): one small wobble every 8 seconds,
+                    // a quick second frame, then nothing. Hidden Start: no ticking at all.
+                    if (!act.resumed) Wake.park(h, this, 0L)
+                    else h.postDelayed(this, if (phase % 2 == 1) 350L else 8000L)
                 }
             }
             screen.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -143,13 +145,13 @@ object ArcadeTile {
         fun drawDemo(screen: DotScreen, cols: Int, rows: Int) {
             val taps = Arcade.eggTaps(act.sp)
             screen.clear()
-            val wob = if (phase % 3 == 1) 1 else 0
+            val wob = if (phase % 2 == 1) 1 else 0
             val hatched = taps >= Arcade.HATCH
             val ry = ((rows - 4) / 2f).coerceIn(3f, 8f)
             val rx = ry * 0.8f
             val sideBySide = cols >= 34 && rows < cols * 0.7f
             if (sideBySide) {
-                val msgs = if (hatched) listOf("HELLO!", "HI!") else if ((phase / 6) % 2 == 0) listOf("TAP ME!", "TAP") else listOf("PLAY!", "PLAY")
+                val msgs = if (hatched) listOf("HELLO!", "HI!") else if ((phase / 2) % 2 == 0) listOf("TAP ME!", "TAP") else listOf("PLAY!", "PLAY")
                 val avail = cols - (rx * 2).toInt() - 8
                 msgs.firstOrNull { screen.textWidth(it) <= avail }?.let { screen.text(it, 2, 2) }
                 if (screen.textWidth("ARCADE") <= avail) screen.text("ARCADE", 2, rows - 9, 0xFF9A9A9A.toInt())
