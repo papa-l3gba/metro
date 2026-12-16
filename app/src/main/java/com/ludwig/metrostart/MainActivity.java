@@ -2342,7 +2342,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             LinearLayout.LayoutParams nlp2 = new LinearLayout.LayoutParams(rd, rd);
             ctl.addView(roundControl(Icon.PREV, v -> np.prev()), plp);
             musicPlay = roundControl(Icon.PLAY, v -> np.playPause());
-            redPlay(musicPlay);
             musicPlay.setOnLongClickListener(v -> openMusicPage());
             ctl.addView(musicPlay, mlp);
             ctl.addView(roundControl(Icon.NEXT, v -> np.next()), nlp2);
@@ -2362,7 +2361,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                     Gravity.BOTTOM));
             musicPlay = roundControl(Icon.PLAY, v -> np.playPause());
-            redPlay(musicPlay);
             musicPlay.setOnLongClickListener(v -> openMusicPage());
             FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(dp(34), dp(34), Gravity.TOP | Gravity.END);
             rlp.setMargins(0, dp(6), dp(6), 0);
@@ -3385,12 +3383,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             handler.postDelayed(this::updateMusic, 250);
         });
         return i;
-    }
-
-    /** The music card's play button in red (Ludwig, Dec 16); the classic flat look gets a red glyph. */
-    void redPlay(Icon i) {
-        if (sp.getBoolean("roundMusicButtons", true)) RoundIcon.redPlay(i);
-        else i.setColor(NothingLook.RED);
     }
 
     /** Long press on the music card's play button: the Windows Phone now playing page. */

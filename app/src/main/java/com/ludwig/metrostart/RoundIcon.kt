@@ -27,20 +27,7 @@ object RoundIcon {
         return v
     }
 
-    /**
-     * The play button filled with Nothing red, white glyph and white ring on top, so it stays
-     * visible on any tile colour (Ludwig, Dec 16: "put the play button in red").
-     */
-    @JvmStatic
-    fun redPlay(v: View): View {
-        v.background = Ring(0xFFFFFFFF.toInt(), NothingLook.RED)
-        // the glyph stays white on the red disc, also in the light Nothing style
-        v.setTag(R.id.metro_tint, NothingColors.INK_LIGHT)
-        v.isClickable = true
-        return v
-    }
-
-    private class Ring(private val color: Int, private val solid: Int? = null) : Drawable() {
+    private class Ring(private val color: Int) : Drawable() {
         private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private var pressed = false
@@ -52,24 +39,13 @@ object RoundIcon {
             val r = s / 2f - sw
             val cx = b.exactCenterX()
             val cy = b.exactCenterY()
-            if (solid != null) {
-                // darker red while pressed
-                fill.color = if (pressed) darker(solid) else solid
-                c.drawCircle(cx, cy, r, fill)
-            } else if (pressed) {
+            if (pressed) {
                 fill.color = (color and 0x00FFFFFF) or 0x40000000
                 c.drawCircle(cx, cy, r, fill)
             }
             stroke.color = color
             stroke.strokeWidth = sw
             c.drawCircle(cx, cy, r, stroke)
-        }
-
-        private fun darker(c: Int): Int {
-            val r = ((c shr 16) and 0xFF) * 3 / 4
-            val g = ((c shr 8) and 0xFF) * 3 / 4
-            val b = (c and 0xFF) * 3 / 4
-            return (c and 0xFF000000.toInt()) or (r shl 16) or (g shl 8) or b
         }
 
         override fun isStateful() = true
