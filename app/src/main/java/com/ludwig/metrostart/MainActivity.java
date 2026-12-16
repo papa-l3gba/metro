@@ -2660,8 +2660,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 l.liveSong = true;
                 rememberSong(l.player, np.title(), np.artist(), np.art());
                 // a song just started: show it right away instead of waiting for the next slide
-                l.eq.setVisibility(View.VISIBLE);
-                l.eq.setPlaying(np.isPlaying() && resumed && page == 0);
+                // nothing styles: the music card already shows the glyph dots, so the app's tile
+                // keeps just its icon (Ludwig: the same dots twice); dots only without the card
+                boolean cardDots = musicGlyph != null && NothingLook.getEnabled() && isPinned(MUSIC);
+                l.eq.setVisibility(cardDots ? View.GONE : View.VISIBLE);
+                l.eq.setPlaying(!cardDots && np.isPlaying() && resumed && page == 0);
                 if (isPinned(MUSIC)) {
                     // the now playing tile already shows the cover: this tile just dances instead
                     if (l.idx != 0) showPage(l, 0, true);
