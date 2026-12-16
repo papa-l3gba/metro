@@ -361,11 +361,12 @@ object YtSubs {
         // the small round play button on a video page opens that video; the rest of the tile opens the app
         private val playIt: () -> Unit = { if (!act.editMode) tap(act, this) }
         private val holdIt: () -> Boolean = { (parent as? View)?.performLongClick() ?: false }
-        private val pages = arrayOf(VideoPage(act, size, playIt, holdIt), VideoPage(act, size, playIt, holdIt))
+        private val pages = arrayOf(VideoPage(act, size, playIt, holdIt, accentOf(act)), VideoPage(act, size, playIt, holdIt, accentOf(act)))
         private var flip = 0
         private var shown: View = front
         private var idx = -1 // -1 = the icon, else the video on the tile
         private var nextVid = 0 // the video the next picture turn shows
+        private var started = false // the first picture was put up already (a feed refresh then waits its turn)
         private val ticker = Handler(Looper.getMainLooper())
         private val rnd = Random(SystemClock.uptimeMillis())
         private val step = Runnable { advance() }
@@ -402,8 +403,9 @@ object YtSubs {
             }
             if (idx >= feed.size) idx = -1
             if (nextVid >= minOf(feed.size, 8)) nextVid = 0
-            if (shown === front) {
+            if (shown === front && !started) {
                 // first video right away, so you see the tile is live
+                started = true
                 show(0, false)
                 nextVid = if (feed.size > 1) 1 else 0
             }
@@ -462,9 +464,13 @@ object YtSubs {
         }
     }
 
+    /** The accent: the nothing accent in the nothing styles, else the theme accent; white if unknown. */
+    private fun accentOf(act: MainActivity): Int =
+        runCatching { NothingLook.accentOr(act.accent).takeIf { it != 0 } ?: Color.WHITE }.getOrDefault(Color.WHITE)
+
     /** One video: the thumbnail fills the tile, title and channel over a soft dark fade. */
     @SuppressLint("ViewConstructor")
-    private class VideoPage(ctx: Context, size: Char, onPlay: () -> Unit, onHold: () -> Boolean) : FrameLayout(ctx) {
+    private class VideoPage(ctx: Context, size: Char, onPlay: () -> Unit, onHold: () -> Boolean, accent: Int) : FrameLayout(ctx) {
         var videoId: String? = null
         private val img = ImageView(ctx)
         private val title = TextView(ctx)
@@ -506,8 +512,11 @@ object YtSubs {
             // Windows Phone round play button, top right: plays the video shown (Ludwig: tap = the app)
             val bs = dp(if (big) 34 else 28)
             val play = Icon(ctx, Icon.PLAY, RoundIcon.PAD)
-            RoundIcon.ring(play)
-            NothingAccent.playButton(play, true) // accent colour in the nothing styles, like the music card
+            // the play button takes the accent colour in every style (Ludwig: blue, his accent)
+            runCatching {
+                play.setColor(accent)
+                RoundIcon.ring(play, accent)
+            }.onFailure { RoundIcon.ring(play) }
             play.contentDescription = "play this video"
             play.setOnClickListener { onPlay() }
             play.setOnLongClickListener { onHold() }
