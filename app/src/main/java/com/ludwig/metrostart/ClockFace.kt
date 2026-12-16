@@ -205,7 +205,7 @@ object ClockFace {
                 temp.setPadding(dp(6f), 0, 0, 0)
                 row.addView(temp)
                 col.addView(row, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
-                val sunW = (tw * 0.56f).toInt() - pad
+                val sunW = (tw * 0.66f).toInt() - pad
                 desc.setTextSize(TypedValue.COMPLEX_UNIT_PX, base * 0.12f / k)
                 desc.alpha = 0.75f
                 desc.gravity = Gravity.END
