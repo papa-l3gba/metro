@@ -443,7 +443,9 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
 
     /** Cups and European games of favourite clubs, loaded even when not ticked (shown only for those clubs). */
     private fun favCups(): List<League> {
-        val slugs = followed().flatMap { cupsFor(it.first) }.toSet()
+        // favourites' cups, plus the cups and European games of every ticked league (all games show)
+        val ticked = chosenLeagues().filter { it.sport == "soccer" }.map { it.slug }
+        val slugs = (followed().map { it.first } + ticked).flatMap { cupsFor(it) }.toSet()
         return LEAGUES.filter { it.slug in slugs }
     }
 
@@ -703,9 +705,8 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         val shown = when {
             mine -> all.filter { it.home.id in teams || it.away.id in teams }
             football -> {
-                // an unticked cup loaded for a favourite shows only that favourite's games
-                val ticked = chosenLeagues().map { it.slug }.toSet()
-                all.filter { it.league.sport == "soccer" && (it.league.slug in ticked || it.home.id in teams || it.away.id in teams) }
+                // every game of every competition loaded; club friendlies only for favourites (too many otherwise)
+                all.filter { it.league.sport == "soccer" && (it.league.slug != "club.friendly" || it.home.id in teams || it.away.id in teams) }
             }
             else -> all.filter { it.league.slug == t }
         }
