@@ -688,6 +688,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         canvas.setOnClickListener(v -> exitEdit());
         startScroll.addView(canvas, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        Squish.attach(startScroll, false); // Windows Phone squeeze at the bottom (top = notification shade)
         startPage.addView(startScroll, match());
 
         // ---- Apps page: search + settings on top, A to Z list below
@@ -746,6 +747,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         allScroll = new ScrollView(this);
         allScroll.setVerticalScrollBarEnabled(false);
         allScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        Squish.attach(allScroll, true); // Windows Phone squeeze at both ends
         allList = new LinearLayout(this);
         allList.setOrientation(LinearLayout.VERTICAL);
         allList.setPadding(dp(16), dp(2), dp(16), dp(40));
@@ -1859,8 +1861,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     /** Notifications came or went: counts update, and a tile with a new message flips soon. */
     void onNotificationsChanged() {
         updateBadges();
-        // nothing styles: a short accent blink on the tile of an app with a new notification
-        if (NothingLook.getEnabled()) {
+        // a new notification: the app's tile hops (every style), plus an accent blink in nothing styles
+        if (!editMode) {
             for (Map.Entry<Pin, View> en : tileViews.entrySet()) {
                 AppEntry ae = byKey.get(en.getKey().key);
                 if (ae != null) AccentPulse.check(ae.pkg, en.getValue());
@@ -5253,6 +5255,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             for (AppEntry e : m) allList.addView(appRow(e));
             // contacts and settings pages, grouped under the apps
             UniversalSearch.fill(this, allList, q, m.size());
+            AppListMotion.cascade(allList); // results slide in one after another
             return;
         }
         char last = 0;
@@ -5379,6 +5382,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
             if (has) {
                 t.setOnClickListener(v -> {
+                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                     dlg.dismiss();
                     View h = headers.get(ch);
                     if (h != null) allScroll.scrollTo(0, h.getTop());

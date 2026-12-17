@@ -1,5 +1,6 @@
 package com.ludwig.metrostart
 
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -63,6 +64,8 @@ object Tilt {
         // -rotationX sends the top edge in, so the pressed side always goes down
         val ry = if (abs(nx) < DEAD_ZONE) 0f else nx * deg * SIGN_Y
         val rx = if (abs(ny) < DEAD_ZONE) 0f else ny * deg * SIGN_X
+        // a soft tick under the finger (follows the phone's own touch vibration setting)
+        runCatching { v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
         v.animate().rotationY(ry).rotationX(rx)
             .scaleX(PRESS_SCALE).scaleY(PRESS_SCALE)
             .setDuration(110).setInterpolator(IN).start()
