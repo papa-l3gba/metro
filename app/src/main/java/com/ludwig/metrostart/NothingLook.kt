@@ -121,19 +121,13 @@ object NothingLook {
     fun ink(): Int = if (light) INK_LIGHT else Color.WHITE
 
     @JvmStatic
-    fun tile(radius: Float): GradientDrawable = GradientDrawable().apply {
-        cornerRadius = r(radius)
-        setColor(tileColor())
-    }
+    fun tile(radius: Float): GradientDrawable = TileCorners.solid(tileColor(), r(radius))
 
     /** A Nothing tile in the colour picked for it, or the plain grey/white one by default. */
     @JvmStatic
     fun tile(v: View?, radius: Float, custom: Int?): GradientDrawable {
         v?.setTag(R.id.metro_tint, NothingColors.inkFor(custom))
-        return GradientDrawable().apply {
-            cornerRadius = r(radius)
-            setColor(custom ?: tileColor())
-        }
+        return TileCorners.solid(custom ?: tileColor(), r(radius))
     }
 
     /** The Start page behind the tiles: plain black, or light grey in the light version (no dots, Ludwig). */
