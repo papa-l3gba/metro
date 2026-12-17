@@ -961,7 +961,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             if (bd.isEmpty()) return;
             rf.set(bd);
             clip.reset();
-            clip.addRoundRect(rf, radius, radius, android.graphics.Path.Direction.CW);
+            float fr = TileCorners.fit(radius, (int) rf.width(), (int) rf.height());
+            clip.addRoundRect(rf, fr, fr, android.graphics.Path.Direction.CW);
             int save = c.save();
             c.clipPath(clip);
             if (frost != null && root != null) {
@@ -4922,7 +4923,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (windowTiles) frosted.remove(v);
         if (modern) {
             // the normal full tile colour, only with rounded corners (Ludwig, Dec 15)
-            v.setBackground(TileLook.INSTANCE.roundSolid(tileBg(c), dp(20)));
+            v.setBackground(TileCorners.solid(tileBg(c), dp(20)));
             return;
         }
         if (!glass || "system".equals(wall)) {
@@ -4951,7 +4952,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         return new ViewOutlineProvider() {
             @Override
             public void getOutline(View v, android.graphics.Outline o) {
-                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), r);
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), TileCorners.fit(r, v.getWidth(), v.getHeight()));
             }
         };
     }
