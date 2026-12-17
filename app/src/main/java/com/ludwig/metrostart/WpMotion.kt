@@ -19,16 +19,19 @@ object WpMotion {
 
     /** How long each tile takes to swing out and in, in ms. */
     const val OUT_MS = 170L
-    const val IN_MS = 300L
+    const val IN_MS = 420L
 
     /** Delay between two rows, and the most any tile waits. */
-    private const val ROW_STAGGER_MS = 22L
-    private const val COL_STAGGER_MS = 6L
-    private const val MAX_DELAY_MS = 150L
+    private const val ROW_STAGGER_MS = 45L
+    private const val COL_STAGGER_MS = 15L
+    private const val MAX_DELAY_MS = 330L
 
     /** How far a tile is turned when it is out, in degrees. */
     private const val OUT_DEG = 80f
-    private const val IN_FROM_DEG = 65f
+    private const val IN_FROM_DEG = 80f
+
+    /** Tiles flying in start this small and grow to full size (Dec 17: clearly visible). */
+    private const val IN_FROM_SCALE = 0.86f
 
     private val OUT_EASE = PathInterpolator(0.6f, 0f, 1f, 1f)
     private val IN_EASE = PathInterpolator(0.1f, 0.9f, 0.2f, 1f)
@@ -97,12 +100,16 @@ object WpMotion {
             hinge(v, density)
             v.rotationY = IN_FROM_DEG
             v.alpha = 0f
-            v.scaleX = 1f
-            v.scaleY = 1f
-            v.animate().rotationY(0f).alpha(1f)
+            v.scaleX = IN_FROM_SCALE
+            v.scaleY = IN_FROM_SCALE
+            v.animate().rotationY(0f).alpha(1f).scaleX(1f).scaleY(1f)
                 .setStartDelay(delayFor(v, scrollY, cell)).setDuration(IN_MS)
                 .setInterpolator(IN_EASE)
-                .withEndAction { rest(v) }
+                .withEndAction {
+                    v.scaleX = 1f
+                    v.scaleY = 1f
+                    rest(v)
+                }
                 .start()
         }
     }

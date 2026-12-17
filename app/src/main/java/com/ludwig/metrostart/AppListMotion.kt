@@ -20,14 +20,14 @@ object AppListMotion {
     private const val MAX = 0.3f
 
     /** How far below its spot the first visible row starts, in dp; lower rows a bit more. */
-    private const val RISE_DP = 26f
-    private const val RISE_STEP = 0.07f
-    private const val RISE_MAX = 2f
+    private const val RISE_DP = 70f
+    private const val RISE_STEP = 0.12f
+    private const val RISE_MAX = 2.5f
 
     /** Letters start to show at this part of the way in, each one a little later than the last. */
-    private const val LETTER_FROM = 0.3f
-    private const val LETTER_STEP = 0.035f
-    private const val LETTER_LAST = 0.65f
+    private const val LETTER_FROM = 0.45f
+    private const val LETTER_STEP = 0.05f
+    private const val LETTER_LAST = 0.8f
 
     @JvmStatic
     fun follow(list: ViewGroup?, scroll: ScrollView?, fr: Float, w: Int) = follow(list, scroll, fr, w, null)

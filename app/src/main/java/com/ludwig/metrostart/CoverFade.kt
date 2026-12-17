@@ -18,7 +18,7 @@ import android.widget.ImageView
 object CoverFade {
 
     /** How long the old cover takes to melt away, in ms. */
-    const val FADE_MS = 300L
+    const val FADE_MS = 500L
 
     private val EASE = DecelerateInterpolator(1.4f)
 
