@@ -81,6 +81,10 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             League("soccer", "ita.coppa_italia", "Coppa Italia"),
             League("soccer", "ger.dfb_pokal", "DFB-Pokal"),
             League("soccer", "uefa.europa.conf", "Conference League"),
+            League("soccer", "uefa.super_cup", "UEFA Super Cup"),
+            League("soccer", "fifa.intercontinental_cup", "Intercontinental Cup"),
+            League("soccer", "fifa.cwc", "Club World Cup"),
+            League("soccer", "club.friendly", "Club friendlies"),
             League("soccer", "concacaf.champions", "Concacaf Champions Cup"),
             League("soccer", "fifa.friendly", "International friendlies"),
             League("hockey", "nhl", "NHL"),
@@ -90,11 +94,14 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         )
         /**
          * The cups and European competitions a club of this league can play in. A favourite's
-         * games there always load, ticked or not (Real Madrid's Copa del Rey game was missing).
+         * games in every competition always load, ticked or not (Real Madrid's Copa del Rey game was missing).
          */
         fun cupsFor(slug: String): List<String> {
-            val europe = listOf("uefa.champions", "uefa.europa", "uefa.europa.conf")
-            return when (slug) {
+            val europe = listOf("uefa.champions", "uefa.europa", "uefa.europa.conf", "uefa.super_cup")
+            // every club can play these: friendlies, Club World Cup, Intercontinental Cup
+            val world = listOf("club.friendly", "fifa.cwc", "fifa.intercontinental_cup")
+            if (LEAGUES.none { it.slug == slug && it.sport == "soccer" }) return emptyList()
+            return world + when (slug) {
                 "esp.1" -> listOf("esp.copa_del_rey", "esp.super_cup") + europe
                 "eng.1" -> listOf("eng.fa", "eng.league_cup") + europe
                 "fra.1" -> listOf("fra.coupe_de_france") + europe
