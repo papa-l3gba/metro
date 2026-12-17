@@ -109,7 +109,8 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
                 "ger.1" -> listOf("ger.dfb_pokal") + europe
                 "por.1", "ned.1" -> europe
                 "usa.1", "mex.1" -> listOf("concacaf.champions")
-                else -> emptyList()
+                // a club followed from a cup or European list: its country is unknown, so every cup
+                else -> listOf("esp.copa_del_rey", "esp.super_cup", "eng.fa", "eng.league_cup", "fra.coupe_de_france", "ita.coppa_italia", "ger.dfb_pokal") + europe
             }
         }
 
