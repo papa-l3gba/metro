@@ -114,6 +114,46 @@ object WpMotion {
         }
     }
 
+    /** True while [follow] has the tiles turned (so it puts them back flat exactly once). */
+    private var following = false
+
+    /** Most a tile turns while you swipe away from Start; lower rows a bit more. */
+    private const val SWIPE_DEG = 55f
+    private const val SWIPE_ROW_EXTRA = 0.12f
+    private const val SWIPE_MAX_DEG = 85f
+
+    /**
+     * Swiping between Start and the app list or calendar (Dec 17, Ludwig: the fly-in only
+     * played "when I force it"): the tiles turn on the left-edge hinge with the finger, lower rows
+     * turning further, so coming back they fly in every time and all land flat exactly when the
+     * page arrives. [away] is 0 on Start, 1 when Start is fully off screen. No timers.
+     */
+    @JvmStatic
+    fun follow(canvas: ViewGroup?, scrollY: Int, viewH: Int, cell: Int, density: Float, away: Float, editing: Boolean) {
+        val c = canvas ?: return
+        if (out) return // an app is opening: turnstileOut owns the tiles
+        val a = away.coerceIn(0f, 1f)
+        val on = enabled && !editing && a > 0f
+        if (!on && !following) return
+        following = on
+        for (i in 0 until c.childCount) {
+            val v = c.getChildAt(i) ?: continue
+            if (!on) {
+                if (v.rotationY != 0f) v.rotationY = 0f
+                if (v.pivotX != v.width / 2f) rest(v)
+                continue
+            }
+            val top = v.translationY - scrollY
+            if (top + v.height < 0 || top > viewH) continue
+            if (v.pivotX != -v.translationX) {
+                v.animate().cancel()
+                hinge(v, density)
+            }
+            val row = (top / cell.coerceAtLeast(1)).toInt().coerceAtLeast(0)
+            v.rotationY = (a * SWIPE_DEG * (1f + SWIPE_ROW_EXTRA * row)).coerceAtMost(SWIPE_MAX_DEG)
+        }
+    }
+
     /** Puts a tile back flat, centred pivot, fully visible. */
     @JvmStatic
     fun rest(v: View) {

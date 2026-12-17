@@ -364,7 +364,12 @@ object SportTile {
 
         /** The live tile flip: this face folds away on its horizontal axis and the next one unfolds. */
         private fun flipNow(to: Int = -1) {
-            val calm = !act.resumed || act.page != 0 || act.editMode || !isShown || !act.motion
+            // never flip while the tile itself is moving (flying in, tilting, hopping): the two
+            // turns on top of each other made the card look like it was shaking (Ludwig, Dec 17)
+            val tile = parent as? View
+            val moving = tile != null && (tile.rotationX != 0f || tile.rotationY != 0f ||
+                tile.scaleX != 1f || tile.alpha < 1f)
+            val calm = !act.resumed || act.page != 0 || act.editMode || !isShown || !act.motion || moving
             if (pages.size <= 1 || (calm && to < 0)) {
                 scheduleFlip()
                 return
