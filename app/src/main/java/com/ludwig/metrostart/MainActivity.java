@@ -334,6 +334,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     View musicPanel;      // info half of the wide music tile
     boolean musicSwipe;   // finger started on the album cover: horizontal swipes skip songs
     int coverDir = 1;     // 1: next song (old cover leaves to the left), -1: previous
+    long coverUserAt;     // when a finger last skipped a song on the card (slide), else covers cross-fade
     String coverSong;     // the song whose cover is showing
     Bitmap coverBmp;
     boolean coverSliding;
@@ -380,7 +381,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     Runnable pendingTilt = () -> { };
     boolean tiltShown, tiltMoved;
     long tapTiltAt; // when a quick tap last leaned a tile, so the open waits for the lean
-    boolean cameBack; // Fenêtres was hidden (an app, the lock screen): tiles swing in on return
+    boolean cameBack = true; // starts true so Start opens with the tiles flying in. Fenêtres was hidden (an app, the lock screen): tiles swing in on return
     float tiltX, tiltY;
 
     final Runnable liveTick = new Runnable() {
@@ -647,6 +648,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         exitEdit();
         if (page != 0) {
             pager.setPage(0, true);
+            if (resumed) animateTilesIn(); // back on Start from the app list or calendar: the tiles fly in
         } else {
             startScroll.smoothScrollTo(0, 0);
             animateTilesIn();
@@ -659,6 +661,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             exitEdit();
         } else if (page != 0) {
             pager.setPage(0, true);
+            animateTilesIn(); // back on Start: the tiles fly in one by one, Windows Phone style
         } else {
             startScroll.smoothScrollTo(0, 0);
         }
@@ -2435,12 +2438,18 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(rd, rd);
             mlp.setMargins(rgap, 0, rgap, 0);
             LinearLayout.LayoutParams nlp2 = new LinearLayout.LayoutParams(rd, rd);
-            ctl.addView(roundControl(Icon.PREV, v -> np.prev()), plp);
+            ctl.addView(roundControl(Icon.PREV, v -> {
+                coverUserAt = SystemClock.uptimeMillis();
+                np.prev();
+            }), plp);
             musicPlay = roundControl(Icon.PLAY, v -> np.playPause());
             musicPlay.setOnLongClickListener(v -> openMusicPage());
             NothingAccent.playButton(musicPlay, sp.getBoolean("roundMusicButtons", true)); // accent in nothing styles
             ctl.addView(musicPlay, mlp);
-            ctl.addView(roundControl(Icon.NEXT, v -> np.next()), nlp2);
+            ctl.addView(roundControl(Icon.NEXT, v -> {
+                coverUserAt = SystemClock.uptimeMillis();
+                np.next();
+            }), nlp2);
             musicControls = ctl;
             text.addView(ctl, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             RoundIcon.fitInside(text, ctl); // never cut off on small screens
@@ -3555,7 +3564,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         updateSongAccent(musicIdle ? null : art);
         if (musicArtFull != null) {
             if (!musicIdle) {
-                musicArtFull.setImageBitmap(art);
+                CoverFade.swap(musicArtFull, art);
             } else if (!wasIdle) {
                 // music stopped: back to the info side, the last song stays on the card
                 musicArtFull.setImageBitmap(lastArt);
@@ -3886,6 +3895,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                     v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                     // same as the buttons: the player changes song, then the cover slide plays
                     coverDir = sdx < 0 ? 1 : -1;
+                    coverUserAt = SystemClock.uptimeMillis();
                     if (sdx < 0) np.next(); else np.prev();
                 }
                 return true;
@@ -4722,7 +4732,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             return;
         }
         if (!changed || !c.isShown() || c.getDrawable() == null || !resumed || c.getWidth() == 0) {
-            c.setImageBitmap(art);
+            CoverFade.swap(c, art); // a sharper or late cover of the same song melts in
+            coverBlack(false);
+            return;
+        }
+        if (SystemClock.uptimeMillis() - coverUserAt > 4000) {
+            // the song changed on its own: the covers cross-fade (a skip by finger still slides)
+            CoverFade.swap(c, art);
             coverBlack(false);
             return;
         }
@@ -5323,6 +5339,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             showAppMenu(e);
             return true;
         });
+        Tilt.attachRow(row); // Windows Phone list tilt toward the finger
         return row;
     }
 
@@ -7137,7 +7154,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             list.setAlpha(0.5f + 0.5f * fr);
             // the list header slides a little slower than the page for depth
             list.setTranslationX(offset + w + (1f - fr) * w * 0.12f);
-            AppListMotion.follow(allList, allScroll, fr, w); // the rows glide in one after another
+            AppListMotion.follow(allList, allScroll, fr, w, headers.values()); // rows glide and rise in, letters fade in
             if (calPage != null) {
                 float fl = Math.max(0f, Math.min(1f, -f));
                 float fs = Math.max(0f, Math.min(1f, -f - 1f)); // on towards the sports page

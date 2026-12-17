@@ -1,13 +1,16 @@
 package com.ludwig.metrostart
 
+import android.view.View
 import android.view.ViewGroup
 import android.widget.ScrollView
 
 /**
  * The app list slides in like Windows Phone (Ludwig, Dec 11): while you swipe over to it, the
  * rows you can see trail a little behind each other, top row first, so the list glides in as a
- * smooth cascade and settles exactly in place when the page arrives. It only moves rows
- * sideways, on top of the page's own motion, and is tied to the finger (no timers).
+ * smooth cascade and settles exactly in place when the page arrives.
+ * Dec 17 ("Do all"): the rows also slide up into place, lower rows from a little further, and
+ * the letter squares fade in one after another, top first. Everything is tied to the page's own
+ * motion (no timers), so it costs nothing at rest and always lands exactly in place.
  */
 object AppListMotion {
 
@@ -16,25 +19,49 @@ object AppListMotion {
     private const val STEP = 0.022f
     private const val MAX = 0.3f
 
+    /** How far below its spot the first visible row starts, in dp; lower rows a bit more. */
+    private const val RISE_DP = 26f
+    private const val RISE_STEP = 0.07f
+    private const val RISE_MAX = 2f
+
+    /** Letters start to show at this part of the way in, each one a little later than the last. */
+    private const val LETTER_FROM = 0.3f
+    private const val LETTER_STEP = 0.035f
+    private const val LETTER_LAST = 0.65f
+
+    @JvmStatic
+    fun follow(list: ViewGroup?, scroll: ScrollView?, fr: Float, w: Int) = follow(list, scroll, fr, w, null)
+
     /** [fr] is 0 on Start and 1 when the app list is fully shown; [w] is the page width. */
     @JvmStatic
-    fun follow(list: ViewGroup?, scroll: ScrollView?, fr: Float, w: Int) {
+    fun follow(list: ViewGroup?, scroll: ScrollView?, fr: Float, w: Int, letters: Collection<View>?) {
         val l = list ?: return
-        val left = (1f - fr).coerceIn(0f, 1f)
+        val f = fr.coerceIn(0f, 1f)
+        val left = 1f - f
         val top = scroll?.scrollY ?: 0
         val bottom = top + (scroll?.height ?: 0)
+        val rise = RISE_DP * l.resources.displayMetrics.density
         var i = 0
         for (k in 0 until l.childCount) {
             val row = l.getChildAt(k) ?: continue
             val seen = left > 0f && row.bottom > top && row.top < bottom
-            val tx = if (seen) {
+            val letter = letters != null && letters.contains(row)
+            var tx = 0f
+            var ty = 0f
+            var a = 1f
+            if (seen) {
                 val share = (FIRST + STEP * i).coerceAtMost(MAX)
+                tx = left * w * share
+                ty = left * rise * (1f + RISE_STEP * i).coerceAtMost(RISE_MAX)
+                if (letter) {
+                    val from = (LETTER_FROM + LETTER_STEP * i).coerceAtMost(LETTER_LAST)
+                    a = ((f - from) / (1f - from)).coerceIn(0f, 1f)
+                }
                 i++
-                left * w * share
-            } else {
-                0f
             }
             if (row.translationX != tx) row.translationX = tx
+            if (row.translationY != ty) row.translationY = ty
+            if (letter && row.alpha != a) row.alpha = a
         }
     }
 }
