@@ -3,12 +3,14 @@ package com.ludwig.metrostart
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
- * Corner size that follows the tile's size (Ludwig, Dec 17: small tiles looked too round).
- * A fixed 20dp corner turned a small 1x1 tile into a near circle while the big tiles stayed
- * softly rounded. Every tile now gets the same rounding in proportion: about 18% of its
- * shorter side, never more than the style's normal corner. Big tiles look exactly as before.
+ * Corner size that follows the tile's size (Ludwig, Dec 17). A fixed 20dp corner made a small
+ * 1x1 tile look nearly round; a plain 18% of its side (build 541) looked too tight next to the
+ * big tiles. The eye wants the SAME curve: the corner shrinks with the square root of the
+ * size, so a small tile keeps about 3/4 of the big corner (~15dp on a phone) and big tiles
+ * keep the style's normal corner.
  */
 object TileCorners {
 
@@ -19,7 +21,10 @@ object TileCorners {
         if (maxR <= 0f) return 0f
         val side = min(w, h)
         if (side <= 0) return maxR
-        return min(maxR, side * RATIO)
+        // the side at which a tile gets the full corner; smaller tiles ease off gently
+        val full = maxR / RATIO
+        if (side >= full) return maxR
+        return maxR * sqrt(side / full)
     }
 
     /** A solid rounded tile background whose corner follows its own size. */
