@@ -75,6 +75,12 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             League("soccer", "mex.1", "Liga MX"),
             League("soccer", "esp.copa_del_rey", "Copa del Rey"),
             League("soccer", "eng.fa", "FA Cup"),
+            League("soccer", "eng.league_cup", "Carabao Cup"),
+            League("soccer", "esp.super_cup", "Supercopa de España"),
+            League("soccer", "fra.coupe_de_france", "Coupe de France"),
+            League("soccer", "ita.coppa_italia", "Coppa Italia"),
+            League("soccer", "ger.dfb_pokal", "DFB-Pokal"),
+            League("soccer", "uefa.europa.conf", "Conference League"),
             League("soccer", "concacaf.champions", "Concacaf Champions Cup"),
             League("soccer", "fifa.friendly", "International friendlies"),
             League("hockey", "nhl", "NHL"),
@@ -82,6 +88,24 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             League("football", "nfl", "NFL"),
             League("baseball", "mlb", "MLB"),
         )
+        /**
+         * The cups and European competitions a club of this league can play in. A favourite's
+         * games there always load, ticked or not (Real Madrid's Copa del Rey game was missing).
+         */
+        fun cupsFor(slug: String): List<String> {
+            val europe = listOf("uefa.champions", "uefa.europa", "uefa.europa.conf")
+            return when (slug) {
+                "esp.1" -> listOf("esp.copa_del_rey", "esp.super_cup") + europe
+                "eng.1" -> listOf("eng.fa", "eng.league_cup") + europe
+                "fra.1" -> listOf("fra.coupe_de_france") + europe
+                "ita.1" -> listOf("ita.coppa_italia") + europe
+                "ger.1" -> listOf("ger.dfb_pokal") + europe
+                "por.1", "ned.1" -> europe
+                "usa.1", "mex.1" -> listOf("concacaf.champions")
+                else -> emptyList()
+            }
+        }
+
         private const val DEFAULT_LEAGUES = "esp.1,eng.1,uefa.champions,fra.1,usa.1"
         private const val PREF_LEAGUES = "sportLeagues"
         /** Followed teams: "slug|teamId|name" joined by newlines. */
@@ -410,10 +434,17 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
 
     // ------------------------------------------------------------------ data
 
-    /** What gets loaded: the picked leagues, plus the NHL for its own pivot. */
+    /** Cups and European games of favourite clubs, loaded even when not ticked (shown only for those clubs). */
+    private fun favCups(): List<League> {
+        val slugs = followed().flatMap { cupsFor(it.first) }.toSet()
+        return LEAGUES.filter { it.slug in slugs }
+    }
+
+    /** What gets loaded: the picked leagues, the favourites' cups, plus the NHL for its own pivot. */
     private fun loadLeagues(): List<League> {
         val on = chosenLeagues()
-        return on + LEAGUES.filter { it.slug in ALWAYS && on.none { o -> o.slug == it.slug } }
+        val extra = (favCups() + LEAGUES.filter { it.slug in ALWAYS }).filter { e -> on.none { it.slug == e.slug } }
+        return on + extra.distinctBy { it.slug }
     }
 
     private fun load() {
@@ -664,7 +695,11 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         val football = t == TAB_FOOTBALL
         val shown = when {
             mine -> all.filter { it.home.id in teams || it.away.id in teams }
-            football -> all.filter { it.league.sport == "soccer" }
+            football -> {
+                // an unticked cup loaded for a favourite shows only that favourite's games
+                val ticked = chosenLeagues().map { it.slug }.toSet()
+                all.filter { it.league.sport == "soccer" && (it.league.slug in ticked || it.home.id in teams || it.away.id in teams) }
+            }
             else -> all.filter { it.league.slug == t }
         }
 

@@ -479,7 +479,7 @@ object SportTile {
         /** Leagues whose scoreboard the tile reads: your teams' leagues, or with no favourites your picked leagues. */
         private fun boardSlugs(): Set<String> {
             val teams = followedTeams(act)
-            if (teams.isNotEmpty()) return teams.map { it.first }.toSet()
+            if (teams.isNotEmpty()) return teams.flatMap { listOf(it.first) + SportsPage.cupsFor(it.first) }.toSet()
             if (Favorites.fighters(act.sp).isNotEmpty()) return emptySet()
             return (act.sp.getString("sportLeagues", null) ?: "esp.1,eng.1,uefa.champions,fra.1,usa.1")
                 .split(",").map { it.trim() }.filter { s -> s.isNotEmpty() && SportsPage.LEAGUES.any { it.slug == s } }.toSet()
