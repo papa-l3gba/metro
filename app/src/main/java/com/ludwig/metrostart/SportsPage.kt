@@ -109,7 +109,8 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
                 "ger.1" -> listOf("ger.dfb_pokal") + europe
                 "por.1", "ned.1" -> europe
                 "usa.1", "mex.1" -> listOf("concacaf.champions")
-                else -> emptyList()
+                // a club followed from a cup or European list: its country is unknown, so every cup
+                else -> listOf("esp.copa_del_rey", "esp.super_cup", "eng.fa", "eng.league_cup", "fra.coupe_de_france", "ita.coppa_italia", "ger.dfb_pokal") + europe
             }
         }
 
@@ -443,7 +444,9 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
 
     /** Cups and European games of favourite clubs, loaded even when not ticked (shown only for those clubs). */
     private fun favCups(): List<League> {
-        val slugs = followed().flatMap { cupsFor(it.first) }.toSet()
+        // favourites' cups, plus the cups and European games of every ticked league (all games show)
+        val ticked = chosenLeagues().filter { it.sport == "soccer" }.map { it.slug }
+        val slugs = (followed().map { it.first } + ticked).flatMap { cupsFor(it) }.toSet()
         return LEAGUES.filter { it.slug in slugs }
     }
 
@@ -703,9 +706,8 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         val shown = when {
             mine -> all.filter { it.home.id in teams || it.away.id in teams }
             football -> {
-                // an unticked cup loaded for a favourite shows only that favourite's games
-                val ticked = chosenLeagues().map { it.slug }.toSet()
-                all.filter { it.league.sport == "soccer" && (it.league.slug in ticked || it.home.id in teams || it.away.id in teams) }
+                // every game of every competition loaded; club friendlies only for favourites (too many otherwise)
+                all.filter { it.league.sport == "soccer" && (it.league.slug != "club.friendly" || it.home.id in teams || it.away.id in teams) }
             }
             else -> all.filter { it.league.slug == t }
         }
