@@ -16,10 +16,10 @@ import kotlin.math.min
 object Tilt {
 
     /** Most a tile leans, in degrees, at its very edge. Big tiles lean a little less. */
-    const val MAX_DEG = 10f
+    const val MAX_DEG = 15f
 
     /** How much the tile sinks while pressed. */
-    const val PRESS_SCALE = 0.965f
+    const val PRESS_SCALE = 0.94f
 
     /** Within this part of the middle the tile only sinks (no lean). */
     private const val DEAD_ZONE = 0.18f
@@ -31,7 +31,7 @@ object Tilt {
     private val IN = PathInterpolator(0.2f, 0f, 0f, 1f)
 
     /** How long a quick tap holds the lean before it springs back. */
-    const val TAP_HOLD_MS = 110L
+    const val TAP_HOLD_MS = 150L
 
     /** How long the open waits after a quick tap, so the lean shows before the app grows out. */
     private const val TAP_OPEN_MS = 90L
@@ -44,7 +44,7 @@ object Tilt {
     }
 
     /** Most a list row leans: rows are wide, so a gentle lean already reads well. */
-    const val ROW_DEG = 5f
+    const val ROW_DEG = 10f
 
     /** Leans [v] toward the touch point ([x], [y] in the view's own coordinates). */
     @JvmOverloads

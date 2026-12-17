@@ -2439,15 +2439,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             mlp.setMargins(rgap, 0, rgap, 0);
             LinearLayout.LayoutParams nlp2 = new LinearLayout.LayoutParams(rd, rd);
             ctl.addView(roundControl(Icon.PREV, v -> {
-                coverUserAt = SystemClock.uptimeMillis();
-                np.prev();
+                np.prev(); // the covers cross-fade (only a finger swipe slides them)
             }), plp);
             musicPlay = roundControl(Icon.PLAY, v -> np.playPause());
             musicPlay.setOnLongClickListener(v -> openMusicPage());
             NothingAccent.playButton(musicPlay, sp.getBoolean("roundMusicButtons", true)); // accent in nothing styles
             ctl.addView(musicPlay, mlp);
             ctl.addView(roundControl(Icon.NEXT, v -> {
-                coverUserAt = SystemClock.uptimeMillis();
                 np.next();
             }), nlp2);
             musicControls = ctl;
