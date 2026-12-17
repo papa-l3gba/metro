@@ -167,6 +167,12 @@ object HaControls {
     fun lightColor(dev: Device): Int = dev.rgb ?: 0xFFFFC98A.toInt()
 
     /** Bright colours (yellow, white) need dark text and icons on top. */
+    /** [c] lifted a third of the way to white: the peak of a light glowing in. */
+    fun bloom(c: Int): Int {
+        fun up(v: Int) = v + ((255 - v) * 0.35f).toInt()
+        return Color.argb(Color.alpha(c), up(Color.red(c)), up(Color.green(c)), up(Color.blue(c)))
+    }
+
     fun bright(c: Int): Boolean = (0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)) / 255 > 0.62
 
     fun radius(d: Float): Float = if (NothingLook.enabled) NothingLook.r(8 * d) else 6 * d
@@ -455,8 +461,12 @@ object HaControls {
                 val to = if (dev.on) onColor() else offBg
                 shownOn = dev.on
                 colorAnim?.cancel()
-                colorAnim = ValueAnimator.ofArgb(from, to).apply {
-                    duration = 220L
+                // a light glows in (Dec 17): it swells a touch brighter than its colour, then
+                // settles, like a bulb warming up; off and other devices stay quick
+                val glowIn = dev.on && dev.kind == Kind.LIGHT
+                colorAnim = (if (glowIn) ValueAnimator.ofArgb(from, bloom(to), to) else ValueAnimator.ofArgb(from, to)).apply {
+                    duration = if (glowIn) 560L else 220L
+                    interpolator = DecelerateInterpolator(if (glowIn) 1.2f else 1f)
                     addUpdateListener { bg.setColor(it.animatedValue as Int) }
                     start()
                 }
@@ -810,6 +820,10 @@ object HaControls {
     // ------------------------------------------------------------------ animated icon
 
     /** Bulb that glows on, fan that spins, lock whose shackle drops shut. Animates only while shown. */
+    /** A fan at full speed turns once every 1.1 s; turned on, it takes this long to get there. */
+    private const val FULL_DEG_PER_MS = 360f / 1100f
+    private const val SPIN_UP_MS = 900f
+
     class DeviceIcon @JvmOverloads constructor(ctx: Context, private val kind: Kind, private var accent: Int, private val ring: Boolean = true) : View(ctx) {
         /** New colour for the "on" state (a light's own colour). */
         fun tint(c: Int) {
@@ -857,12 +871,22 @@ object HaControls {
             if (kind != Kind.FAN) return
             if (on && isAttachedToWindow) {
                 if (spin == null) {
-                    spin = ValueAnimator.ofFloat(0f, 360f).apply {
+                    // spins up from still to full speed (Dec 17), then turns steadily while shown
+                    val rampUp = levelAnim?.isRunning == true
+                    spin = ValueAnimator.ofFloat(0f, 1f).apply {
                         duration = 1100L
                         repeatCount = ValueAnimator.INFINITE
                         interpolator = LinearInterpolator()
                         val a0 = angle
-                        addUpdateListener { angle = (a0 + it.animatedValue as Float) % 360f; invalidate() }
+                        addUpdateListener {
+                            val t = currentPlayTime.toFloat()
+                            // degrees turned after t ms: speed grows over SPIN_UP_MS, then steady
+                            val deg = if (!rampUp) t * FULL_DEG_PER_MS
+                            else if (t < SPIN_UP_MS) 0.5f * FULL_DEG_PER_MS * t * t / SPIN_UP_MS
+                            else FULL_DEG_PER_MS * (t - SPIN_UP_MS / 2f)
+                            angle = (a0 + deg) % 360f
+                            invalidate()
+                        }
                         start()
                     }
                 }

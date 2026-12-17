@@ -276,7 +276,7 @@ object MusicPage {
         }
         if (art !== u.shownArt) {
             u.shownArt = art
-            u.art.setImageBitmap(art)
+            CoverFade.swap(u.art, art) // song change or sharper cover: cross-fade
         }
         u.note.visibility = if (art == null) View.VISIBLE else View.GONE
 
