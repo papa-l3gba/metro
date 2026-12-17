@@ -25,10 +25,34 @@ object AccentPulse {
         if (before == null || newest <= before) return
         // only fresh ones (not an old message that got updated hours later)
         if (System.currentTimeMillis() - newest > 60_000L) return
-        if (!NothingLook.enabled) return
         val v = tile ?: return
         if (!v.isAttachedToWindow || !v.isShown || v.windowVisibility != View.VISIBLE) return
-        runCatching { blink(v) }
+        runCatching { hop(v) } // every style: the tile hops (Dec 17)
+        if (NothingLook.enabled) runCatching { blink(v) }
+    }
+
+    /** A quick hop: the tile pops a little bigger and springs back. Only from rest. */
+    private fun hop(v: View) {
+        if (v.getTag(R.id.metro_hop) != null) return
+        if (v.scaleX != 1f || v.scaleY != 1f || v.rotationX != 0f || v.rotationY != 0f) return
+        v.setTag(R.id.metro_hop, true)
+        val a = ValueAnimator.ofFloat(0f, 1f)
+        a.duration = 520L
+        a.addUpdateListener {
+            val f = it.animatedValue as? Float ?: 0f
+            // up fast, then a small bounce down and settle
+            val s = 1f + 0.09f * kotlin.math.sin(f * Math.PI * 2.0).toFloat() * (1f - f) * if (f < 0.5f) 1f else 0.5f
+            v.scaleX = s
+            v.scaleY = s
+        }
+        a.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                v.scaleX = 1f
+                v.scaleY = 1f
+                v.setTag(R.id.metro_hop, null)
+            }
+        })
+        a.start()
     }
 
     private fun blink(v: View) {

@@ -29,6 +29,24 @@ object AppListMotion {
     private const val LETTER_STEP = 0.05f
     private const val LETTER_LAST = 0.8f
 
+    /** Search results (Dec 17): the first rows slide up and fade in one after another. */
+    @JvmStatic
+    fun cascade(list: ViewGroup?) {
+        val l = list ?: return
+        val d = l.resources.displayMetrics.density
+        val n = minOf(l.childCount, CASCADE_ROWS)
+        for (k in 0 until n) {
+            val row = l.getChildAt(k) ?: continue
+            row.animate().cancel()
+            row.alpha = 0f
+            row.translationY = 24f * d
+            row.animate().alpha(1f).translationY(0f).setStartDelay(k * 30L).setDuration(220L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).start()
+        }
+    }
+
+    private const val CASCADE_ROWS = 10
+
     @JvmStatic
     fun follow(list: ViewGroup?, scroll: ScrollView?, fr: Float, w: Int) = follow(list, scroll, fr, w, null)
 

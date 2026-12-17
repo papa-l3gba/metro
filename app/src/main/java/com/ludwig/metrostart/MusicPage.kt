@@ -193,6 +193,7 @@ object MusicPage {
             btns.addView(b, lp)
         }
         col.addView(btns)
+        MusicExtras.addTo(act, col, indent, indent + artSize + dp(8) + side) // volume slider + sleep timer
 
         val queueList = LinearLayout(act)
         queueList.orientation = LinearLayout.VERTICAL
