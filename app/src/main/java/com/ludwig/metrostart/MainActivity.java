@@ -647,7 +647,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         // Home button pressed
         exitEdit();
         if (page != 0) {
-            pager.setPage(0, true); // the tiles fly in with the page (WpMotion.follow)
+            pager.setPage(0, true); // from the app list the tiles fly in with the page (WpMotion.follow)
         } else {
             startScroll.smoothScrollTo(0, 0);
             animateTilesIn();
@@ -659,7 +659,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (editMode) {
             exitEdit();
         } else if (page != 0) {
-            pager.setPage(0, true); // the tiles fly in with the page (WpMotion.follow)
+            pager.setPage(0, true); // from the app list the tiles fly in with the page (WpMotion.follow)
         } else {
             startScroll.smoothScrollTo(0, 0);
         }
@@ -7157,8 +7157,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             list.setTranslationX(offset + w + (1f - fr) * w * 0.12f);
             AppListMotion.follow(allList, allScroll, fr, w, headers.values()); // rows glide and rise in, letters fade in
             if (canvas != null && startScroll != null) {
-                // the tiles turn away and fly back in with the finger, every time
-                WpMotion.follow(canvas, startScroll.getScrollY(), startScroll.getHeight(), unit + gap, density, fa, editMode);
+                // the tiles turn away and fly back in with the finger, only towards the app list
+                // (Ludwig: the page animation is for the app drawer only, calendar/sports stay flat)
+                WpMotion.follow(canvas, startScroll.getScrollY(), startScroll.getHeight(), unit + gap, density, fr, editMode);
             }
             if (calPage != null) {
                 float fl = Math.max(0f, Math.min(1f, -f));
