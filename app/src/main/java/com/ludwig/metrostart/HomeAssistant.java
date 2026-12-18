@@ -59,10 +59,7 @@ final class HomeAssistant {
     static void save(Context c, String url, String token) {
         SharedPreferences.Editor ed = prefs(c).edit();
         if (url != null) {
-            String u = url.trim();
-            while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
-            if (!u.isEmpty() && !u.startsWith("http://") && !u.startsWith("https://")) u = "http://" + u;
-            ed.putString("haUrl", u);
+            ed.putString("haUrl", ServerUrl.normalizeSaved(url, false));
         }
         if (token != null && !token.trim().isEmpty()) ed.putString("haToken", token.trim());
         ed.apply();
@@ -76,22 +73,17 @@ final class HomeAssistant {
     static State fetch(Context c) {
         State s = new State();
         s.at = System.currentTimeMillis();
-        HttpURLConnection con = null;
         try {
-            con = (HttpURLConnection) new URL(url(c) + "/api/states").openConnection();
-            con.setConnectTimeout(6000);
-            con.setReadTimeout(10000);
-            con.setRequestProperty("Authorization", "Bearer " + token(c));
-            con.setRequestProperty("Content-Type", "application/json");
-            int code = con.getResponseCode();
+            java.util.Map<String, String> headers = new java.util.LinkedHashMap<>();
+            headers.put("Authorization", "Bearer " + token(c));
+            headers.put("Content-Type", "application/json");
+            kotlin.Pair<Integer, byte[]> res = ServerUrl.executeAuth(
+                    url(c) + "/api/states", "GET", 6000, 10000, headers, null);
+            int code = res.getFirst();
+            byte[] body = res.getSecond();
             if (code == 401) throw new Exception("token refused");
-            if (code != 200) throw new Exception("http " + code);
-            InputStream in = con.getInputStream();
-            ByteArrayOutputStream bo = new ByteArrayOutputStream();
-            byte[] buf = new byte[16384];
-            int n;
-            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
-            JSONArray arr = new JSONArray(bo.toString("UTF-8"));
+            if (code != 200 || body == null) throw new Exception("http " + code);
+            JSONArray arr = new JSONArray(new String(body, "UTF-8"));
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.optJSONObject(i);
                 if (o == null) continue;
@@ -114,8 +106,6 @@ final class HomeAssistant {
             Collections.sort(s.lights, String.CASE_INSENSITIVE_ORDER);
         } catch (Exception e) {
             s.error = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-        } finally {
-            if (con != null) con.disconnect();
         }
         return s;
     }

@@ -91,14 +91,8 @@ object ImmichTile {
     /** What happened on the last look, shown in Settings so a problem is visible. */
     @Volatile private var lastResult: String = ""
 
-    /** Addresses to try: as typed, or https then http when no scheme was typed (LAN servers are often http). */
-    private fun bases(c: Context): List<String> {
-        var u = url(c).trim().trimEnd('/')
-        if (u.endsWith("/api")) u = u.removeSuffix("/api").trimEnd('/')
-        if (u.isEmpty()) return emptyList()
-        if (u.startsWith("http://", true) || u.startsWith("https://", true)) return listOf(u)
-        return listOf("https://$u", "http://$u")
-    }
+    /** Addresses to try: explicit scheme as typed; scheme-less public domains use https only, LAN hosts allow http fallback. */
+    private fun bases(c: Context): List<String> = ServerUrl.candidates(url(c), stripApiSuffix = true)
 
     private fun base(c: Context): String = working ?: bases(c).firstOrNull().orEmpty()
 
@@ -223,23 +217,20 @@ object ImmichTile {
     }
 
     private fun http(c: Context, url: String, post: String?): String {
-        val con = URL(url).openConnection() as HttpURLConnection
-        con.connectTimeout = 10_000
-        con.readTimeout = 15_000
-        con.setRequestProperty("x-api-key", key(c))
-        con.setRequestProperty("Accept", "application/json")
-        return try {
-            if (post != null) {
-                con.requestMethod = "POST"
-                con.doOutput = true
-                con.setRequestProperty("Content-Type", "application/json")
-                con.outputStream.use { it.write(post.toByteArray(Charsets.UTF_8)) }
-            }
-            if (con.responseCode !in 200..299) throw IllegalStateException("http ${con.responseCode}")
-            con.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-        } finally {
-            con.disconnect()
-        }
+        val headers = LinkedHashMap<String, String>()
+        headers["x-api-key"] = key(c)
+        headers["Accept"] = "application/json"
+        if (post != null) headers["Content-Type"] = "application/json"
+        val (code, bytes) = ServerUrl.executeAuth(
+            url,
+            if (post != null) "POST" else "GET",
+            10_000,
+            15_000,
+            headers,
+            post?.toByteArray(Charsets.UTF_8),
+        )
+        if (code !in 200..299 || bytes == null) throw IllegalStateException("http $code")
+        return bytes.toString(Charsets.UTF_8)
     }
 
     /** Loads one picture off the main thread, sized for the tile; null when it can't be read. */
@@ -254,16 +245,15 @@ object ImmichTile {
                         BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 4 })
                     }
                 } else {
-                    val con = URL("${base(c)}/api/assets/$id/thumbnail?size=preview").openConnection() as HttpURLConnection
-                    con.connectTimeout = 10_000
-                    con.readTimeout = 15_000
-                    con.setRequestProperty("x-api-key", key(c))
-                    val bytes = try {
-                        if (con.responseCode !in 200..299) null else con.inputStream.use { it.readBytes() }
-                    } finally {
-                        con.disconnect()
-                    }
-                    bytes?.let { decode(it, maxOf(w, h)) }
+                    val (code, bytes) = ServerUrl.executeAuth(
+                        "${base(c)}/api/assets/$id/thumbnail?size=preview",
+                        "GET",
+                        10_000,
+                        15_000,
+                        mapOf("x-api-key" to key(c)),
+                        null,
+                    )
+                    if (code !in 200..299) null else bytes?.let { decode(it, maxOf(w, h)) }
                 }
             }.getOrNull()
             main.post {

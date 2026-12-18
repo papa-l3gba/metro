@@ -126,7 +126,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             "com.android.vending"
     };
 
-    static class AppEntry {
+    public static class AppEntry {
         String label;
         String key;
         String pkg;
@@ -134,9 +134,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         Drawable icon;
         /** True when the chosen icon pack has its own icon for this app. */
         boolean themed;
+        /** Profile user handle (Work Profile, Cloned app, Private Space, or primary user). */
+        android.os.UserHandle user;
+        boolean secondaryProfile;
+        Object launcherInfo;
     }
 
-    static class Pin {
+    public static class Pin {
         String key;
         char size; // 's' small 1x1, 'm' medium 2x2, 'w' wide 4x2, 'l' large 4x4, 'f' full row x2 (grid cells)
 
@@ -157,7 +161,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     final List<Pin> pins = new ArrayList<>();
     final Map<Pin, View> tileViews = new HashMap<>();
     final Map<Pin, Rect> pinRects = new HashMap<>();
-    final Map<Character, View> headers = new HashMap<>();
     float density;
     int accent;
     boolean mixed;
@@ -179,8 +182,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     SportsPage sportPage;
     ScrollView startScroll;
     FrameLayout canvas;
-    ScrollView allScroll;
-    LinearLayout allList;
+    AppDrawerController appDrawer;
+    SettingsScreen settingsScreen;
+    AppCatalog.Handle appCatalogHandle;
+    Object backCallback;
+    boolean backCallbackRegistered;
     EditText search;
     TextView clockTime, clockDate;
     CoverView musicArt;
@@ -194,7 +200,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     boolean lastPlaying;
     float lastProgress = -1;
     final Handler handler = new Handler(Looper.getMainLooper());
-    BroadcastReceiver pkgReceiver;
     boolean resumed;
 
     FrameLayout root;
@@ -502,6 +507,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         CrashGuard.safe("colours", this::loadCustomColors);
         np = new NowPlaying(this, this);
 
+        settingsScreen = new SettingsScreen(this);
         buildUi();
         CrashGuard.safe("apps", this::loadApps);
         CrashGuard.safe("pins", this::loadPins);
@@ -511,24 +517,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         CrashGuard.safe("tiles in", this::animateTilesIn);
         if (safeMode) Toast.makeText(this, "Fenêtres opened in safe mode after a crash. Settings > last error", Toast.LENGTH_LONG).show();
 
-        pkgReceiver = new BroadcastReceiver() {
-            @Override
-            public void onReceive(Context c, Intent i) {
-                loadApps();
-                rebuildStart();
-                rebuildAll();
-            }
-        };
-        IntentFilter f = new IntentFilter();
-        f.addAction(Intent.ACTION_PACKAGE_ADDED);
-        f.addAction(Intent.ACTION_PACKAGE_REMOVED);
-        f.addAction(Intent.ACTION_PACKAGE_CHANGED);
-        f.addDataScheme("package");
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(pkgReceiver, f, Context.RECEIVER_EXPORTED);
-        } else {
-            registerReceiver(pkgReceiver, f);
-        }
+        appCatalogHandle = AppCatalog.observe(this);
+        syncBackCallback();
     }
 
     @Override
@@ -536,8 +526,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         super.onResume();
         resumed = true;
         CrashGuard.safe("wake tiles", Wake::resumed); // tile timers that slept while Start was hidden start again
-        // running steadily for 8 seconds means this start didn't crash
-        handler.postDelayed(() -> CrashGuard.markStable(this, safeMode), 8000);
+        if (root != null) root.post(CrashGuard::onFirstFrameDrawn);
+        // running steadily for 2.5 seconds means this start didn't crash
+        handler.postDelayed(() -> CrashGuard.markStable(this, safeMode), 2500);
         if (safeMode) return;
         CrashGuard.safe("resume", this::resumeStart);
         CrashGuard.safe("resume music", () -> {
@@ -596,6 +587,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     protected void onPause() {
         super.onPause();
         resumed = false;
+        CrashGuard.onCleanPause(this, safeMode);
         CrashGuard.safe("pause", this::pauseSteps);
     }
 
@@ -631,22 +623,25 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        np.release();
-        if (updateReceiver != null) {
+        if (Build.VERSION.SDK_INT >= 33 && backCallbackRegistered && backCallback != null) {
             try {
-                unregisterReceiver(updateReceiver);
+                getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(
+                        (android.window.OnBackInvokedCallback) backCallback);
             } catch (Exception ignored) {
             }
+            backCallbackRegistered = false;
         }
+        np.release();
+        if (settingsScreen != null) settingsScreen.release();
         if (volReceiver != null) {
             try {
                 unregisterReceiver(volReceiver);
             } catch (Exception ignored) {
             }
         }
-        try {
-            unregisterReceiver(pkgReceiver);
-        } catch (Exception ignored) {
+        if (appCatalogHandle != null) {
+            appCatalogHandle.unregister();
+            appCatalogHandle = null;
         }
     }
 
@@ -663,15 +658,33 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
     }
 
-    @Override
-    public void onBackPressed() {
+    void syncBackCallback() {
+        if (Build.VERSION.SDK_INT >= 33 && !backCallbackRegistered) {
+            try {
+                android.window.OnBackInvokedCallback cb = this::handleBack;
+                getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                        android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb);
+                backCallback = cb;
+                backCallbackRegistered = true;
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    void handleBack() {
         if (editMode) {
             exitEdit();
         } else if (page != 0) {
             pager.setPage(0, true); // the tiles fly in with the page (WpMotion.follow)
-        } else {
+        } else if (startScroll != null) {
             startScroll.smoothScrollTo(0, 0);
         }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        handleBack();
     }
 
     @Override
@@ -734,7 +747,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             @Override
             public void afterTextChanged(Editable s) {
                 rebuildAll();
-                allScroll.scrollTo(0, 0);
+                if (appDrawer != null) appDrawer.resetScroll();
             }
         });
         search.setOnEditorActionListener((v, id, ev) -> {
@@ -751,16 +764,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         bar.addView(gear, new LinearLayout.LayoutParams(dp(48), dp(48)));
         appsCol.addView(bar);
 
-        allScroll = new ScrollView(this);
-        allScroll.setVerticalScrollBarEnabled(false);
-        allScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        Squish.attach(allScroll, true); // Windows Phone squeeze at both ends
-        allList = new LinearLayout(this);
-        allList.setOrientation(LinearLayout.VERTICAL);
-        allList.setPadding(dp(16), dp(2), dp(16), dp(40));
-        allScroll.addView(allList, new ScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        appsCol.addView(allScroll, new LinearLayout.LayoutParams(
+        appDrawer = new AppDrawerController(this);
+        appsCol.addView(appDrawer.getListView(), new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         appsPage.addView(appsCol, match());
 
@@ -1252,168 +1257,19 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     // ------------------------------------------------------------------ data
 
     void loadApps() {
-        apps.clear();
-        byKey.clear();
-        autoColors.clear();
-        listColors.clear();
-        glyphCache.clear();
-        String packName = sp.getString("iconPack", null);
-        IconPack pack = packName == null ? null : IconPack.load(pm, packName);
-        packOn = pack != null;
-        Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        for (ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
-            String pkg = ri.activityInfo.packageName;
-            if (pkg.equals(getPackageName())) continue;
-            AppEntry e = new AppEntry();
-            e.pkg = pkg;
-            e.cn = new ComponentName(pkg, ri.activityInfo.name);
-            e.key = e.cn.flattenToString();
-            e.label = String.valueOf(ri.loadLabel(pm));
-            Drawable themed = pack == null ? null : pack.icon(pkg, ri.activityInfo.name);
-            e.icon = themed != null ? themed : ri.loadIcon(pm);
-            e.themed = themed != null;
-            apps.add(e);
-            byKey.put(e.key, e);
-        }
-        Collections.sort(apps, (a, b2) -> a.label.compareToIgnoreCase(b2.label));
+        AppCatalog.loadInitial(this);
     }
 
     void loadPins() {
-        pins.clear();
-        String s = sp.getString("pins", null);
-        if (s == null) {
-            defaultPins();
-            sp.edit().putBoolean("musicSeeded", true).putBoolean("weatherSeeded", true)
-                    .putBoolean("clockNotifSeeded", true).putBoolean("clockNotifSeeded2", true).apply();
-            savePins();
-            return;
-        }
-        for (String part : s.split(";")) {
-            if (part.isEmpty()) continue;
-            int i = part.lastIndexOf('|');
-            if (i < 0 || i + 1 >= part.length()) continue;
-            pins.add(new Pin(part.substring(0, i), part.charAt(i + 1)));
-        }
-        // Existing users get the new now playing tile once, right under the clock.
-        if (!sp.getBoolean("musicSeeded", false)) {
-            if (!isPinned(MUSIC)) pins.add(Math.min(1, pins.size()), new Pin(MUSIC, 'w'));
-            sp.edit().putBoolean("musicSeeded", true).apply();
-            savePins();
-        }
-        // Windows Phone People tile, once, right after the clock
-        if (!sp.getBoolean("peopleSeeded", false)) {
-            if (!isPinned(PEOPLE)) {
-                int at = 0;
-                for (int i = 0; i < pins.size(); i++) if (pins.get(i).key.equals(CLOCK)) at = i + 1;
-                pins.add(Math.min(at, pins.size()), new Pin(PEOPLE, 'm'));
-            }
-            sp.edit().putBoolean("peopleSeeded", true).apply();
-            savePins();
-        }
-        // The Me tile, the time/weather/sun tile and the photos tile, once (Ludwig asked for them)
-        if (!sp.getBoolean("meDaySeeded", false)) {
-            int at = 0;
-            for (int i = 0; i < pins.size(); i++) if (pins.get(i).key.equals(CLOCK)) at = i + 1;
-            if (!isPinned(ME)) pins.add(Math.min(at, pins.size()), new Pin(ME, 'm'));
-            if (!isPinned(PHOTOS)) pins.add(Math.min(at + 1, pins.size()), new Pin(PHOTOS, 'm'));
-            sp.edit().putBoolean("meDaySeeded", true).apply();
-            savePins();
-        }
-        // The Me tile went missing for Ludwig after the 8 Dec update: put it back once
-        if (!sp.getBoolean("meSeeded2", false)) {
-            if (!isPinned(ME)) {
-                int at = 0;
-                for (int i = 0; i < pins.size(); i++) if (pins.get(i).key.equals(CLOCK)) at = i + 1;
-                pins.add(Math.min(at, pins.size()), new Pin(ME, 'w'));
-            }
-            sp.edit().putBoolean("meSeeded2", true).apply();
-            savePins();
-        }
-        // The clock tile became the big notification tile (Ludwig, Dec 15: "use it huge"): once,
-        // it grows to large and keeps its spot; everything else stays where it is
-        if (!sp.getBoolean("clockNotifSeeded", false)) {
-            // (it used to grow the tile to large here; Ludwig wants the clock's own size, so no more)
-            sp.edit().putBoolean("clockNotifSeeded", true).apply();
-        }
-        // Ludwig (Dec 15): the notification clock tile stays the clock's own size, and it replaces
-        // the separate Me tile (one tile, not two). Undo the large size once; never touches others.
-        if (!sp.getBoolean("clockNotifSeeded2", false)) {
-            try {
-                if (ClockNotif.on(sp) && isPinned(CLOCK)) {
-                    for (Pin p : pins) {
-                        if (p.key.equals(CLOCK) && p.size == 'l') {
-                            p.size = 'f';
-                            FreeGrid.anchorNext(CLOCK);
-                        }
-                    }
-                    for (int i = pins.size() - 1; i >= 0; i--) if (pins.get(i).key.equals(ME)) pins.remove(i);
-                }
-                savePins();
-            } catch (Exception e) {
-                CrashGuard.record("clock tile upgrade 2", e);
-            }
-            sp.edit().putBoolean("clockNotifSeeded2", true).apply();
-        }
-        // The separate time/weather/sun tile (build of 8 Dec) is gone: the clock tile has all of it
-        // (Ludwig: two clock tiles, remove the new one)
-        for (int i = pins.size() - 1; i >= 0; i--) {
-            if (pins.get(i).key.equals("day")) {
-                pins.remove(i);
-                savePins();
-            }
-        }
-        // Weather now lives inside the clock tile, so the old separate weather tile goes away.
-        boolean hadWeather = false;
-        for (int i = pins.size() - 1; i >= 0; i--) {
-            if (pins.get(i).key.equals(WEATHER)) {
-                pins.remove(i);
-                hadWeather = true;
-            }
-        }
-        if (hadWeather) {
-            if (!isPinned(CLOCK)) pins.add(0, new Pin(CLOCK, 'w'));
-            savePins();
-        }
+        PinRepository.loadPins(this);
     }
 
     void savePins() {
-        StringBuilder sb = new StringBuilder();
-        for (Pin p : pins) sb.append(p.key).append('|').append(p.size).append(';');
-        sp.edit().putString("pins", sb.toString()).apply();
+        PinRepository.savePins(this);
     }
 
     void defaultPins() {
-        pins.clear();
-        pins.add(new Pin(CLOCK, 'w'));
-        pins.add(new Pin(PEOPLE, 'm'));
-        final Pin music = new Pin(MUSIC, 'w');
-        pins.add(music);
-        Set<String> used = new HashSet<>();
-        sp.edit().putBoolean("peopleSeeded", true).apply();
-        // the phone's own core apps: phone, messages, camera and browser as a 2x2 block of small
-        // tiles next to the now playing tile, then gallery, email, maps and the rest
-        List<String> core = PhoneDefaults.INSTANCE.corePackages(this);
-        for (int k = 0; k < core.size(); k++) {
-            for (AppEntry e : apps) {
-                if (!e.pkg.equals(core.get(k)) || !used.add(e.key)) continue;
-                pins.add(new Pin(e.key, k < 4 ? 's' : k < 6 ? 'm' : 's'));
-                break;
-            }
-            if (k == 1) {
-                // the music tile slots in after the first two small tiles so the four line up
-                pins.remove(music);
-                pins.add(music);
-            }
-        }
-        for (String p : PREFERRED) {
-            for (AppEntry e : apps) {
-                if (e.pkg.equals(p) && used.add(e.key)) pins.add(new Pin(e.key, 'm'));
-            }
-        }
-        for (AppEntry e : apps) {
-            if (pins.size() >= 15) break;
-            if (used.add(e.key)) pins.add(new Pin(e.key, 's'));
-        }
+        PinRepository.defaultPins(this);
     }
 
     boolean isPinned(String key) {
@@ -1423,24 +1279,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     void loadCustomColors() {
         customColors.clear();
-        String s = sp.getString("colors", "");
-        for (String part : s.split(";")) {
-            int i = part.lastIndexOf('=');
-            if (i <= 0) continue;
-            try {
-                customColors.put(part.substring(0, i), (int) Long.parseLong(part.substring(i + 1), 16));
-            } catch (NumberFormatException ignored) {
-            }
-        }
+        customColors.putAll(PinRepository.parseColors(sp.getString("colors", "")));
     }
 
     void saveCustomColors() {
-        StringBuilder sb = new StringBuilder();
-        for (Map.Entry<String, Integer> en : customColors.entrySet()) {
-            sb.append(en.getKey()).append('=')
-                    .append(Integer.toHexString(en.getValue())).append(';');
-        }
-        sp.edit().putString("colors", sb.toString()).apply();
+        sp.edit().putString("colors", PinRepository.formatColors(customColors)).apply();
     }
 
     // ------------------------------------------------------------------ Start screen
@@ -4269,233 +4112,35 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     // ------------------------------------------------------------------ folders (Windows Phone 8.1)
 
     static boolean isFolder(String key) {
-        return key.startsWith("folder:");
+        return FolderController.isFolder(key);
     }
 
     List<String> folderApps(String key) {
-        List<String> out = new ArrayList<>();
-        for (String k : sp.getString("fapps_" + key, "").split("\n")) {
-            if (!k.isEmpty() && byKey.containsKey(k)) out.add(k);
-        }
-        return out;
-    }
-
-    void setFolderApps(String key, List<String> keys) {
-        sp.edit().putString("fapps_" + key, TextUtils.join("\n", keys)).apply();
+        return FolderController.folderApps(this, key);
     }
 
     String folderName(String key) {
-        return sp.getString("fname_" + key, "folder");
+        return FolderController.folderName(this, key);
     }
 
-    /** Small app icons in a grid, like a Windows Phone folder tile, with its name. */
     void buildFolderTile(FrameLayout t, Pin pin, int tw, int th) {
-        List<String> keys = folderApps(pin.key);
-        boolean small = pin.size == 's';
-        int colsN = isWide(pin) || pin.size == 'l' ? 4 : 2, rowsN = pin.size == 'l' ? 4 : 2;
-        int pad = dp(small ? 5 : 10);
-        int bottom = small ? pad : dp(26);
-        int cell = Math.min((tw - 2 * pad) / colsN, (th - pad - bottom) / rowsN);
-        int g = (int) (cell * 0.72f);
-        for (int i = 0; i < Math.min(keys.size(), colsN * rowsN); i++) {
-            AppEntry e = byKey.get(keys.get(i));
-            FrameLayout c = new FrameLayout(this);
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(cell, cell, Gravity.TOP | Gravity.START);
-            lp.leftMargin = pad + (i % colsN) * cell;
-            lp.topMargin = pad + (i / colsN) * cell;
-            t.addView(c, lp);
-            addGlyph(c, e, g, Gravity.CENTER, true);
-        }
-        if (!small) {
-            TextView lbl = label(folderName(pin.key), 12);
-            lbl.setPadding(dp(8), 0, dp(6), dp(6));
-            t.addView(lbl, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START));
-        }
+        FolderController.buildFolderTile(this, t, pin, tw, th);
     }
 
-    /** Opens the folder: its apps slide in as a list over Start. Long-press one to take it out. */
     void openFolder(final Pin pin) {
-        final Dialog dlg = newOverlay();
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(28), dp(16), dp(28), dp(16));
-        col.setClickable(true);
-        TextView head = new TextView(this);
-        head.setText(folderName(pin.key));
-        head.setTextColor(Color.WHITE);
-        head.setTextSize(40);
-        head.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-        head.setPadding(0, 0, 0, dp(12));
-        col.addView(head);
-        for (final String k : folderApps(pin.key)) {
-            final AppEntry e = byKey.get(k);
-            LinearLayout row = new LinearLayout(this);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(0, dp(6), 0, dp(6));
-            FrameLayout ic = new FrameLayout(this);
-            ic.setBackgroundColor(tileBg(autoColor(e)));
-            addGlyph(ic, e, dp(30), Gravity.CENTER);
-            row.addView(ic, new LinearLayout.LayoutParams(dp(48), dp(48)));
-            TextView name = new TextView(this);
-            name.setText(e.label);
-            name.setTextColor(Color.WHITE);
-            name.setTextSize(20);
-            name.setSingleLine(true);
-            name.setEllipsize(TextUtils.TruncateAt.END);
-            name.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-            name.setPadding(dp(14), 0, 0, 0);
-            row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            row.setOnClickListener(v -> {
-                dlg.dismiss();
-                launch(e, tileViews.get(pin));
-            });
-            row.setOnLongClickListener(v -> {
-                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                List<String> l = new ArrayList<>();
-                List<Runnable> a = new ArrayList<>();
-                l.add("take out of folder");
-                a.add(() -> {
-                    dlg.dismiss();
-                    takeOutOfFolder(pin, k);
-                });
-                showMenu(e.label.toLowerCase(Locale.getDefault()), l, a);
-                return true;
-            });
-            col.addView(row);
-        }
-        ScrollView sv = new ScrollView(this);
-        sv.addView(col);
-        showOverlay(dlg, sv);
-    }
-
-    void takeOutOfFolder(Pin folder, String appKey) {
-        List<String> keys = folderApps(folder.key);
-        keys.remove(appKey);
-        int at = Math.max(0, pins.indexOf(folder));
-        pins.add(Math.min(pins.size(), at + 1), new Pin(appKey, 'm'));
-        if (keys.size() <= 1) {
-            // a folder of one is just a tile again
-            pins.remove(folder);
-            if (keys.size() == 1) pins.add(Math.min(pins.size(), at), new Pin(keys.get(0), 'm'));
-            sp.edit().remove("fapps_" + folder.key).remove("fname_" + folder.key).apply();
-        } else {
-            setFolderApps(folder.key, keys);
-        }
-        savePins();
-        rebuildStart();
+        FolderController.openFolder(this, pin);
     }
 
     void unpackFolder(Pin folder) {
-        List<String> keys = folderApps(folder.key);
-        int at = Math.max(0, pins.indexOf(folder));
-        pins.remove(folder);
-        for (int i = 0; i < keys.size(); i++) {
-            if (!isPinned(keys.get(i))) pins.add(Math.min(pins.size(), at + i), new Pin(keys.get(i), 'm'));
-        }
-        sp.edit().remove("fapps_" + folder.key).remove("fname_" + folder.key).apply();
-        savePins();
-        exitEdit();
-        rebuildStart();
+        FolderController.unpackFolder(this, folder);
     }
 
-    /** Puts an app tile into an existing folder, or makes a new folder with another app tile. */
     void addToFolderMenu(final Pin pin) {
-        List<String> labels = new ArrayList<>();
-        List<Runnable> acts = new ArrayList<>();
-        for (final Pin f : new ArrayList<>(pins)) {
-            if (!isFolder(f.key)) continue;
-            labels.add(folderName(f.key));
-            acts.add(() -> {
-                List<String> keys = folderApps(f.key);
-                if (!keys.contains(pin.key)) keys.add(pin.key);
-                setFolderApps(f.key, keys);
-                pins.remove(pin);
-                savePins();
-                exitEdit();
-                rebuildStart();
-            });
-        }
-        labels.add("new folder with...");
-        acts.add(() -> {
-            List<String> l = new ArrayList<>();
-            List<Runnable> a = new ArrayList<>();
-            for (final Pin other : new ArrayList<>(pins)) {
-                if (other == pin || !byKey.containsKey(other.key)) continue;
-                l.add(titleOf(other.key));
-                a.add(() -> {
-                    String key = "folder:" + System.currentTimeMillis();
-                    List<String> keys = new ArrayList<>();
-                    keys.add(pin.key);
-                    keys.add(other.key);
-                    setFolderApps(key, keys);
-                    sp.edit().putString("fname_" + key, "folder").apply();
-                    pins.remove(other);
-                    pins.set(pins.indexOf(pin), new Pin(key, pin.size == 's' ? 'm' : pin.size));
-                    savePins();
-                    exitEdit();
-                    rebuildStart();
-                    renameFolder(key);
-                });
-            }
-            showMenu("put it with", l, a);
-        });
-        showMenu("add to folder", labels, acts);
+        FolderController.addToFolderMenu(this, pin);
     }
 
     void renameFolder(final String key) {
-        final Dialog dlg = newOverlay();
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(28), dp(16), dp(28), dp(16));
-        col.setClickable(true);
-        TextView head = new TextView(this);
-        head.setText("folder name");
-        head.setTextColor(Color.WHITE);
-        head.setTextSize(24);
-        head.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-        head.setPadding(0, 0, 0, dp(10));
-        col.addView(head);
-        final EditText in = new EditText(this);
-        in.setText(folderName(key));
-        in.setSelectAllOnFocus(true);
-        in.setTextColor(Color.WHITE);
-        in.setTextSize(22);
-        in.setSingleLine(true);
-        in.setBackgroundColor(CHROME);
-        in.setPadding(dp(12), dp(10), dp(12), dp(10));
-        in.setImeOptions(EditorInfo.IME_ACTION_DONE);
-        col.addView(in);
-        final Runnable save = () -> {
-            String n = in.getText().toString().trim();
-            sp.edit().putString("fname_" + key, n.isEmpty() ? "folder" : n).apply();
-            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-            if (imm != null) imm.hideSoftInputFromWindow(in.getWindowToken(), 0);
-            dlg.dismiss();
-            rebuildStart();
-        };
-        in.setOnEditorActionListener((v, id, ev) -> {
-            save.run();
-            return true;
-        });
-        TextView btn = new TextView(this);
-        btn.setText("save");
-        btn.setTextColor(Color.WHITE);
-        btn.setTextSize(20);
-        btn.setGravity(Gravity.CENTER);
-        btn.setBackgroundColor(accent);
-        btn.setPadding(0, dp(10), 0, dp(10));
-        btn.setOnClickListener(v -> save.run());
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        blp.topMargin = dp(14);
-        col.addView(btn, blp);
-        showOverlay(dlg, col);
-        in.requestFocus();
-        if (dlg.getWindow() != null) {
-            dlg.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
-                    | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        }
+        FolderController.renameFolder(this, key);
     }
 
     void hidePalette() {
@@ -4866,23 +4511,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** Ludwig: the app list changes colour with the theme, like the tiles (album cover included). */
     void repaintAppList() {
-        if (allList == null) return;
-        for (int i = 0; i < allList.getChildCount(); i++) {
-            View row = allList.getChildAt(i);
-            if (!(row instanceof ViewGroup) || ((ViewGroup) row).getChildCount() == 0) continue;
-            View box = ((ViewGroup) row).getChildAt(0);
-            Object tag = box.getTag();
-            if (tag instanceof AppEntry) {
-                paintListBox(box, listColor((AppEntry) tag), ((AppEntry) tag).key);
-            } else if ("letter".equals(tag) && box instanceof TextView && NothingLook.getEnabled()) {
-                nothingLetter((TextView) box);
-            } else if ("letter".equals(tag) && box instanceof TextView) {
-                ((TextView) box).setTextColor(accent);
-                if (box.getBackground() instanceof GradientDrawable) {
-                    ((GradientDrawable) box.getBackground()).setStroke(dp(3), accent);
-                }
-            }
-        }
+        if (appDrawer != null) appDrawer.repaint();
     }
 
     /** Recolours every tile in place (no rebuild), used when the accent follows the song. */
@@ -5161,7 +4790,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (!mixed || e == null) return accent;
         Integer cached = autoColors.get(e.key);
         if (cached != null) return cached;
-        Integer brand = TileColors.INSTANCE.colorFor(this, e.pkg, e.icon);
+        Drawable ic = AppCatalog.ensureIcon(this, e);
+        Integer brand = TileColors.INSTANCE.colorFor(this, e.pkg, ic);
         if (brand == null) return accent; // built-in app: follows the accent (and album colour)
         autoColors.put(e.key, brand);
         return brand;
@@ -5174,13 +4804,14 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (!mixed || e == null) return accent;
         Integer cached = listColors.get(e.key);
         if (cached != null) return cached;
+        Drawable ic = AppCatalog.ensureIcon(this, e);
         int c = PALETTE[Math.abs(e.pkg.hashCode()) % PALETTE.length];
         int found = 0;
-        if (e.icon instanceof AdaptiveIconDrawable) {
-            Drawable bg = ((AdaptiveIconDrawable) e.icon).getBackground();
+        if (ic instanceof AdaptiveIconDrawable) {
+            Drawable bg = ((AdaptiveIconDrawable) ic).getBackground();
             if (bg instanceof ColorDrawable) found = ((ColorDrawable) bg).getColor() | 0xFF000000;
         }
-        if (found == 0) found = Glyphs.plateColor(e.icon);
+        if (found == 0) found = Glyphs.plateColor(ic);
         if (found != 0) {
             float[] hsv = new float[3];
             Color.colorToHSV(found, hsv);
@@ -5197,23 +4828,28 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         addGlyph(parent, e, g, gravity, false);
     }
 
-    /** onTile: Start tiles follow the tile's own "edit icon" choice; the app list doesn't. */
-    void addGlyph(FrameLayout parent, AppEntry e, int g, int gravity, boolean onTile) {
+    Bitmap renderGlyphBitmap(AppEntry e, int g, boolean onTile) {
+        if (e == null) return null;
         String ov = onTile ? TileIcons.INSTANCE.override(sp, e.key) : null;
         boolean wh = IconPackAll.INSTANCE.white(whiteIcons, packOn, e.themed);
-        // the nothing style: monochrome icons on the tiles (an icon pack or own pick still wins)
         if (onTile && ov == null && !packOn && NothingLook.getEnabled()) wh = true;
-        // nothing styles: thin white line icons (setting "line icons", on by default; a pack wins)
         boolean line = onTile && ov == null && !packOn && wh && LineIcons.on(sp);
         String ck = e.key + "@" + g + (ov != null ? ov : wh ? "w" : "o") + (line ? "L" : "");
-        Bitmap b;
         if (glyphCache.containsKey(ck)) {
-            b = glyphCache.get(ck);
-        } else {
-            b = TileIcons.INSTANCE.render(pm, e.icon, g, ov, wh);
-            if (line) b = LineIcons.outline(b);
-            glyphCache.put(ck, b);
+            return glyphCache.get(ck);
         }
+        Drawable ic = AppCatalog.ensureIcon(this, e);
+        Bitmap b = TileIcons.INSTANCE.render(pm, ic, g, ov, wh);
+        if (line) b = LineIcons.outline(b);
+        glyphCache.put(ck, b);
+        return b;
+    }
+
+    /** onTile: Start tiles follow the tile's own "edit icon" choice; the app list doesn't. */
+    void addGlyph(FrameLayout parent, AppEntry e, int g, int gravity, boolean onTile) {
+        if (e == null) return;
+        String ov = onTile ? TileIcons.INSTANCE.override(sp, e.key) : null;
+        Bitmap b = renderGlyphBitmap(e, g, onTile);
         if (b != null) {
             ImageView iv = new ImageView(this);
             iv.setImageBitmap(b);
@@ -5238,69 +4874,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     List<AppEntry> matches(String q) {
-        List<AppEntry> out = new ArrayList<>();
-        if (q.isEmpty()) return out;
-        for (AppEntry e : apps) {
-            if (e.label.toLowerCase(Locale.getDefault()).startsWith(q)) out.add(e);
-        }
-        for (AppEntry e : apps) {
-            String l = e.label.toLowerCase(Locale.getDefault());
-            if (!l.startsWith(q) && l.contains(q)) out.add(e);
-        }
-        return out;
-    }
-
-    static char letterOf(AppEntry e) {
-        char ch = e.label.isEmpty() ? '#' : Character.toUpperCase(e.label.charAt(0));
-        return ch >= 'A' && ch <= 'Z' ? ch : '#';
+        return appDrawer != null ? appDrawer.matches(q) : Collections.emptyList();
     }
 
     void rebuildAll() {
-        allList.removeAllViews();
-        headers.clear();
-        String q = query();
-        if (!q.isEmpty()) {
-            List<AppEntry> m = matches(q);
-            for (AppEntry e : m) allList.addView(appRow(e));
-            // contacts and settings pages, grouped under the apps
-            UniversalSearch.fill(this, allList, q, m.size());
-            AppListMotion.cascade(allList); // results slide in one after another
-            return;
-        }
-        char last = 0;
-        for (AppEntry e : apps) {
-            char ch = letterOf(e);
-            if (ch != last) {
-                last = ch;
-                View h = letterRow(ch);
-                headers.put(ch, h);
-                allList.addView(h);
-            }
-            allList.addView(appRow(e));
-        }
-    }
-
-    View letterRow(char ch) {
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(12), 0, dp(4));
-        TextView box = new TextView(this);
-        box.setText(String.valueOf(ch).toLowerCase(Locale.ROOT));
-        box.setTextColor(accent); // follows the live accent (album cover too), like the tiles
-        box.setTextSize(28);
-        box.setGravity(Gravity.BOTTOM | Gravity.START);
-        box.setPadding(dp(6), 0, 0, dp(2));
-        // bolder letters (Ludwig, Dec 11): a heavier letter and a stronger accent frame
-        box.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        GradientDrawable border = new GradientDrawable();
-        border.setStroke(dp(3), accent);
-        if (modern || glass) border.setCornerRadius(dp(12)); // rounded like the tiles
-        box.setBackground(border);
-        box.setTag("letter");
-        if (NothingLook.getEnabled()) nothingLetter(box);
-        box.setOnClickListener(v -> showJumpGrid());
-        row.addView(box, new LinearLayout.LayoutParams(dp(50), dp(50)));
-        return row;
+        if (appDrawer != null) appDrawer.rebuild();
     }
 
     /** The nothing style: a letter in dot-matrix type on a grey rounded square, no accent colour. */
@@ -5311,104 +4889,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (d != null) box.setTypeface(d);
     }
 
-    View appRow(final AppEntry e) {
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(5), 0, dp(5));
-
-        FrameLayout box = new FrameLayout(this);
-        paintListBox(box, listColor(e), e.key);
-        box.setTag(e); // so the list can be recoloured in place when the accent changes
-        // Ludwig (Dec 11): the list shows the same icon as the tile ("edit icon" choice included)
-        addGlyph(box, e, dp(32), Gravity.CENTER, true);
-        // the list sits on black: icons stay white here even in the light nothing style
-        for (int i = 0; i < box.getChildCount(); i++) {
-            View c = box.getChildAt(i);
-            if (c instanceof ImageView) ((ImageView) c).setColorFilter(null);
-            else if (c instanceof TextView) ((TextView) c).setTextColor(Color.WHITE);
-        }
-        row.addView(box, new LinearLayout.LayoutParams(dp(50), dp(50)));
-
-        TextView name = new TextView(this);
-        name.setText(e.label);
-        name.setTextColor(Color.WHITE);
-        name.setTextSize(21);
-        name.setSingleLine(true);
-        name.setEllipsize(TextUtils.TruncateAt.END);
-        name.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        nlp.leftMargin = dp(14);
-        row.addView(name, nlp);
-
-        row.setOnClickListener(v -> {
-            hideKeyboard();
-            launch(e, box);
-        });
-        row.setOnLongClickListener(v -> {
-            showAppMenu(e);
-            return true;
-        });
-        Tilt.attachRow(row); // Windows Phone list tilt toward the finger
-        return row;
-    }
-
     void showJumpGrid() {
-        hideKeyboard();
-        final Dialog dlg = newOverlay();
-        final String letters = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-        int W = getResources().getDisplayMetrics().widthPixels;
-        int per = 4;
-        int g = dp(8);
-        int s = (W - 2 * dp(20) - (per - 1) * g) / per;
-
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(20), dp(20), dp(20), dp(20));
-        LinearLayout row = null;
-        for (int i = 0; i < letters.length(); i++) {
-            if (i % per == 0) {
-                row = new LinearLayout(this);
-                col.addView(row);
-            }
-            final char ch = letters.charAt(i);
-            final boolean has = headers.containsKey(ch);
-            TextView t = new TextView(this);
-            t.setText(String.valueOf(ch).toLowerCase(Locale.ROOT));
-            t.setTextSize(30);
-            t.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-            t.setGravity(Gravity.BOTTOM | Gravity.START);
-            t.setPadding(dp(8), 0, 0, dp(4));
-            t.setTextColor(has ? Color.WHITE : 0xFF4A4A4A);
-            if (NothingLook.getEnabled()) {
-                t.setTextColor(has ? NothingLook.RED : 0xFF4A4A4A);
-                // nothing style: grey rounded squares, dot-matrix letters, no accent colour
-                t.setBackground(TileLook.INSTANCE.roundSolid(has ? 0xFF2A2A2A : 0xFF121212, NothingLook.r(dp(12))));
-                Typeface d = NothingLook.dotsFont(t);
-                if (d != null) t.setTypeface(d);
-            } else {
-                t.setBackgroundColor(has ? accent : 0xFF1A1A1A);
-            }
-            if (has) {
-                t.setOnClickListener(v -> {
-                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                    dlg.dismiss();
-                    View h = headers.get(ch);
-                    if (h != null) allScroll.scrollTo(0, h.getTop());
-                });
-            }
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(s, s);
-            lp.setMargins(0, 0, i % per == per - 1 ? 0 : g, g);
-            row.addView(t, lp);
-            t.setCameraDistance(8000f * density);
-            t.setAlpha(0f);
-            t.setRotationX(-80f);
-            t.animate().alpha(1f).rotationX(0f).setStartDelay(i * 8L).setDuration(190)
-                    .setInterpolator(new DecelerateInterpolator(1.6f)).start();
-        }
-        ScrollView sv = new ScrollView(this);
-        sv.addView(col);
-        showOverlay(dlg, sv);
+        if (appDrawer != null) appDrawer.showJumpGrid();
     }
 
     // ------------------------------------------------------------------ actions / menus
@@ -5417,14 +4899,35 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         launch(e, null);
     }
 
-    /** Opens an app with the modern Android zoom from the tile or row that was tapped. */
+    /** Opens an app (including Work Profile, Cloned, or Private Space apps) with the tile zoom. */
     void launch(AppEntry e, View from) {
         if (e == null) return;
-        Intent i = new Intent(Intent.ACTION_MAIN)
-                .addCategory(Intent.CATEGORY_LAUNCHER)
-                .setComponent(e.cn)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-        startFrom(i, from, "Can't open " + e.label);
+        if (e.secondaryProfile) {
+            Rect bounds = null;
+            if (from != null && from.getWidth() > 0) {
+                int[] loc = new int[2];
+                from.getLocationOnScreen(loc);
+                bounds = new Rect(loc[0], loc[1], loc[0] + from.getWidth(), loc[1] + from.getHeight());
+            }
+            final Rect sourceBounds = bounds;
+            Starter s = o -> AppCatalog.startProfileApp(this, e, sourceBounds, o);
+            if (Motion.USE_LAUNCHER_TRANSITION && from != null && from.getWidth() > 0
+                    && root != null && root.getWidth() > 0) {
+                startWith(s, from, "Can't open " + e.label);
+            } else {
+                try {
+                    s.start(null);
+                } catch (Exception ex) {
+                    Toast.makeText(this, "Can't open " + e.label, Toast.LENGTH_SHORT).show();
+                }
+            }
+        } else {
+            Intent i = new Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setComponent(e.cn)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            startFrom(i, from, "Can't open " + e.label);
+        }
         // opening the app reads its messages: its tile goes back to the icon
         try {
             NotifStore.markSeen(e.pkg);
@@ -5447,7 +4950,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (g <= 0) return null;
         for (AppEntry ae : apps) {
             if (!pkg.equals(ae.pkg)) continue;
-            Bitmap b = TileIcons.INSTANCE.render(pm, ae.icon, g, null,
+            Drawable ic = AppCatalog.ensureIcon(this, ae);
+            Bitmap b = TileIcons.INSTANCE.render(pm, ic, g, null,
                     IconPackAll.INSTANCE.white(whiteIcons, packOn, ae.themed));
             if (b != null) return b;
         }
@@ -5698,13 +5202,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                     rebuildAll();
                 }));
         labels.add("app info");
-        acts.add(() -> {
-            try {
-                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:" + e.pkg)));
-            } catch (Exception ignored) {
-            }
-        });
+        acts.add(() -> AppCatalog.openAppDetails(this, e));
         labels.add("uninstall");
         acts.add(() -> {
             try {
@@ -5965,857 +5463,23 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     // ------------------------------------------------------------------ settings
 
     void showSettings() {
-        hideKeyboard();
-        final Dialog dlg = new Dialog(this, android.R.style.Theme_Black_NoTitleBar);
-        final ScrollView sv = new ScrollView(this);
-        sv.setBackgroundColor(Color.BLACK);
-        dlg.setContentView(sv);
-        settingsCat = null;
-        // back from a category returns to the category list first
-        dlg.setOnKeyListener((d, code, ev) -> {
-            if (code != android.view.KeyEvent.KEYCODE_BACK || settingsCat == null) return false;
-            if (ev.getAction() == android.view.KeyEvent.ACTION_UP) openSettingsCategory(null);
-            return true;
-        });
-        fillSettings(dlg, sv);
-        dlg.show();
-        CardMotion.rise(sv);
+        if (settingsScreen != null) settingsScreen.show();
     }
-
-    /** Which settings category is open; null = the list of categories. */
-    String settingsCat;
 
     void openSettingsCategory(String cat) {
-        settingsCat = SettingsGroups.valid(cat);
-        if (settingsDlg == null || settingsSv == null) return;
-        fillSettings(settingsDlg, settingsSv);
-        settingsSv.scrollTo(0, 0);
-        CardMotion.rise(settingsSv);
+        if (settingsScreen != null) settingsScreen.openCategory(cat);
     }
-
-    Dialog settingsDlg;
-    ScrollView settingsSv;
 
     void refreshSettings() {
-        if (settingsDlg != null && settingsDlg.isShowing()) fillSettings(settingsDlg, settingsSv);
-    }
-
-    void fillSettings(final Dialog dlg, final ScrollView sv) {
-        settingsDlg = dlg;
-        settingsSv = sv;
-        sv.removeAllViews();
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(22), dp(18), dp(22), dp(40));
-        sv.addView(col);
-
-        TextView app = new TextView(this);
-        app.setText(settingsCat == null ? "FENÊTRES · Made by Ludwig Stephan Toussaint" : "SETTINGS");
-        app.setTextColor(NothingLook.accentOr(accent)); // the theme's accent (red in the nothing style)
-        app.setTextSize(14);
-        app.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        col.addView(app);
-        TextView title = new TextView(this);
-        title.setText(settingsCat == null ? "settings" : settingsCat);
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(46);
-        title.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-        title.setPadding(0, 0, 0, dp(12));
-        col.addView(title);
-
-        final Runnable refresh = () -> fillSettings(dlg, sv);
-
-        if (settingsCat == null) {
-            for (SettingsGroups.Group g : SettingsGroups.GROUPS) {
-                final String name = g.getName();
-                settingsRow(col, name, g.getSummary(), 0, () -> openSettingsCategory(name));
-            }
-        }
-
-        settingsItem(col, "colour from album cover", albumAccent
-                ? "on, tiles take the colour of the song playing" : "off, tiles keep your accent", 0, () -> {
-            albumAccent = !albumAccent;
-            sp.edit().putBoolean("albumAccent", albumAccent).apply();
-            lastAccentArt = null;
-            updateSongAccent(albumAccent && np.title() != null ? np.art() : null);
-            if (!albumAccent && songAccent == 0 && accent != sp.getInt("accent", PALETTE[5])) {
-                accent = sp.getInt("accent", PALETTE[5]);
-                autoColors.clear();
-                repaintTiles();
-            }
-            refresh.run();
-        });
-        final boolean you = MaterialYou.INSTANCE.enabled(sp);
-        settingsItem(col, "material you accent", you ? "on, the accent follows your wallpaper"
-                : "off. tap to take the accent from your wallpaper", 0, () -> {
-            boolean on = !MaterialYou.INSTANCE.enabled(sp);
-            sp.edit().putBoolean(MaterialYou.PREF, on).apply();
-            if (on && MaterialYou.INSTANCE.color(this) == null) {
-                Toast.makeText(this, "this phone doesn't share its wallpaper colour", Toast.LENGTH_SHORT).show();
-            }
-            if (on && MaterialYou.INSTANCE.sync(this, sp, PALETTE[5])) {
-                accent = sp.getInt("accent", PALETTE[5]);
-                songAccent = 0;
-                lastAccentArt = null;
-                autoColors.clear();
-                applyBackground();
-                rebuildStart();
-                rebuildAll();
-            }
-            refresh.run();
-        });
-        if (NothingLook.getEnabled()) {
-            // the nothing styles have their own accent (red by default), picked here (Ludwig)
-            final boolean picked = sp.contains("nothingAccent");
-            settingsItem(col, "accent colour", picked ? "nothing style accent. tap to change" : "nothing red. tap to change",
-                    NothingLook.RED, () -> {
-                        pickerDefaultName = "red";
-                        pickerDefaultFill = NothingLook.DEFAULT_RED;
-                        try {
-                            showColorPicker("accent colour", true, NothingLook.RED, c -> {
-                                NothingLook.setAccent(sp, c);
-                                rebuildStart();
-                                CrashGuard.safe("app list", this::rebuildAll);
-                                refresh.run();
-                            });
-                        } finally {
-                            pickerDefaultName = null;
-                            pickerDefaultFill = null;
-                        }
-                    });
-        } else
-        settingsItem(col, "accent colour", you ? "from your wallpaper. picking one turns material you off" : "tap to change",
-                sp.getInt("accent", PALETTE[5]), () ->
-                showColorPicker("accent colour", false, c -> {
-                    sp.edit().putBoolean(MaterialYou.PREF, false).apply();
-                    accent = c;
-                    songAccent = 0;
-                    lastAccentArt = null;
-                    sp.edit().putInt("accent", accent).apply();
-                    autoColors.clear();
-                    applyBackground();
-                    rebuildStart();
-                    rebuildAll();
-                    animateTilesIn();
-                    refresh.run();
-                }));
-
-        int wi = 0;
-        for (int k = 0; k < WALL_KEYS.length; k++) if (WALL_KEYS[k].equals(wall)) wi = k;
-        settingsItem(col, "background", WALL_NAMES[wi] + (glass ? "" : ". glass tile style looks best on it"), 0, () -> {
-            List<String> labels = new ArrayList<>();
-            List<Runnable> acts = new ArrayList<>();
-            int sel = -1;
-            for (int k = 0; k < WALL_KEYS.length; k++) {
-                final String key = WALL_KEYS[k];
-                if (key.equals(wall)) sel = k;
-                labels.add(WALL_NAMES[k]);
-                if (key.equals("picture")) {
-                    acts.add(() -> {
-                        if (new File(getFilesDir(), "background.jpg").exists()) setWall("picture");
-                        else pickPicture();
-                    });
-                } else {
-                    acts.add(() -> setWall(key));
-                }
-            }
-            labels.add("choose a new picture...");
-            acts.add(this::pickPicture);
-            showMenu("background", labels, acts, sel);
-        });
-
-        final String[] styleNames = {"windows, flat rectangular tiles", "glass, frosted see-through tiles",
-                "modern, rounded tiles in their full colour", "wallpaper in tiles, your background shows only through the tiles",
-                "nothing dark, grey tiles, dot clock", "nothing light, white tiles, dot clock",
-                "nothing dark rectangular, flat grey tiles", "nothing light rectangular, flat white tiles"};
-        final int styleNow = NothingLook.getEnabled() ? 4 + (NothingLook.getSquare() ? 2 : 0) + (NothingLook.getLight() ? 1 : 0)
-                : glass ? 1 : modern ? 2 : windowTiles ? 3 : 0;
-        settingsItem(col, "tile style", styleNames[styleNow], 0, () -> {
-            // one list, one tap (Ludwig: cycling through every style took too many taps)
-            List<String> labels = new ArrayList<>();
-            List<Runnable> acts = new ArrayList<>();
-            for (int i = 0; i < styleNames.length; i++) {
-                final int pick = i;
-                labels.add(styleNames[i].substring(0, styleNames[i].indexOf(',')));
-                acts.add(() -> {
-                    CrashGuard.safe("tile style", () -> setTileStyle(pick));
-                    refresh.run();
-                });
-            }
-            showMenu("tile style", labels, acts, styleNow);
-        });
-
-        final boolean amoled = TileLook.INSTANCE.amoled(wall, glass, tileAlpha);
-        settingsItem(col, "amoled black", amoled ? "on, pure black with solid tiles (windows phone 8)"
-                : "off. tap for pure black with solid tiles", 0, () -> {
-            if (amoled) {
-                String back = sp.getString("wallBeforeAmoled", "black");
-                if ("system".equals(back)) back = "black";
-                tileAlpha = sp.getInt("tileSeeBeforeAmoled", 70);
-                sp.edit().putInt("tileSee", tileAlpha).apply();
-                setWall(back);
-            } else {
-                sp.edit().putString("wallBeforeAmoled", wall).putInt("tileSeeBeforeAmoled", tileAlpha)
-                        .putInt("tileSee", 100).putBoolean("glass", false).putBoolean("modern", false)
-                        .putBoolean("windowTiles", false).putBoolean("nothing", false).putBoolean("nothingLight", false).apply();
-                NothingLook.setEnabled(false);
-                NothingLook.setLight(false);
-                NothingLook.setSquare(false);
-                tileAlpha = 100;
-                glass = false;
-                modern = false;
-                windowTiles = false;
-                setWall("black");
-            }
-            rebuildStart();
-            CrashGuard.safe("app list", this::rebuildAll);
-            refresh.run();
-        });
-        int ai = 0;
-        for (int k = 0; k < TileLook.INSTANCE.getALPHAS().length; k++) if (TileLook.INSTANCE.getALPHAS()[k] == tileAlpha) ai = k;
-        settingsItem(col, "tile transparency", TileLook.INSTANCE.getALPHA_NAMES()[ai]
-                + ("black".equals(wall) ? ". shows on a picture or wallpaper background" : ""), 0, () -> {
-            List<String> labels = new ArrayList<>();
-            List<Runnable> acts = new ArrayList<>();
-            int sel = -1;
-            int[] al = TileLook.INSTANCE.getALPHAS();
-            for (int k = 0; k < al.length; k++) {
-                final int pct = al[k];
-                if (pct == tileAlpha) sel = k;
-                labels.add(TileLook.INSTANCE.getALPHA_NAMES()[k]);
-                acts.add(() -> {
-                    tileAlpha = pct;
-                    sp.edit().putInt("tileSee", pct).apply();
-                    repaintTiles();
-                    refresh.run();
-                });
-            }
-            showMenu("tile transparency", labels, acts, sel);
-        });
-
-        settingsItem(col, "dock", dockOn ? "on, search and two apps at the bottom. long-press an app to change it" : "off", 0, () -> {
-            dockOn = !dockOn;
-            sp.edit().putBoolean("dock", dockOn).apply();
-            rebuildStart();
-            refresh.run();
-        });
-
-        settingsItem(col, "tile colours", mixed ? "windows phone: built-in apps use the accent, other apps their brand colour"
-                : customColors.isEmpty() ? "same colour for all tiles (accent colour)"
-                : "accent colour, " + customColors.size() + " with their own colour", 0, () -> {
-            List<String> labels = new ArrayList<>();
-            List<Runnable> acts = new ArrayList<>();
-            labels.add("same colour for all tiles");
-            acts.add(() -> {
-                mixed = false;
-                sp.edit().putBoolean("mixed", false).apply();
-                customColors.clear();
-                saveCustomColors();
-                autoColors.clear();
-                rebuildStart();
-                rebuildAll();
-                refresh.run();
-            });
-            labels.add("windows phone: accent for built-in apps, brand colour for the rest");
-            acts.add(() -> {
-                mixed = true;
-                sp.edit().putBoolean("mixed", true).apply();
-                autoColors.clear();
-                rebuildStart();
-                rebuildAll();
-                refresh.run();
-            });
-            showMenu("tile colours", labels, acts, mixed ? 1 : customColors.isEmpty() ? 0 : -1);
-        });
-
-        if (!customColors.isEmpty()) {
-            settingsItem(col, "clear custom tile colours",
-                    customColors.size() + (customColors.size() == 1 ? " tile has" : " tiles have")
-                            + " its own colour", 0, () -> {
-                        customColors.clear();
-                        saveCustomColors();
-                        rebuildStart();
-                        rebuildAll();
-                        refresh.run();
-                    });
-        }
-
-        settingsItem(col, "icons", whiteIcons ? "white, windows phone style" : "original app colours", 0, () -> {
-            whiteIcons = !whiteIcons;
-            sp.edit().putBoolean("whiteIcons", whiteIcons).apply();
-            rebuildStart();
-            rebuildAll();
-            refresh.run();
-        });
-        if (NothingLook.getEnabled()) {
-            boolean lineOn = LineIcons.on(sp);
-            settingsItem(col, "line icons", packOn ? "your icon pack is used. pick none to get line icons"
-                    : lineOn ? "on, thin white line icons" : "off, filled white icons", 0, () -> {
-                LineIcons.set(sp, !LineIcons.on(sp));
-                rebuildStart();
-                rebuildAll();
-                refresh.run();
-            });
-        }
-
-        final java.util.Map<String, String> packs = IconPack.installed(pm);
-        String packNow = sp.getString("iconPack", null);
-        settingsItem(col, "icon pack", packNow != null && packs.containsKey(packNow) ? packs.get(packNow)
-                : packs.isEmpty() ? "none installed. get one from the play store" : "none", 0, () -> {
-            if (packs.isEmpty()) {
-                Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=icon%20pack&c=apps"))
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                try {
-                    startActivity(i);
-                } catch (Exception ex) {
-                    Toast.makeText(this, "no store app found", Toast.LENGTH_SHORT).show();
-                }
-                return;
-            }
-            final List<String> ids = new ArrayList<>(), names = new ArrayList<>();
-            ids.add(null);
-            names.add("none (app icons)");
-            for (java.util.Map.Entry<String, String> en : packs.entrySet()) {
-                ids.add(en.getKey());
-                names.add(en.getValue() + " on all tiles");
-            }
-            List<Runnable> acts = new ArrayList<>();
-            for (int i = 0; i < ids.size(); i++) {
-                final int k = i;
-                acts.add(() -> {
-                    if (ids.get(k) == null) sp.edit().remove("iconPack").apply();
-                    else {
-                        sp.edit().putString("iconPack", ids.get(k)).apply();
-                        // every tile follows the pack; the tiles' own icon choices are kept for "undo"
-                        IconPackAll.INSTANCE.applyToAll(sp);
-                    }
-                    if (ids.get(k) != null && whiteIcons) {
-                        // packs are drawn in colour: show them as they are
-                        whiteIcons = false;
-                        sp.edit().putBoolean("whiteIcons", false).apply();
-                    }
-                    loadApps();
-                    rebuildStart();
-                    rebuildAll();
-                    refresh.run();
-                });
-            }
-            if (IconPackAll.INSTANCE.canUndo(sp)) {
-                names.add("undo: bring back my own tile icons");
-                acts.add(() -> {
-                    IconPackAll.INSTANCE.undo(sp);
-                    glyphCache.clear();
-                    rebuildStart();
-                    rebuildAll();
-                    refresh.run();
-                });
-            }
-            showMenu("icon pack", names, acts, Math.max(0, ids.indexOf(sp.getString("iconPack", null))));
-        });
-
-        settingsItem(col, "tiles per row", cols + " small tiles"
-                + (cols == 6 ? " (windows 10 mobile)" : cols == 4 ? " (windows phone 8)" : ""), 0, () -> {
-            List<String> labels = new ArrayList<>();
-            List<Runnable> acts = new ArrayList<>();
-            int[] opts = TileGrid.INSTANCE.getCOLUMN_CHOICES();
-            int selC = -1;
-            for (final int n : opts) {
-                if (n == cols) selC = labels.size();
-                labels.add(n + " small tiles" + (n == 4 ? ", big tiles" : n == 6 ? ", like windows 10 mobile" : ", most tiles"));
-                acts.add(() -> {
-                    cols = n;
-                    sp.edit().putInt("cols", cols).apply();
-                    rebuildStart();
-                    animateTilesIn();
-                    refresh.run();
-                });
-            }
-            showMenu("tiles per row", labels, acts, selC);
-        });
-
-        settingsItem(col, "live tile motion", motion ? "on, tiles slide like windows phone" : "off, tiles stay still", 0, () -> {
-            motion = !motion;
-            sp.edit().putBoolean("motion", motion).apply();
-            if (!motion) resetLives();
-            refresh.run();
-        });
-        settingsItem(col, "tile turn animation", WpMotion.getEnabled()
-                ? "on, tiles turn in like windows phone when start opens" : "off, tiles just appear", 0, () -> {
-            boolean on = !WpMotion.getEnabled();
-            WpMotion.setEnabled(on);
-            sp.edit().putBoolean("tilesTurn", on).apply();
-            if (on) animateTilesIn(); else tilesBackIn();
-            refresh.run();
-        });
-        settingsItem(col, "background parallax", Parallax.getEnabled()
-                ? "on, the background drifts slowly as you scroll" : "off, the background stays still", 0, () -> {
-            boolean on = !Parallax.getEnabled();
-            Parallax.setEnabled(on);
-            sp.edit().putBoolean("parallax", on).apply();
-            parallax();
-            refresh.run();
-        });
-        settingsItem(col, "thin tile font", TileFont.getEnabled()
-                ? "on, thin segoe style text on tiles" : "off, android font on tiles", 0, () -> {
-            boolean on = !TileFont.getEnabled();
-            TileFont.setEnabled(on);
-            sp.edit().putBoolean("thinFont", on).apply();
-            rebuildStart();
-            refresh.run();
-        });
-        settingsItem(col, "slide time", "every " + slideSec + " seconds", 0, () -> {
-            List<String> labels = new ArrayList<>();
-            List<Runnable> acts = new ArrayList<>();
-            int selected = -1;
-            for (final int sec : SLIDE_SECONDS) {
-                if (sec == slideSec) selected = labels.size();
-                labels.add(sec + " seconds");
-                acts.add(() -> setSlideSec(sec));
-            }
-            if (selected < 0) selected = labels.size();
-            labels.add(selected == labels.size() ? "custom: " + slideSec + " seconds" : "custom...");
-            acts.add(this::askCustomSeconds);
-            showMenu("slide time", labels, acts, selected);
-        });
-        settingsItem(col, "album covers",
-                !hasAudioAccess() ? "show your albums on the music tile when nothing plays. tap to allow"
-                        : covers ? "on, shown on the music tile when nothing plays" : "off", 0, () -> {
-            if (!hasAudioAccess()) {
-                covers = true;
-                sp.edit().putBoolean("covers", true).apply();
-                askAudio();
-                return;
-            }
-            covers = !covers;
-            sp.edit().putBoolean("covers", covers).apply();
-            if (!covers) {
-                for (Live l : lives) if (l.pin.key.equals(MUSIC)) showPage(l, 0, false);
-                if (musicIdle && musicArtFull != null) musicArtFull.setImageBitmap(lastArt);
-            }
-            refresh.run();
-        });
-
-        settingsItem(col, "weather city", weather.hasPlace() ? weather.city() : "not set. tap to choose", 0, () -> {
-            showCityPicker();
-        });
-        settingsItem(col, "temperature", weather.fahrenheit() ? "°F" : "°C", 0, () -> {
-            weather.setFahrenheit(!weather.fahrenheit());
-            weather.refresh(true, this::updateWeather);
-            refresh.run();
-        });
-        settingsItem(col, "photos tile", isPinned(PHOTOS)
-                ? (hasPhotoAccess() ? "pinned to start. tap to remove it" : "needs photo access. tap to allow")
-                : "a slideshow of your pictures. tap to pin", 0, () -> {
-            if (isPinned(PHOTOS) && hasPhotoAccess()) {
-                for (int i = pins.size() - 1; i >= 0; i--) if (pins.get(i).key.equals(PHOTOS)) pins.remove(i);
-                savePins();
-                rebuildStart();
-            } else if (hasPhotoAccess()) {
-                pinSpecial(PHOTOS, 'w');
-            } else {
-                askPhotos();
-            }
-            refresh.run();
-        });
-        if (isPinned(PHOTOS) && hasPhotoAccess()) {
-            settingsItem(col, "photos folder", sp.getString("photoBucketName", "all pictures"), 0, () -> {
-                final List<String> ids = new ArrayList<>(), names = new ArrayList<>();
-                ids.add(null);
-                names.add("all pictures");
-                try (Cursor c = getContentResolver().query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                        new String[]{MediaStore.Images.Media.BUCKET_ID, MediaStore.Images.Media.BUCKET_DISPLAY_NAME},
-                        null, null, MediaStore.Images.Media.BUCKET_DISPLAY_NAME)) {
-                    while (c != null && c.moveToNext()) {
-                        String id = c.getString(0);
-                        if (id == null || ids.contains(id)) continue;
-                        ids.add(id);
-                        names.add(c.getString(1) == null ? "folder" : c.getString(1));
-                    }
-                } catch (Exception ignored) {
-                }
-                List<Runnable> acts = new ArrayList<>();
-                for (int i = 0; i < ids.size(); i++) {
-                    final int k = i;
-                    acts.add(() -> {
-                        if (ids.get(k) == null) sp.edit().remove("photoBucket").remove("photoBucketName").apply();
-                        else sp.edit().putString("photoBucket", ids.get(k)).putString("photoBucketName", names.get(k)).apply();
-                        photoIds = null;
-                        for (Live l : lives) if (l.photos) loadPhoto(l, l.idx, null);
-                        refresh.run();
-                    });
-                }
-                String cur = sp.getString("photoBucket", null);
-                showMenu("photos folder", names, acts, Math.max(0, ids.indexOf(cur)));
-            });
-        }
-        final boolean glanceOn = sp.getBoolean("glance", false);
-        settingsItem(col, "glance screen", glanceOn
-                ? "on. big clock and song when you wake the player"
-                : "off. tap for a big clock and song when you wake the player", 0, () -> {
-            boolean on = !sp.getBoolean("glance", false);
-            sp.edit().putBoolean("glance", on).apply();
-            GlanceActivity.setEnabled(this, on);
-            if (on && Build.VERSION.SDK_INT >= 33
-                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                askPermission(Manifest.permission.POST_NOTIFICATIONS, REQ_AUDIO + 10, "notifications");
-            }
-            if (on && Build.VERSION.SDK_INT >= 34) {
-                android.app.NotificationManager nm = getSystemService(android.app.NotificationManager.class);
-                if (nm != null && !nm.canUseFullScreenIntent()) {
-                    Toast.makeText(this, "allow Metro to show full screen, then come back", Toast.LENGTH_LONG).show();
-                    try {
-                        startActivity(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
-                                Uri.fromParts("package", getPackageName(), null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                    } catch (Exception ignored) {
-                    }
-                }
-            }
-            refresh.run();
-        });
-        settingsItem(col, "battery & volume tile", isPinned(SYSTEM) ? "pinned to start. tap to remove it"
-                : "battery level and music volume. tap to pin", 0, () -> {
-            if (isPinned(SYSTEM)) {
-                for (int i = pins.size() - 1; i >= 0; i--) if (pins.get(i).key.equals(SYSTEM)) pins.remove(i);
-                savePins();
-                rebuildStart();
-            } else {
-                pinSpecial(SYSTEM, 'm');
-            }
-            refresh.run();
-        });
-        settingsItem(col, "widget tile", "put any android widget in a wide or large tile. tap to add", 0, () ->
-                WidgetTiles.INSTANCE.pick(this));
-        settingsItem(col, "notifications tile", isPinned(ME) ? "pinned to start. tap to remove it"
-                : "your newest notifications. tap to pin", 0, () -> {
-            if (isPinned(ME)) {
-                for (int i = pins.size() - 1; i >= 0; i--) if (pins.get(i).key.equals(ME)) pins.remove(i);
-                savePins();
-                rebuildStart();
-            } else {
-                pinSpecial(ME, 'm');
-                if (!np.hasAccess()) openListenerSettings();
-            }
-            refresh.run();
-        });
-        settingsItem(col, "clock tile", ClockNotif.on(sp)
-                ? "shows your call while you're on the phone. tap for the plain clock"
-                : "the plain clock. tap to show your calls on it", 0, () -> {
-            boolean notif = !ClockNotif.on(sp);
-            ClockNotif.setClassic(sp, !notif);
-            for (Pin p : pins) {
-                // the old clock can't be large: it goes back to wide
-                if (p.key.equals(CLOCK) && !notif && p.size == 'l') {
-                    p.size = 'w';
-                    FreeGrid.anchorNext(CLOCK);
-                }
-            }
-            savePins();
-            rebuildStart();
-            refresh.run();
-        });
-        settingsItem(col, "my teams tile", "all your teams: next matches and live scores. tap to pin", 0,
-                () -> SportTile.INSTANCE.pinMenu(this));
-        settingsItem(col, "weather tile", isPinned(WeatherTile.KEY)
-                ? "pinned to start. tap to remove it"
-                : "big weather icon, the next 5 days on the back. tap to pin", 0, () -> {
-            if (isPinned(WeatherTile.KEY)) {
-                for (int i = pins.size() - 1; i >= 0; i--) if (pins.get(i).key.equals(WeatherTile.KEY)) pins.remove(i);
-                savePins();
-                rebuildStart();
-            } else {
-                pinSpecial(WeatherTile.KEY, 'm');
-                if (!weather.hasPlace()) showCityPicker();
-            }
-            refresh.run();
-        });
-        settingsItem(col, "arcade tile", isPinned(ArcadeTile.KEY)
-                ? "pinned to start. tap to remove it"
-                : "dot-matrix tile you play on: snake, tetris, pong and more. tap to pin", 0, () -> {
-            if (isPinned(ArcadeTile.KEY)) {
-                for (int i = pins.size() - 1; i >= 0; i--) if (pins.get(i).key.equals(ArcadeTile.KEY)) pins.remove(i);
-                savePins();
-                rebuildStart();
-            } else {
-                pinSpecial(ArcadeTile.KEY, 'l');
-            }
-            refresh.run();
-        });
-        settingsItem(col, "dot battery tile", isPinned(DotWidgets.BATTERY)
-                ? "pinned to start. tap to remove it"
-                : "nothing style battery in glyph dots. tap to pin", 0, () -> {
-            if (isPinned(DotWidgets.BATTERY)) {
-                for (int i = pins.size() - 1; i >= 0; i--) if (pins.get(i).key.equals(DotWidgets.BATTERY)) pins.remove(i);
-                savePins();
-                rebuildStart();
-            } else {
-                pinSpecial(DotWidgets.BATTERY, 'm');
-            }
-            refresh.run();
-        });
-        settingsItem(col, "steps tile", isPinned(DotWidgets.STEPS)
-                ? (DotWidgets.stepsAllowed(this) ? "pinned to start. tap to remove it" : "needs physical activity access. tap to allow")
-                : "today's steps in dot-matrix numbers. tap to pin", 0, () -> {
-            if (isPinned(DotWidgets.STEPS) && DotWidgets.stepsAllowed(this)) {
-                for (int i = pins.size() - 1; i >= 0; i--) if (pins.get(i).key.equals(DotWidgets.STEPS)) pins.remove(i);
-                savePins();
-                rebuildStart();
-            } else {
-                pinSpecial(DotWidgets.STEPS, 'm');
-                if (!DotWidgets.stepsAllowed(this) && Build.VERSION.SDK_INT >= 29) {
-                    askPermission(Manifest.permission.ACTIVITY_RECOGNITION, DotWidgets.REQ_STEPS, "physical activity");
-                }
-            }
-            refresh.run();
-        });
-        settingsItem(col, "people tile", isPinned(PEOPLE)
-                ? (PeopleTile.INSTANCE.allowed(this) ? "pinned to start. tap to remove it" : "needs contacts access. tap to allow")
-                : "your contacts' photos, shuffling. tap to pin", 0, () -> {
-            if (isPinned(PEOPLE) && PeopleTile.INSTANCE.allowed(this)) {
-                for (int i = pins.size() - 1; i >= 0; i--) if (pins.get(i).key.equals(PEOPLE)) pins.remove(i);
-                savePins();
-                rebuildStart();
-            } else {
-                pinSpecial(PEOPLE, 'm');
-                if (!PeopleTile.INSTANCE.allowed(this)) askPermission(Manifest.permission.READ_CONTACTS, REQ_CONTACTS, "contacts");
-            }
-            refresh.run();
-        });
-        settingsItem(col, "notifications on tiles", !np.hasAccess() ? "needs notification access. tap to set it up"
-                : notifTiles ? "on, app tiles flip to show new messages" : "off", 0, () -> {
-            if (!np.hasAccess()) {
-                openListenerSettings();
-                return;
-            }
-            notifTiles = !notifTiles;
-            sp.edit().putBoolean("notifTiles", notifTiles).apply();
-            if (!notifTiles) for (Live l : lives) if (l.notif != null) showPage(l, 0, false);
-            refresh.run();
-        });
-        settingsItem(col, "notification counts", badges ? "on, shown on app tiles" : "off", 0, () -> {
-            badges = !badges;
-            sp.edit().putBoolean("badges", badges).apply();
-            updateBadges();
-            refresh.run();
-        });
-
-        final boolean access = np.hasAccess();
-        String npValue = !access ? "controls work. tap to set up song info for every player"
-                : isPinned(MUSIC) ? "on and pinned to start" : "on. tap to pin it to start";
-        settingsItem(col, "now playing tile", npValue, 0, () -> {
-            if (!access) {
-                showMusicSetup();
-            } else if (isPinned(MUSIC)) {
-                String who = np.title() != null ? appName(np.pkg()) : null;
-                Toast.makeText(this, who == null || who.isEmpty()
-                        ? "song info is on. play a song and your player's tile shows it"
-                        : "song info is on. playing in " + who, Toast.LENGTH_LONG).show();
-            } else if (!isPinned(MUSIC)) {
-                pins.add(0, new Pin(MUSIC, 'w'));
-                savePins();
-                rebuildStart();
-                refresh.run();
-            }
-        });
-        final boolean round = sp.getBoolean("roundMusicButtons", true);
-        settingsItem(col, "music buttons", round ? "round, like Windows Phone" : "classic", 0, () -> {
-            sp.edit().putBoolean("roundMusicButtons", !round).apply();
-            rebuildStart();
-            refresh.run();
-        });
-        settingsItem(col, "back up layout", "save tiles, colours, background and settings to a file", 0,
-                this::pickBackupFile);
-        settingsItem(col, "back up to Google Drive", "save the backup straight into your Drive", 0,
-                () -> DriveBackup.backUp(this, sp, this::pickBackupFile));
-        settingsItem(col, "restore from Google Drive", "pick a backup saved in your Drive", 0,
-                () -> DriveBackup.restore(this, REQ_RESTORE));
-        settingsItem(col, "share backup", "send the backup file to any app", 0,
-                () -> DriveBackup.share(this, sp));
-        settingsItem(col, "restore layout", "load a backup file", 0, () -> {
-            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("*/*");
-            try {
-                startActivityForResult(i, REQ_RESTORE);
-            } catch (Exception ex) {
-                Toast.makeText(this, "no file picker found", Toast.LENGTH_SHORT).show();
-            }
-        });
-
-        settingsItem(col, "reset start screen", "back to the default tiles", 0, () -> {
-            dlg.dismiss();
-            exitEdit();
-            defaultPins();
-            savePins();
-            // a reset brings back the default windows phone colours (brand colours for your apps)
-            mixed = true;
-            sp.edit().putBoolean("mixed", true).apply();
-            autoColors.clear();
-            rebuildStart();
-            rebuildAll();
-            pager.setPage(0, true);
-            animateTilesIn();
-        });
-
-        settingsItem(col, "default home app", "make Metro your home screen", 0, () -> {
-            try {
-                startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));
-            } catch (Exception ex) {
-                try {
-                    startActivity(new Intent(Settings.ACTION_SETTINGS));
-                } catch (Exception ignored) {
-                }
-            }
-        });
-
-        String version = "";
-        try {
-            version = pm.getPackageInfo(getPackageName(), 0).versionName;
-        } catch (Exception ignored) {
-        }
-        settingsItem(col, "home assistant", HomeAssistant.configured(this)
-                ? "connected to " + HomeAssistant.url(this) + ". tap to change"
-                : "show open doors and lights on its tile. tap to connect", 0, this::askHomeAssistant);
-        settingsItem(col, "immich", ImmichTile.status(this), 0, () -> ImmichTile.setup(this));
-        settingsItem(col, "calendar on the clock", Agenda.allowed(this)
-                ? "on. today's events slide in on the clock tile"
-                : "off. tap to allow calendar access", 0, () -> {
-            if (!Agenda.allowed(this)) askPermission(Manifest.permission.READ_CALENDAR, REQ_CALENDAR, "calendar");
-        });
-        settingsItem(col, "check for updates", updateStatus != null ? updateStatus
-                : "you have build " + Updater.installedBuild(this) + ". tap to look on github", 0, this::checkForUpdates);
-        settingsItem(col, "about", "Fenêtres " + version + "\nMade by Ludwig Stephan Toussaint", 0, null);
-        if (safeMode) settingsItem(col, "safe mode", "on after a crash: tiles are plain. tap to start normally again", 0, () -> {
-            CrashGuard.tryNormal(this);
-            recreate();
-        });
-        final String lastError = CrashGuard.lastError(this);
-        if (lastError != null) {
-            String firstLines = lastError.length() > 160 ? lastError.substring(0, 160) + "…" : lastError;
-            settingsItem(col, "last error", firstLines + "\ntap to copy it (and clear it), then send it to fix it", 0, () -> {
-                try {
-                    android.content.ClipboardManager cb = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                    if (cb != null) cb.setPrimaryClip(android.content.ClipData.newPlainText("Fenêtres error", lastError));
-                    CrashGuard.clear(this);
-                    Toast.makeText(this, "error copied and cleared", Toast.LENGTH_SHORT).show();
-                } catch (Exception ignored) {
-                }
-            });
-        }
-    }
-
-    // ------------------------------------------------------------------ updates
-
-    String updateStatus;     // shown under "check for updates" while checking or downloading
-    boolean updateBusy;
-    BroadcastReceiver updateReceiver;
-
-    void setUpdateStatus(String s, boolean finished) {
-        updateStatus = s;
-        if (finished) {
-            updateBusy = false;
-            Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
-        }
-        refreshSettings();
+        if (settingsScreen != null) settingsScreen.refresh();
     }
 
     void checkForUpdates() {
-        if (updateBusy) return;
-        Updater.forgetOldToken(this);
-        updateBusy = true;
-        setUpdateStatus("looking on github…", false);
-        final long mine = Updater.installedBuild(this);
-        Updater.check((build, url, error) -> {
-            updateBusy = false;
-            if (build < 0) {
-                setUpdateStatus("couldn't reach github (" + error + "). tap to try again", false);
-            } else if (build <= mine || url == null) {
-                setUpdateStatus("you're up to date, build " + mine, false);
-            } else {
-                setUpdateStatus("build " + build + " is out. you have " + mine, false);
-                List<String> labels = new ArrayList<>();
-                List<Runnable> acts = new ArrayList<>();
-                labels.add("download and install");
-                acts.add(() -> installUpdate(url));
-                labels.add("not now");
-                acts.add(() -> { });
-                showMenu("build " + build + " is available", labels, acts);
-            }
-        });
+        if (settingsScreen != null) settingsScreen.checkForUpdates();
     }
 
-    void installUpdate(String url) {
-        // Android needs "install unknown apps" allowed for Fenêtres once
-        if (Build.VERSION.SDK_INT >= 26 && !pm.canRequestPackageInstalls()) {
-            Toast.makeText(this, "allow Fenêtres to install apps, then tap update again", Toast.LENGTH_LONG).show();
-            try {
-                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:" + getPackageName())));
-            } catch (Exception ignored) {
-            }
-            return;
-        }
-        if (updateBusy) return;
-        updateBusy = true;
-        if (updateReceiver == null) updateReceiver = Updater.listen(this, this::setUpdateStatus);
-        setUpdateStatus("downloading…", false);
-        Updater.install(this, url, this::setUpdateStatus);
-    }
-
-    /** Lets you pick where to save a backup file (any folder, or Drive from the picker's menu). */
     void pickBackupFile() {
-        String day = new SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(new Date());
-        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("application/json").putExtra(Intent.EXTRA_TITLE, "fenetres-backup-" + day + ".json");
-        try {
-            startActivityForResult(i, REQ_BACKUP);
-        } catch (Exception ex) {
-            Toast.makeText(this, "no file picker found", Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    void settingsItem(LinearLayout col, String title, String value, int swatch, final Runnable action) {
-        // only the settings of the open category (the first page lists the categories)
-        if (!SettingsGroups.shows(settingsCat, title)) return;
-        settingsRow(col, title, value, swatch, action);
-    }
-
-    void settingsRow(LinearLayout col, String title, String value, int swatch, final Runnable action) {
-        LinearLayout item = new LinearLayout(this);
-        item.setGravity(Gravity.CENTER_VERTICAL);
-        item.setPadding(0, dp(10), 0, dp(10));
-        if (swatch != 0) {
-            View sw = new View(this);
-            sw.setBackgroundColor(swatch);
-            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(40), dp(40));
-            slp.rightMargin = dp(14);
-            item.addView(sw, slp);
-        }
-        LinearLayout text = new LinearLayout(this);
-        text.setOrientation(LinearLayout.VERTICAL);
-        TextView t = new TextView(this);
-        t.setText(title);
-        t.setTextColor(Color.WHITE);
-        t.setTextSize(22);
-        t.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-        text.addView(t);
-        TextView v = new TextView(this);
-        v.setText(value);
-        v.setTextColor(action == null ? DIM_TEXT : NothingLook.accentOr(accent)); // nothing style: red; else the live accent, so it follows the album cover like the tiles (Ludwig)
-        v.setTextSize(14);
-        text.addView(v);
-        item.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        if (action != null) {
-            item.setOnClickListener(x -> action.run());
-            item.setOnTouchListener((x, ev) -> {
-                if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                    x.animate().scaleX(0.97f).scaleY(0.97f).setDuration(80).start();
-                } else if (ev.getActionMasked() == MotionEvent.ACTION_UP
-                        || ev.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-                    x.animate().scaleX(1f).scaleY(1f).setDuration(110).start();
-                }
-                return false;
-            });
-        }
-        col.addView(item);
+        if (settingsScreen != null) settingsScreen.pickBackupFile();
     }
 
     void pinSpecial(String key, char size) {
@@ -6935,7 +5599,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             try {
                 Backup.load(getContentResolver(), uri, sp, getFilesDir());
                 Toast.makeText(this, "layout restored", Toast.LENGTH_SHORT).show();
-                if (settingsDlg != null) settingsDlg.dismiss();
+                if (settingsScreen != null) settingsScreen.dismiss();
                 recreate();
             } catch (Exception e) {
                 Toast.makeText(this, "that file isn't a Metro backup", Toast.LENGTH_SHORT).show();
@@ -7165,7 +5829,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             list.setAlpha(0.5f + 0.5f * fr);
             // the list header slides a little slower than the page for depth
             list.setTranslationX(offset + w + (1f - fr) * w * 0.12f);
-            AppListMotion.follow(allList, allScroll, fr, w, headers.values()); // rows glide and rise in, letters fade in
+            if (appDrawer != null) appDrawer.followPage(fr, w); // rows glide and rise in, letters fade in
             if (canvas != null && startScroll != null) {
                 // the tiles turn away and fly back in with the finger, every time
                 WpMotion.follow(canvas, startScroll.getScrollY(), startScroll.getHeight(), unit + gap, density, fa, editMode);
@@ -7218,7 +5882,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 if (p == 0) {
                     hideKeyboard();
                     if (search.length() > 0) search.setText("");
-                    allScroll.scrollTo(0, 0);
+                    if (appDrawer != null) appDrawer.resetScroll();
                 }
             }
             boolean changed = p != page;

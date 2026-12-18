@@ -2,6 +2,7 @@ package com.ludwig.metrostart
 
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ListView
 import android.widget.ScrollView
 
 /**
@@ -13,6 +14,8 @@ import android.widget.ScrollView
  * motion (no timers), so it costs nothing at rest and always lands exactly in place.
  */
 object AppListMotion {
+
+    const val LETTER_ROW_TAG = "metro_letter_row"
 
     /** Extra trail of the first visible row and per row after it, as a share of the screen width. */
     private const val FIRST = 0.03f
@@ -28,6 +31,8 @@ object AppListMotion {
     private const val LETTER_FROM = 0.45f
     private const val LETTER_STEP = 0.05f
     private const val LETTER_LAST = 0.8f
+
+    private const val CASCADE_ROWS = 10
 
     /** Search results (Dec 17): the first rows slide up and fade in one after another. */
     @JvmStatic
@@ -45,7 +50,36 @@ object AppListMotion {
         }
     }
 
-    private const val CASCADE_ROWS = 10
+    /** Fast path for virtualized [ListView]: inspects only the ~12 visible children on screen. */
+    @JvmStatic
+    fun followList(list: ListView?, fr: Float, w: Int) {
+        val l = list ?: return
+        val f = fr.coerceIn(0f, 1f)
+        val left = 1f - f
+        val rise = RISE_DP * l.resources.displayMetrics.density
+        var i = 0
+        for (k in 0 until l.childCount) {
+            val row = l.getChildAt(k) ?: continue
+            val seen = left > 0f && row.bottom > 0 && row.top < l.height
+            val letter = row.tag == LETTER_ROW_TAG
+            var tx = 0f
+            var ty = 0f
+            var a = 1f
+            if (seen) {
+                val share = (FIRST + STEP * i).coerceAtMost(MAX)
+                tx = left * w * share
+                ty = left * rise * (1f + RISE_STEP * i).coerceAtMost(RISE_MAX)
+                if (letter) {
+                    val from = (LETTER_FROM + LETTER_STEP * i).coerceAtMost(LETTER_LAST)
+                    a = ((f - from) / (1f - from)).coerceIn(0f, 1f)
+                }
+                i++
+            }
+            if (row.translationX != tx) row.translationX = tx
+            if (row.translationY != ty) row.translationY = ty
+            if (row.alpha != a) row.alpha = a
+        }
+    }
 
     @JvmStatic
     fun follow(list: ViewGroup?, scroll: ScrollView?, fr: Float, w: Int) = follow(list, scroll, fr, w, null)
@@ -63,7 +97,7 @@ object AppListMotion {
         for (k in 0 until l.childCount) {
             val row = l.getChildAt(k) ?: continue
             val seen = left > 0f && row.bottom > top && row.top < bottom
-            val letter = letters != null && letters.contains(row)
+            val letter = (letters != null && letters.contains(row)) || row.tag == LETTER_ROW_TAG
             var tx = 0f
             var ty = 0f
             var a = 1f

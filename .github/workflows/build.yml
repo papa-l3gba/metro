@@ -9,6 +9,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -24,8 +28,24 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build APK
-        run: gradle assembleRelease --no-daemon
+      - name: Prepare signing key from secrets (if configured)
+        env:
+          KEYSTORE_B64: ${{ secrets.METRO_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/metro.keystore"
+            echo "METRO_KEYSTORE_FILE=$RUNNER_TEMP/metro.keystore" >> "$GITHUB_ENV"
+          fi
+
+      - name: Run Python tool tests
+        run: python3 -m unittest discover -s tools -p "test_*.py"
+
+      - name: Run JVM unit tests & build release APK
+        env:
+          METRO_STORE_PASSWORD: ${{ secrets.METRO_STORE_PASSWORD }}
+          METRO_KEY_ALIAS: ${{ secrets.METRO_KEY_ALIAS }}
+          METRO_KEY_PASSWORD: ${{ secrets.METRO_KEY_PASSWORD }}
+        run: gradle testDebugUnitTest assembleRelease --no-daemon
 
       - name: Rename APK
         run: cp app/build/outputs/apk/release/app-release.apk "Fenêtres.apk"
@@ -44,15 +64,21 @@ jobs:
           name: Fenêtres build ${{ github.run_number }}
           files: Fenêtres.apk
 
-      - name: Remove older releases
+      - name: Prune older releases (keep latest 5 for rollback)
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           KEEP: build-${{ github.run_number }}
         run: |
+          kept=0
           gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName' |
           while read -r tag; do
-            if [ "$tag" != "$KEEP" ]; then
-              gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+            if [ "$tag" = "$KEEP" ]; then
+              kept=$((kept + 1))
+              continue
+            fi
+            kept=$((kept + 1))
+            if [ "$kept" -gt 5 ]; then
+              gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
             fi
           done

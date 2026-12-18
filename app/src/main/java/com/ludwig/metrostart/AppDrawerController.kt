@@ -1,0 +1,474 @@
+package com.ludwig.metrostart
+
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.View
+import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import android.widget.BaseAdapter
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.ScrollView
+import android.widget.TextView
+import java.util.Locale
+
+/**
+ * Virtualized A-to-Z app drawer and universal search list using [ListView] + [BaseAdapter].
+ * Replaces the old non-virtualized ScrollView + LinearLayout so cold start, background package
+ * updates, and typing in search only bind the ~12 rows visible on screen instead of inflating
+ * 300+ views synchronously on the UI thread.
+ */
+class AppDrawerController(private val act: MainActivity) {
+
+    private sealed interface RowItem {
+        class Letter(val ch: Char) : RowItem
+        class App(val entry: MainActivity.AppEntry) : RowItem
+        class SectionHeader(val text: String, val empty: Boolean = false) : RowItem
+        class Setting(val page: UniversalSearch.SettingPage) : RowItem
+        class Contact(val contact: UniversalSearch.Contact) : RowItem
+    }
+
+    private companion object {
+        const val TYPE_LETTER = 0
+        const val TYPE_APP = 1
+        const val TYPE_SECTION = 2
+        const val TYPE_SETTING = 3
+        const val TYPE_CONTACT = 4
+        const val TYPE_COUNT = 5
+    }
+
+    private val items = ArrayList<RowItem>(256)
+    private val letterPositions = HashMap<Char, Int>()
+    private val adapter = DrawerAdapter()
+
+    val listView: ListView = ListView(act).apply {
+        divider = null
+        dividerHeight = 0
+        selector = ColorDrawable(Color.TRANSPARENT)
+        cacheColorHint = Color.TRANSPARENT
+        isVerticalScrollBarEnabled = false
+        overScrollMode = View.OVER_SCROLL_NEVER
+        clipToPadding = false
+        setPadding(act.dp(16f), act.dp(2f), act.dp(16f), act.dp(40f))
+        Squish.attach(this, true)
+        this.adapter = this@AppDrawerController.adapter
+    }
+
+    fun matches(q: String): List<MainActivity.AppEntry> {
+        if (q.isEmpty()) return emptyList()
+        val prefix = ArrayList<MainActivity.AppEntry>()
+        val substring = ArrayList<MainActivity.AppEntry>()
+        for (e in act.apps) {
+            val l = e.label.lowercase(Locale.getDefault())
+            if (l.startsWith(q)) prefix.add(e)
+            else if (l.contains(q)) substring.add(e)
+        }
+        prefix.addAll(substring)
+        return prefix
+    }
+
+    fun rebuild() {
+        val q = act.query()
+        letterPositions.clear()
+        if (q.isNotEmpty()) {
+            val appMatches = matches(q)
+            val settingMatches = UniversalSearch.matchSettings(q)
+            buildSearchItems(appMatches, emptyList(), settingMatches)
+            adapter.notifyDataSetChanged()
+            listView.post { AppListMotion.cascade(listView) }
+            UniversalSearch.searchContactsAsync(act, q) { people ->
+                if (act.query() != q) return@searchContactsAsync
+                if (people.isNotEmpty()) {
+                    buildSearchItems(appMatches, people, settingMatches)
+                    adapter.notifyDataSetChanged()
+                }
+            }
+            return
+        }
+
+        UniversalSearch.cancelPendingSearch()
+        items.clear()
+        var last = 0.toChar()
+        for (e in act.apps) {
+            val ch = letterOf(e)
+            if (ch != last) {
+                last = ch
+                letterPositions[ch] = items.size
+                items.add(RowItem.Letter(ch))
+            }
+            items.add(RowItem.App(e))
+        }
+        adapter.notifyDataSetChanged()
+    }
+
+    private fun buildSearchItems(
+        apps: List<MainActivity.AppEntry>,
+        contacts: List<UniversalSearch.Contact>,
+        settings: List<UniversalSearch.SettingPage>,
+    ) {
+        items.clear()
+        if (apps.isNotEmpty()) {
+            items.add(RowItem.SectionHeader("apps"))
+            for (e in apps) items.add(RowItem.App(e))
+        }
+        if (contacts.isNotEmpty()) {
+            items.add(RowItem.SectionHeader("contacts"))
+            for (c in contacts) items.add(RowItem.Contact(c))
+        }
+        if (settings.isNotEmpty()) {
+            items.add(RowItem.SectionHeader("settings"))
+            for (s in settings) items.add(RowItem.Setting(s))
+        }
+        if (items.isEmpty()) {
+            items.add(RowItem.SectionHeader("nothing found", empty = true))
+        }
+    }
+
+    /** Recolours visible rows in place when the live theme/album accent changes. */
+    fun repaint() {
+        adapter.notifyDataSetChanged()
+    }
+
+    fun resetScroll() {
+        if (items.isNotEmpty()) {
+            listView.setSelectionFromTop(0, listView.paddingTop)
+        }
+    }
+
+    fun followPage(fr: Float, w: Int) {
+        AppListMotion.followList(listView, fr, w)
+    }
+
+    fun showJumpGrid() {
+        act.hideKeyboard()
+        val dlg = act.newOverlay()
+        val letters = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        val screenW = act.resources.displayMetrics.widthPixels
+        val per = 4
+        val g = act.dp(8f)
+        val s = (screenW - 2 * act.dp(20f) - (per - 1) * g) / per
+
+        val col = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(act.dp(20f), act.dp(20f), act.dp(20f), act.dp(20f))
+        }
+        var row: LinearLayout? = null
+        for (i in letters.indices) {
+            if (i % per == 0) {
+                row = LinearLayout(act)
+                col.addView(row)
+            }
+            val ch = letters[i]
+            val pos = letterPositions[ch]
+            val has = pos != null
+            val t = TextView(act).apply {
+                text = ch.toString().lowercase(Locale.ROOT)
+                textSize = 30f
+                typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                gravity = Gravity.BOTTOM or Gravity.START
+                setPadding(act.dp(8f), 0, 0, act.dp(4f))
+                setTextColor(if (has) Color.WHITE else 0xFF4A4A4A.toInt())
+                if (NothingLook.enabled) {
+                    setTextColor(if (has) NothingLook.RED else 0xFF4A4A4A.toInt())
+                    background = TileLook.roundSolid(
+                        if (has) 0xFF2A2A2A.toInt() else 0xFF121212.toInt(),
+                        NothingLook.r(act.dp(12f).toFloat())
+                    )
+                    NothingLook.dotsFont(this)?.let { typeface = it }
+                } else {
+                    setBackgroundColor(if (has) act.accent else 0xFF1A1A1A.toInt())
+                }
+                if (pos != null) {
+                    setOnClickListener { v ->
+                        v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        dlg.dismiss()
+                        listView.setSelectionFromTop(pos, listView.paddingTop)
+                    }
+                }
+            }
+            val lp = LinearLayout.LayoutParams(s, s)
+            lp.setMargins(0, 0, if (i % per == per - 1) 0 else g, g)
+            row?.addView(t, lp)
+            t.cameraDistance = 8000f * act.density
+            t.alpha = 0f
+            t.rotationX = -80f
+            t.animate().alpha(1f).rotationX(0f).setStartDelay(i * 8L).setDuration(190)
+                .setInterpolator(DecelerateInterpolator(1.6f)).start()
+        }
+        val sv = ScrollView(act).apply { addView(col) }
+        act.showOverlay(dlg, sv)
+    }
+
+    private fun letterOf(e: MainActivity.AppEntry): Char {
+        val ch = if (e.label.isEmpty()) '#' else e.label[0].uppercaseChar()
+        return if (ch in 'A'..'Z') ch else '#'
+    }
+
+    private class AppHolder(
+        val row: LinearLayout,
+        val box: FrameLayout,
+        val glyphImg: ImageView,
+        val glyphLetter: TextView,
+        val name: TextView,
+    )
+
+    private class ContactHolder(
+        val row: LinearLayout,
+        val box: FrameLayout,
+        val initial: TextView,
+        val photo: ImageView,
+        val name: TextView,
+    )
+
+    private class SettingHolder(
+        val row: LinearLayout,
+        val box: FrameLayout,
+        val name: TextView,
+    )
+
+    private inner class DrawerAdapter : BaseAdapter() {
+
+        override fun getCount(): Int = items.size
+
+        override fun getItem(position: Int): Any = items[position]
+
+        override fun getItemId(position: Int): Long = position.toLong()
+
+        override fun getViewTypeCount(): Int = TYPE_COUNT
+
+        override fun getItemViewType(position: Int): Int = when (items[position]) {
+            is RowItem.Letter -> TYPE_LETTER
+            is RowItem.App -> TYPE_APP
+            is RowItem.SectionHeader -> TYPE_SECTION
+            is RowItem.Setting -> TYPE_SETTING
+            is RowItem.Contact -> TYPE_CONTACT
+        }
+
+        private fun resetMotion(v: View) {
+            if (v.translationX != 0f) v.translationX = 0f
+            if (v.translationY != 0f) v.translationY = 0f
+            if (v.alpha != 1f) v.alpha = 1f
+        }
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+            return when (val item = items[position]) {
+                is RowItem.Letter -> bindLetter(item.ch, convertView)
+                is RowItem.App -> bindApp(item.entry, convertView)
+                is RowItem.SectionHeader -> bindSection(item, convertView)
+                is RowItem.Setting -> bindSetting(item.page, convertView)
+                is RowItem.Contact -> bindContact(item.contact, convertView)
+            }
+        }
+
+        private fun bindLetter(ch: Char, convertView: View?): View {
+            val row: LinearLayout
+            val box: TextView
+            if (convertView is LinearLayout && convertView.childCount == 1 && convertView.getChildAt(0) is TextView) {
+                row = convertView
+                box = row.getChildAt(0) as TextView
+            } else {
+                row = LinearLayout(act).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, act.dp(12f), 0, act.dp(4f))
+                    tag = AppListMotion.LETTER_ROW_TAG
+                }
+                box = TextView(act).apply {
+                    textSize = 28f
+                    gravity = Gravity.BOTTOM or Gravity.START
+                    setPadding(act.dp(6f), 0, 0, act.dp(2f))
+                    setOnClickListener { showJumpGrid() }
+                }
+                row.addView(box, LinearLayout.LayoutParams(act.dp(50f), act.dp(50f)))
+            }
+            resetMotion(row)
+            box.text = ch.toString().lowercase(Locale.ROOT)
+            if (NothingLook.enabled) {
+                act.nothingLetter(box)
+            } else {
+                box.setTextColor(act.accent)
+                box.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                val border = GradientDrawable().apply {
+                    setStroke(act.dp(3f), act.accent)
+                    if (act.modern || act.glass) cornerRadius = act.dp(12f).toFloat()
+                }
+                box.background = border
+            }
+            return row
+        }
+
+        private fun bindApp(e: MainActivity.AppEntry, convertView: View?): View {
+            val holder = (convertView?.tag as? AppHolder) ?: createAppHolder()
+            resetMotion(holder.row)
+            act.paintListBox(holder.box, act.listColor(e), e.key)
+            val g = act.dp(32f)
+            val bmp = act.renderGlyphBitmap(e, g, true)
+            if (bmp != null) {
+                holder.glyphImg.setImageBitmap(bmp)
+                holder.glyphImg.colorFilter = null
+                holder.glyphImg.visibility = View.VISIBLE
+                holder.glyphLetter.visibility = View.GONE
+            } else {
+                holder.glyphLetter.text = if (e.label.isEmpty()) "?" else e.label.substring(0, 1).uppercase(Locale.getDefault())
+                holder.glyphLetter.setTextColor(Color.WHITE)
+                holder.glyphLetter.setTextSize(TypedValue.COMPLEX_UNIT_PX, g * 0.8f)
+                holder.glyphLetter.visibility = View.VISIBLE
+                holder.glyphImg.visibility = View.GONE
+            }
+            holder.name.text = e.label
+            holder.row.setOnClickListener {
+                act.hideKeyboard()
+                act.launch(e, holder.box)
+            }
+            holder.row.setOnLongClickListener {
+                act.showAppMenu(e)
+                true
+            }
+            return holder.row
+        }
+
+        private fun createAppHolder(): AppHolder {
+            val row = LinearLayout(act).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, act.dp(5f), 0, act.dp(5f))
+            }
+            val box = FrameLayout(act)
+            val g = act.dp(32f)
+            val glyphImg = ImageView(act)
+            box.addView(glyphImg, FrameLayout.LayoutParams(g, g, Gravity.CENTER))
+            val glyphLetter = TextView(act).apply {
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                visibility = View.GONE
+            }
+            box.addView(glyphLetter, FrameLayout.LayoutParams(g, g, Gravity.CENTER))
+            row.addView(box, LinearLayout.LayoutParams(act.dp(50f), act.dp(50f)))
+
+            val name = TextView(act).apply {
+                setTextColor(Color.WHITE)
+                textSize = 21f
+                isSingleLine = true
+                ellipsize = TextUtils.TruncateAt.END
+                typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            }
+            val nlp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = act.dp(14f)
+            }
+            row.addView(name, nlp)
+            Tilt.attachRow(row)
+            return AppHolder(row, box, glyphImg, glyphLetter, name).also { row.tag = it }
+        }
+
+        private fun bindSection(item: RowItem.SectionHeader, convertView: View?): View {
+            val tv = (convertView as? TextView) ?: TextView(act).apply {
+                typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            }
+            resetMotion(tv)
+            tv.text = item.text
+            if (item.empty) {
+                tv.setTextColor(MainActivity.DIM_TEXT)
+                tv.textSize = 18f
+                tv.setPadding(0, act.dp(16f), 0, 0)
+            } else {
+                tv.setTextColor(NothingLook.accentOr(act.accent))
+                tv.textSize = 20f
+                tv.setPadding(0, act.dp(14f), 0, act.dp(4f))
+            }
+            return tv
+        }
+
+        private fun paintPlainBox(box: View) {
+            if (NothingLook.enabled) {
+                box.background = TileLook.roundSolid(0xFF1C1C1C.toInt(), NothingLook.r(act.dp(12f).toFloat()))
+            } else {
+                box.setBackgroundColor(act.accent)
+            }
+        }
+
+        private fun bindSetting(page: UniversalSearch.SettingPage, convertView: View?): View {
+            val holder = (convertView?.tag as? SettingHolder) ?: run {
+                val row = LinearLayout(act).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, act.dp(5f), 0, act.dp(5f))
+                }
+                val box = FrameLayout(act)
+                val icon = Icon(act, Icon.SETTINGS, 0.24f).apply { setColor(Color.WHITE) }
+                box.addView(icon, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                row.addView(box, LinearLayout.LayoutParams(act.dp(50f), act.dp(50f)))
+                val name = TextView(act).apply {
+                    setTextColor(Color.WHITE)
+                    textSize = 21f
+                    isSingleLine = true
+                    ellipsize = TextUtils.TruncateAt.END
+                    typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                }
+                row.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    leftMargin = act.dp(14f)
+                })
+                Tilt.attachRow(row)
+                SettingHolder(row, box, name).also { row.tag = it }
+            }
+            resetMotion(holder.row)
+            paintPlainBox(holder.box)
+            holder.name.text = page.label
+            holder.row.setOnClickListener {
+                act.hideKeyboard()
+                UniversalSearch.openSetting(act, page)
+            }
+            return holder.row
+        }
+
+        private fun bindContact(c: UniversalSearch.Contact, convertView: View?): View {
+            val holder = (convertView?.tag as? ContactHolder) ?: run {
+                val row = LinearLayout(act).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, act.dp(5f), 0, act.dp(5f))
+                }
+                val box = FrameLayout(act)
+                val initial = TextView(act).apply {
+                    setTextColor(Color.WHITE)
+                    textSize = 22f
+                    gravity = Gravity.CENTER
+                    typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                }
+                box.addView(initial, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                val photo = ImageView(act).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    visibility = View.GONE
+                }
+                box.addView(photo, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                row.addView(box, LinearLayout.LayoutParams(act.dp(50f), act.dp(50f)))
+                val name = TextView(act).apply {
+                    setTextColor(Color.WHITE)
+                    textSize = 21f
+                    isSingleLine = true
+                    ellipsize = TextUtils.TruncateAt.END
+                    typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                }
+                row.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    leftMargin = act.dp(14f)
+                })
+                Tilt.attachRow(row)
+                ContactHolder(row, box, initial, photo, name).also { row.tag = it }
+            }
+            resetMotion(holder.row)
+            paintPlainBox(holder.box)
+            holder.initial.text = c.name.trim().take(1).uppercase(Locale.getDefault())
+            UniversalSearch.bindContactPhoto(act, c.photo, holder.photo)
+            holder.name.text = c.name
+            holder.row.setOnClickListener {
+                act.hideKeyboard()
+                UniversalSearch.openContact(act, c)
+            }
+            return holder.row
+        }
+    }
+}

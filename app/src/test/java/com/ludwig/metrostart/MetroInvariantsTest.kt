@@ -1,0 +1,252 @@
+package com.ludwig.metrostart
+
+import android.content.SharedPreferences
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MetroInvariantsTest {
+
+    // ------------------------------------------------------------------ ServerUrl security
+
+    @Test
+    fun `public domain defaults to https and never falls back to http`() {
+        assertEquals("https://ha.example.com", ServerUrl.normalizeSaved("ha.example.com/", false))
+        assertEquals(listOf("https://photos.example.com"), ServerUrl.candidates("photos.example.com/api/", stripApiSuffix = true))
+        assertEquals(listOf("https://myhome.duckdns.org:8123"), ServerUrl.candidates("myhome.duckdns.org:8123", stripApiSuffix = false))
+    }
+
+    @Test
+    fun `private LAN and Tailscale hosts allow http fallback while explicit schemes stay fixed`() {
+        assertTrue(ServerUrl.isPrivateHost("192.168.1.42"))
+        assertTrue(ServerUrl.isPrivateHost("10.0.0.5"))
+        assertTrue(ServerUrl.isPrivateHost("172.20.1.9"))
+        assertTrue(ServerUrl.isPrivateHost("100.90.12.3")) // Tailscale CGNAT
+        assertTrue(ServerUrl.isPrivateHost("homeassistant.local"))
+        assertFalse(ServerUrl.isPrivateHost("8.8.8.8"))
+        assertFalse(ServerUrl.isPrivateHost("172.32.0.1"))
+        assertFalse(ServerUrl.isPrivateHost("photos.example.com"))
+
+        assertEquals(
+            listOf("https://192.168.1.42:2283", "http://192.168.1.42:2283"),
+            ServerUrl.candidates("192.168.1.42:2283/api", stripApiSuffix = true),
+        )
+        assertEquals("http://homeassistant.local:8123", ServerUrl.normalizeSaved("homeassistant.local:8123/", false))
+        assertEquals(listOf("https://192.168.1.42:2283"), ServerUrl.candidates("https://192.168.1.42:2283", stripApiSuffix = true))
+    }
+
+    @Test
+    fun `redirect resolution supports chained relative paths and blocks https downgrade or cross-host token leak`() {
+        val step1 = ServerUrl.resolveRedirect("https://api.github.com/repos/a/b/releases/assets/1", "/relative/step1", requireSameHost = false)
+        assertEquals("https://api.github.com/relative/step1", step1)
+        val step2 = ServerUrl.resolveRedirect(step1, "step2.apk", requireSameHost = false)
+        assertEquals("https://api.github.com/relative/step2.apk", step2)
+
+        assertThrows(SecurityException::class.java) {
+            ServerUrl.resolveRedirect("https://ha.example.com/api/states", "http://ha.example.com/api/states", requireSameHost = true)
+        }
+        assertThrows(SecurityException::class.java) {
+            ServerUrl.resolveRedirect("https://ha.example.com/api/states", "https://attacker.example.com/api/states", requireSameHost = true)
+        }
+    }
+
+    // ------------------------------------------------------------------ Backup & PrefRepair
+
+    @Test
+    fun `backup preserves StringSet and primitives while filtering secret keys`() {
+        val input = linkedMapOf<String, Any?>(
+            "pins" to "clock|w;music|w;",
+            "cols" to 6,
+            "wxAt" to 1734567890123L,
+            "wxTemp" to 21.5f,
+            "wxBad" to Float.NaN,
+            "nothing" to true,
+            "players" to linkedSetOf("com.spotify.music", "com.maxmpz.audioplayer"),
+            "lastKey" to "keep-me",
+            "sportTabKey" to "esp.1",
+            "haToken" to "super-secret-bearer",
+            "immich_key" to "super-secret-immich",
+            "custom_api_key" to "super-secret-api",
+        )
+        val json = Backup.serializePrefs(input)
+        assertFalse(json.has("haToken"))
+        assertFalse(json.has("immich_key"))
+        assertFalse(json.has("custom_api_key"))
+        assertFalse(json.has("wxBad"))
+        assertTrue(json.has("lastKey"))
+        assertTrue(json.has("sportTabKey"))
+
+        val restored = Backup.deserializePrefs(json)
+        assertEquals("clock|w;music|w;", restored["pins"])
+        assertEquals(6, restored["cols"])
+        assertEquals(1734567890123L, restored["wxAt"])
+        assertEquals(21.5f, restored["wxTemp"] as Float, 0.0001f)
+        assertEquals(true, restored["nothing"])
+        assertEquals(setOf("com.spotify.music", "com.maxmpz.audioplayer"), restored["players"])
+    }
+
+    @Test
+    fun `PrefRepair removes only wrong-typed keys and leaves valid layout and dynamic keys untouched`() {
+        val sp = FakeSharedPreferences(
+            mutableMapOf(
+                "pins" to 999, // wrong type (should be String)
+                "cols" to "six", // wrong type (should be Int)
+                "accent" to 0xFF1BA1E2.toInt(),
+                "players" to setOf("com.spotify.music"),
+                "still_clock" to true, // dynamic per-tile key not in TYPES: must survive
+                "fapps_folder:1" to "a/b\nc/d", // dynamic folder key: must survive
+            )
+        )
+        val removed = PrefRepair.repair(sp)
+        assertEquals(setOf("pins", "cols"), removed.toSet())
+        assertFalse(sp.contains("pins"))
+        assertFalse(sp.contains("cols"))
+        assertEquals(0xFF1BA1E2.toInt(), sp.all["accent"])
+        assertEquals(setOf("com.spotify.music"), sp.all["players"])
+        assertEquals(true, sp.all["still_clock"])
+        assertEquals("a/b\nc/d", sp.all["fapps_folder:1"])
+    }
+
+    // ------------------------------------------------------------------ PinRepository
+
+    @Test
+    fun `PinRepository roundtrips pins and custom ARGB colours losslessly`() {
+        val pins = listOf(
+            MainActivity.Pin("clock", 'w'),
+            MainActivity.Pin("com.spotify.music/com.spotify.music.MainActivity#10", 'm'),
+            MainActivity.Pin("widget:42", 'l'),
+            MainActivity.Pin("people", 's'),
+        )
+        val formatted = PinRepository.formatPins(pins)
+        val parsed = PinRepository.parsePins(formatted)
+        assertEquals(4, parsed.size)
+        assertEquals("com.spotify.music/com.spotify.music.MainActivity#10", parsed[1].key)
+        assertEquals('m', parsed[1].size)
+
+        val colors = linkedMapOf(
+            "clock" to 0xFFE51400.toInt(),
+            "com.spotify.music/.Main" to 0xFF1DB954.toInt(),
+        )
+        val parsedColors = PinRepository.parseColors(PinRepository.formatColors(colors))
+        assertEquals(colors, parsedColors)
+    }
+
+    // ------------------------------------------------------------------ TilePacker & FreeGrid
+
+    @Test
+    fun `TilePacker packs mixed tile sizes across 4, 6, and 8 columns without overlaps or empty middle rows`() {
+        val sizes = listOf('w', 's', 's', 'm', 's', 's', 'w', 'l', 's', 'm', 'f')
+        for (cols in listOf(4, 6, 8)) {
+            val spans = sizes.map { s -> intArrayOf(TileGrid.spanW(s, cols), TileGrid.spanH(s)) }
+            val pos = TilePacker.pack(spans, cols)
+            assertEquals(spans.size, pos.size)
+            assertNoOverlapAndAligned(spans, pos, cols)
+        }
+    }
+
+    @Test
+    fun `FreeGrid drag and resize keep all tiles in bounds and non-overlapping`() {
+        val sp = FakeSharedPreferences()
+        val cols = 6
+        val keys = listOf("clock", "a", "b", "c", "d", "music", "photos")
+        val spans = mutableListOf(
+            intArrayOf(4, 2),
+            intArrayOf(1, 1),
+            intArrayOf(1, 1),
+            intArrayOf(1, 1),
+            intArrayOf(1, 1),
+            intArrayOf(6, 2),
+            intArrayOf(2, 2),
+        )
+        val initial = FreeGrid.layout(sp, keys, spans, cols)
+        assertNoOverlapAndAligned(spans, initial, cols)
+
+        // Drag "photos" onto row 0, col 0 (where "clock" sits)
+        FreeGrid.beginDrag()
+        FreeGrid.dragTo(keys, spans, cols, "photos", 0, 0)
+        FreeGrid.endDrag()
+        val afterDrag = FreeGrid.layout(sp, keys, spans, cols)
+        assertArrayEquals(intArrayOf(0, 0), afterDrag[keys.indexOf("photos")])
+        assertNoOverlapAndAligned(spans, afterDrag, cols)
+
+        // Resize "photos" to large 4x4 anchored in place
+        spans[keys.indexOf("photos")] = intArrayOf(4, 4)
+        FreeGrid.anchorNext("photos")
+        val afterResize = FreeGrid.layout(sp, keys, spans, cols)
+        assertNoOverlapAndAligned(spans, afterResize, cols)
+    }
+
+    private fun assertNoOverlapAndAligned(spans: List<IntArray>, pos: List<IntArray>, cols: Int) {
+        val maxRow = pos.indices.maxOf { i -> pos[i][0] + spans[i][1] }
+        val grid = Array(maxRow) { IntArray(cols) { -1 } }
+        for (i in spans.indices) {
+            val r = pos[i][0]
+            val c = pos[i][1]
+            val w = spans[i][0].coerceAtMost(cols)
+            val h = spans[i][1]
+            assertTrue("row >= 0", r >= 0)
+            assertTrue("col in bounds: c=$c w=$w cols=$cols", c >= 0 && c + w <= cols)
+            if (w >= 2 || h >= 2) {
+                assertEquals("big tile row snapped to 2x2 grid", 0, r % 2)
+                assertEquals("big tile col snapped to 2x2 grid", 0, c % 2)
+            }
+            for (rr in r until r + h) {
+                for (cc in c until c + w) {
+                    assertEquals("overlap at ($rr, $cc)", -1, grid[rr][cc])
+                    grid[rr][cc] = i
+                }
+            }
+        }
+        for (rr in 0 until maxRow) {
+            assertTrue("row $rr should not be completely empty", grid[rr].any { it != -1 })
+        }
+    }
+
+    private class FakeSharedPreferences(
+        private val data: MutableMap<String, Any?> = LinkedHashMap()
+    ) : SharedPreferences {
+        override fun getAll(): MutableMap<String, *> = LinkedHashMap(data)
+        override fun getString(key: String?, defValue: String?): String? = (data[key] as? String) ?: defValue
+        @Suppress("UNCHECKED_CAST")
+        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
+            (data[key] as? Set<String>)?.toMutableSet() ?: defValues
+        override fun getInt(key: String?, defValue: Int): Int = (data[key] as? Int) ?: defValue
+        override fun getLong(key: String?, defValue: Long): Long = (data[key] as? Long) ?: defValue
+        override fun getFloat(key: String?, defValue: Float): Float = (data[key] as? Float) ?: defValue
+        override fun getBoolean(key: String?, defValue: Boolean): Boolean = (data[key] as? Boolean) ?: defValue
+        override fun contains(key: String?): Boolean = data.containsKey(key)
+        override fun edit(): SharedPreferences.Editor = EditorImpl()
+        override fun registerOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun unregisterOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+
+        private inner class EditorImpl : SharedPreferences.Editor {
+            private val staged = LinkedHashMap<String, Any?>()
+            private val removals = HashSet<String>()
+            private var clearAll = false
+
+            override fun putString(key: String, value: String?): SharedPreferences.Editor = apply { staged[key] = value }
+            override fun putStringSet(key: String, values: MutableSet<String>?): SharedPreferences.Editor =
+                apply { staged[key] = values?.toSet() }
+            override fun putInt(key: String, value: Int): SharedPreferences.Editor = apply { staged[key] = value }
+            override fun putLong(key: String, value: Long): SharedPreferences.Editor = apply { staged[key] = value }
+            override fun putFloat(key: String, value: Float): SharedPreferences.Editor = apply { staged[key] = value }
+            override fun putBoolean(key: String, value: Boolean): SharedPreferences.Editor = apply { staged[key] = value }
+            override fun remove(key: String): SharedPreferences.Editor = apply { removals.add(key); staged.remove(key) }
+            override fun clear(): SharedPreferences.Editor = apply { clearAll = true; staged.clear(); removals.clear() }
+            override fun commit(): Boolean {
+                if (clearAll) data.clear()
+                for (k in removals) data.remove(k)
+                for ((k, v) in staged) {
+                    if (v == null) data.remove(k) else data[k] = v
+                }
+                return true
+            }
+            override fun apply() {
+                commit()
+            }
+        }
+    }
+}

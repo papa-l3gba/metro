@@ -2,6 +2,7 @@ package com.ludwig.metrostart;
 
 import android.app.Notification;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Looper;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
@@ -14,6 +15,9 @@ import java.util.Map;
  * for the now playing tile, and count unread notifications per app for the
  * tile badges. Live tiles also show the newest message per app (NotifStore keeps only the
  * sender and one line of text, never media, ongoing or secret notifications).
+ *
+ * Bursts of notification updates are coalesced with a short debounce on a background
+ * worker thread, and ongoing download/progress ticks are skipped early.
  */
 public class MediaListener extends NotificationListenerService {
 
@@ -21,11 +25,32 @@ public class MediaListener extends NotificationListenerService {
         void onCountsChanged();
     }
 
+    private static final long DEBOUNCE_MS = 120L;
+
     static final Map<String, Integer> counts = new HashMap<>();
-    static CountsListener listener;
+    static volatile CountsListener listener;
     /** Called when a player's media notification changes (the music card re-reads it). */
-    static Runnable musicListener;
+    static volatile Runnable musicListener;
     private static final Handler main = new Handler(Looper.getMainLooper());
+
+    private HandlerThread workerThread;
+    private Handler worker;
+    private final Runnable recountTask = this::recountNow;
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        workerThread = new HandlerThread("metro-notifs");
+        workerThread.start();
+        worker = new Handler(workerThread.getLooper());
+    }
+
+    @Override
+    public void onDestroy() {
+        if (worker != null) worker.removeCallbacksAndMessages(null);
+        if (workerThread != null) workerThread.quitSafely();
+        super.onDestroy();
+    }
 
     @Override
     public void onListenerConnected() {
@@ -34,11 +59,12 @@ public class MediaListener extends NotificationListenerService {
             MediaNotif.attach(this);
         } catch (Exception ignored) {
         }
-        recount();
+        scheduleRecount(0L);
     }
 
     @Override
     public void onListenerDisconnected() {
+        if (worker != null) worker.removeCallbacks(recountTask);
         NotifStore.attach(null);
         try {
             MediaNotif.attach(null);
@@ -53,15 +79,36 @@ public class MediaListener extends NotificationListenerService {
 
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
-        recount();
+        if (isIgnoredProgressTick(sbn)) return;
+        scheduleRecount(DEBOUNCE_MS);
     }
 
     @Override
     public void onNotificationRemoved(StatusBarNotification sbn) {
-        recount();
+        scheduleRecount(DEBOUNCE_MS);
     }
 
-    private void recount() {
+    /** Ongoing progress bars (downloads, file copies) fire many times a second and never show on tiles. */
+    static boolean isIgnoredProgressTick(StatusBarNotification sbn) {
+        if (sbn == null || !sbn.isOngoing()) return false;
+        Notification n = sbn.getNotification();
+        if (n == null) return false;
+        if (!Notification.CATEGORY_PROGRESS.equals(n.category)) return false;
+        return n.extras == null || !n.extras.containsKey(Notification.EXTRA_MEDIA_SESSION);
+    }
+
+    private void scheduleRecount(long delayMs) {
+        Handler h = worker;
+        if (h == null) {
+            recountNow();
+            return;
+        }
+        h.removeCallbacks(recountTask);
+        if (delayMs <= 0L) h.post(recountTask);
+        else h.postDelayed(recountTask, delayMs);
+    }
+
+    private void recountNow() {
         StatusBarNotification[] all;
         try {
             all = getActiveNotifications();
@@ -93,14 +140,16 @@ public class MediaListener extends NotificationListenerService {
         } catch (Exception ignored) {
         }
         if (music) main.post(() -> {
-            if (musicListener != null) musicListener.run();
+            Runnable ml = musicListener;
+            if (ml != null) ml.run();
         });
         notifyChanged();
     }
 
     private static void notifyChanged() {
         main.post(() -> {
-            if (listener != null) listener.onCountsChanged();
+            CountsListener l = listener;
+            if (l != null) l.onCountsChanged();
         });
     }
 

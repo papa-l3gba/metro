@@ -199,8 +199,9 @@ final class Updater {
             String next = c.getHeaderField("Location");
             c.disconnect();
             if (code / 100 != 3 || next == null) throw new Exception("download answered " + code);
-            c = open(new URL(new URL(url), next).toString(), "application/octet-stream");
-            url = next;
+            String resolved = ServerUrl.resolveRedirect(url, next, false);
+            c = open(resolved, "application/octet-stream");
+            url = resolved;
         }
         throw new Exception("too many redirects");
     }

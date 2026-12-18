@@ -82,27 +82,22 @@ object HaControls {
 
     // ------------------------------------------------------------------ network
 
-    private fun request(c: Context, method: String, path: String, body: String?): String? {
-        var con: HttpURLConnection? = null
-        return try {
-            val conn = URL(HomeAssistant.url(c) + path).openConnection() as HttpURLConnection
-            con = conn
-            conn.connectTimeout = 6000
-            conn.readTimeout = 10000
-            conn.requestMethod = method
-            conn.setRequestProperty("Authorization", "Bearer " + HomeAssistant.token(c))
-            conn.setRequestProperty("Content-Type", "application/json")
-            if (body != null) {
-                conn.doOutput = true
-                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-            }
-            if (conn.responseCode !in 200..299) null
-            else conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-        } catch (e: Exception) {
-            null
-        } finally {
-            con?.disconnect()
-        }
+    private fun request(c: Context, method: String, path: String, body: String?): String? = try {
+        val headers = mapOf(
+            "Authorization" to "Bearer " + HomeAssistant.token(c),
+            "Content-Type" to "application/json",
+        )
+        val (code, bytes) = ServerUrl.executeAuth(
+            HomeAssistant.url(c) + path,
+            method,
+            6000,
+            10000,
+            headers,
+            body?.toByteArray(Charsets.UTF_8),
+        )
+        if (code in 200..299 && bytes != null) bytes.toString(Charsets.UTF_8) else null
+    } catch (e: Exception) {
+        null
     }
 
     private fun isOn(kind: Kind, state: String) = when (kind) {

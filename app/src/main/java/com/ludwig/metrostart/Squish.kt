@@ -19,11 +19,11 @@ object Squish {
     private const val STIFF_DP = 1400f
 
     /**
-     * Watches [scroll]. [top] = the top end squishes too (off on Start, where pulling down at the
-     * top opens the notification shade).
+     * Watches [scroll] (a ScrollView or a virtualized ListView). [top] = the top end squishes too
+     * (off on Start, where pulling down at the top opens the notification shade).
      */
     @JvmStatic
-    fun attach(scroll: ScrollView, top: Boolean) {
+    fun attach(scroll: View, top: Boolean) {
         scroll.setOnTouchListener(Watcher(top))
     }
 
@@ -32,8 +32,7 @@ object Squish {
         private var pull = 0f // > 0 pulling past the bottom, < 0 past the top
 
         override fun onTouch(v: View, e: MotionEvent): Boolean {
-            val sv = v as? ScrollView ?: return false
-            val content = sv.getChildAt(0) ?: return false
+            val content = (v as? ScrollView)?.getChildAt(0) ?: v
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     lastY = e.rawY
@@ -47,14 +46,14 @@ object Squish {
                     }
                     val dy = lastY - y // > 0 finger going up = scrolling down the list
                     lastY = y
-                    val atBottom = !sv.canScrollVertically(1)
-                    val atTop = !sv.canScrollVertically(-1)
+                    val atBottom = !v.canScrollVertically(1)
+                    val atTop = !v.canScrollVertically(-1)
                     pull = when {
                         pull > 0f || (pull == 0f && dy > 0f && atBottom) -> (pull + dy).coerceAtLeast(0f)
                         top && (pull < 0f || (pull == 0f && dy < 0f && atTop)) -> (pull + dy).coerceAtMost(0f)
                         else -> 0f
                     }
-                    apply(sv, content, pull)
+                    apply(v, content, pull)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     lastY = Float.NaN
@@ -68,17 +67,21 @@ object Squish {
             return false
         }
 
-        private fun apply(sv: ScrollView, content: View, p: Float) {
+        private fun apply(container: View, content: View, p: Float) {
             if (p == 0f) {
                 if (content.scaleY != 1f) content.scaleY = 1f
                 return
             }
             content.animate().cancel()
-            val stiff = STIFF_DP * sv.resources.displayMetrics.density
+            val stiff = STIFF_DP * container.resources.displayMetrics.density
             val raw = kotlin.math.abs(p) / stiff
             val s = MAX * (raw / (raw + 0.15f)) * 1.15f // eases into the limit, never past it
             // squeeze toward the far end: pulling at the bottom, the bottom edge stays put
-            content.pivotY = if (p > 0f) (sv.scrollY + sv.height).toFloat() else sv.scrollY.toFloat()
+            if (container is ScrollView && content !== container) {
+                content.pivotY = if (p > 0f) (container.scrollY + container.height).toFloat() else container.scrollY.toFloat()
+            } else {
+                content.pivotY = if (p > 0f) content.height.toFloat() else 0f
+            }
             content.scaleY = 1f - s.coerceAtMost(MAX)
         }
     }

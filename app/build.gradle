@@ -7,6 +7,19 @@ plugins {
 // and installs straight over the previous one.
 def buildNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
 
+def envOr(String name, String fallback) {
+    def v = System.getenv(name)
+    return (v != null && !v.trim().isEmpty()) ? v.trim() : fallback
+}
+
+def envKeystore = envOr('METRO_KEYSTORE_FILE', '')
+def keystoreFile = (!envKeystore.isEmpty() && file(envKeystore).exists())
+        ? file(envKeystore)
+        : rootProject.file('metro.keystore')
+def keystorePass = envOr('METRO_STORE_PASSWORD', 'metrolauncher')
+def keystoreAlias = envOr('METRO_KEY_ALIAS', 'metro')
+def keystoreKeyPass = envOr('METRO_KEY_PASSWORD', keystorePass)
+
 android {
     namespace 'com.ludwig.metrostart'
     compileSdk 34
@@ -19,15 +32,15 @@ android {
         versionName "2.${buildNumber}"
     }
 
-    // One fixed key for every build. Without it each CI runner signs with a fresh
-    // debug key and Android refuses to update the installed app.
-    // This is a personal sideloaded launcher, so the key lives in the repo.
+    // Supports GitHub Secrets (METRO_KEYSTORE_FILE / METRO_STORE_PASSWORD / METRO_KEY_ALIAS /
+    // METRO_KEY_PASSWORD) when configured, falling back to metro.keystore so every CI build
+    // signs with the same certificate and updates cleanly in place over installed builds.
     signingConfigs {
         metro {
-            storeFile rootProject.file('metro.keystore')
-            storePassword 'metrolauncher'
-            keyAlias 'metro'
-            keyPassword 'metrolauncher'
+            storeFile keystoreFile
+            storePassword keystorePass
+            keyAlias keystoreAlias
+            keyPassword keystoreKeyPass
         }
     }
 
@@ -36,9 +49,15 @@ android {
             signingConfig signingConfigs.metro
         }
         release {
-            minifyEnabled false
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             signingConfig signingConfigs.metro
         }
+    }
+
+    testOptions {
+        unitTests.returnDefaultValues = true
     }
 
     compileOptions {
@@ -56,4 +75,7 @@ android {
 dependencies {
     // brand colour from an app's icon (TileColors)
     implementation 'androidx.palette:palette:1.0.0'
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20231013'
 }

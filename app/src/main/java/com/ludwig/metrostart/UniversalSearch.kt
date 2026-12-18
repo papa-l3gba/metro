@@ -2,7 +2,10 @@ package com.ludwig.metrostart
 
 import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
@@ -11,6 +14,7 @@ import android.os.Looper
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.text.TextUtils
+import android.util.LruCache
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -24,12 +28,13 @@ import java.util.concurrent.Executors
 /**
  * Extra results for the app list search: contacts and Android settings pages, shown under the
  * apps in their own groups. Contacts access is asked for the first time a search is typed.
+ * Contact photos are decoded asynchronously off the UI thread and cached in an LruCache.
  */
 object UniversalSearch {
 
-    private class SettingPage(val label: String, val action: String, val words: String)
+    class SettingPage(val label: String, val action: String, val words: String)
 
-    private class Contact(val id: Long, val lookup: String, val name: String, val photo: String?)
+    class Contact(val id: Long, val lookup: String, val name: String, val photo: String?)
 
     private val pages = listOf(
         SettingPage("wi-fi", Settings.ACTION_WIFI_SETTINGS, "wifi wlan internet network réseau"),
@@ -63,34 +68,37 @@ object UniversalSearch {
     )
 
     private val loader = Executors.newSingleThreadExecutor()
+    private val photoPool = Executors.newFixedThreadPool(2)
     private val main = Handler(Looper.getMainLooper())
+    private val photoCache = object : LruCache<String, Bitmap>(2 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
 
     /** Bumped on every search so late contact results for an older query are dropped. */
+    @Volatile
     private var generation = 0
 
-    /** Adds the contacts and settings groups under the app results already in [list]. */
     @JvmStatic
-    fun fill(act: MainActivity, list: LinearLayout, query: String, appCount: Int) {
+    fun trim() = photoCache.evictAll()
+
+    @JvmStatic
+    fun matchSettings(query: String): List<SettingPage> {
+        val q = query.lowercase(Locale.getDefault())
+        if (q.isEmpty()) return emptyList()
+        return pages.filter { matches(it, q) }
+    }
+
+    @JvmStatic
+    fun searchContactsAsync(act: MainActivity, query: String, onDone: (List<Contact>) -> Unit) {
         val gen = ++generation
         val q = query.lowercase(Locale.getDefault())
-        val found = pages.filter { matches(it, q) }
-
-        if (appCount > 0) list.addView(header(act, "apps"), 0)
-
-        // contacts arrive in the background, into their own slot so the order stays apps, contacts, settings
-        val contactSlot = LinearLayout(act)
-        contactSlot.orientation = LinearLayout.VERTICAL
-        list.addView(contactSlot)
-
-        if (found.isNotEmpty()) {
-            list.addView(header(act, "settings"))
-            for (p in found) list.addView(settingRow(act, p))
+        if (q.isEmpty()) {
+            onDone(emptyList())
+            return
         }
-        val none = if (appCount == 0 && found.isEmpty()) emptyNote(act) else null
-        none?.let { list.addView(it) }
-
         if (!PeopleTile.allowed(act)) {
             askOnce(act)
+            onDone(emptyList())
             return
         }
         val app = act.applicationContext
@@ -101,11 +109,76 @@ object UniversalSearch {
                 emptyList()
             }
             main.post {
-                if (gen != generation || people.isEmpty()) return@post
-                none?.let { list.removeView(it) }
-                contactSlot.addView(header(act, "contacts"))
-                for (c in people) contactSlot.addView(contactRow(act, c))
+                if (gen != generation) return@post
+                onDone(people)
             }
+        }
+    }
+
+    @JvmStatic
+    fun cancelPendingSearch() {
+        generation++
+    }
+
+    @JvmStatic
+    fun bindContactPhoto(ctx: Context, uriStr: String?, img: ImageView) {
+        img.tag = uriStr
+        if (uriStr.isNullOrEmpty()) {
+            img.setImageDrawable(null)
+            img.visibility = View.GONE
+            return
+        }
+        val cached = photoCache.get(uriStr)
+        if (cached != null) {
+            img.setImageBitmap(cached)
+            img.visibility = View.VISIBLE
+            return
+        }
+        img.setImageDrawable(null)
+        img.visibility = View.GONE
+        val app = ctx.applicationContext
+        photoPool.execute {
+            val bmp = runCatching {
+                app.contentResolver.openInputStream(Uri.parse(uriStr))?.use { BitmapFactory.decodeStream(it) }
+            }.getOrNull()
+            if (bmp != null) photoCache.put(uriStr, bmp)
+            main.post {
+                if (img.tag == uriStr && bmp != null) {
+                    img.setImageBitmap(bmp)
+                    img.visibility = View.VISIBLE
+                }
+            }
+        }
+    }
+
+    @JvmStatic
+    fun openSetting(act: MainActivity, p: SettingPage) {
+        start(act, Intent(p.action))
+    }
+
+    @JvmStatic
+    fun openContact(act: MainActivity, c: Contact) {
+        start(act, Intent(Intent.ACTION_VIEW, ContactsContract.Contacts.getLookupUri(c.id, c.lookup)))
+    }
+
+    /** Legacy LinearLayout helper preserved for compatibility. */
+    @JvmStatic
+    fun fill(act: MainActivity, list: LinearLayout, query: String, appCount: Int) {
+        val found = matchSettings(query)
+        if (appCount > 0) list.addView(header(act, "apps"), 0)
+        val contactSlot = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+        list.addView(contactSlot)
+        if (found.isNotEmpty()) {
+            list.addView(header(act, "settings"))
+            for (p in found) list.addView(settingRow(act, p))
+        }
+        val none = if (appCount == 0 && found.isEmpty()) emptyNote(act) else null
+        none?.let { list.addView(it) }
+        searchContactsAsync(act, query) { people ->
+            if (people.isEmpty()) return@searchContactsAsync
+            none?.let { list.removeView(it) }
+            contactSlot.addView(header(act, "contacts"))
+            for (c in people) contactSlot.addView(contactRow(act, c))
         }
     }
 
@@ -122,7 +195,7 @@ object UniversalSearch {
         return p.words.split(' ').any { it.startsWith(q) } || (q.length >= 3 && p.words.contains(q))
     }
 
-    private fun queryContacts(ctx: android.content.Context, q: String): List<Contact> {
+    private fun queryContacts(ctx: Context, q: String): List<Contact> {
         val out = ArrayList<Contact>()
         if (q.isEmpty()) return out
         val name = ContactsContract.Contacts.DISPLAY_NAME_PRIMARY
@@ -144,7 +217,6 @@ object UniversalSearch {
                 out.add(Contact(c.getLong(0), lookup, n, c.getString(3)))
             }
         }
-        // names that start with the query first, then words that start with it, then the rest
         return out.sortedBy {
             val l = it.name.lowercase(Locale.getDefault())
             when {
@@ -158,14 +230,13 @@ object UniversalSearch {
     private fun header(act: MainActivity, text: String): View {
         val t = TextView(act)
         t.text = text
-        t.setTextColor(NothingLook.accentOr(act.accent)) // nothing style: red headers
+        t.setTextColor(NothingLook.accentOr(act.accent))
         t.textSize = 20f
         t.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
         t.setPadding(0, act.dp(14f), 0, act.dp(4f))
         return t
     }
 
-    /** Accent square, or the nothing style's grey one (like the app list's boxes). */
     private fun plainBox(act: MainActivity, box: View) {
         if (NothingLook.enabled) box.background = TileLook.roundSolid(0xFF1C1C1C.toInt(), NothingLook.r(act.dp(12f).toFloat()))
         else box.setBackgroundColor(act.accent)
@@ -204,11 +275,11 @@ object UniversalSearch {
 
     private fun settingRow(act: MainActivity, p: SettingPage): View {
         val box = FrameLayout(act)
-        plainBox(act, box) // the Settings app tile is a system app, so accent coloured
+        plainBox(act, box)
         val icon = Icon(act, Icon.SETTINGS, 0.24f)
         icon.setColor(Color.WHITE)
-        box.addView(icon, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        return row(act, p.label, box) { start(act, Intent(p.action)) }
+        box.addView(icon, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        return row(act, p.label, box) { openSetting(act, p) }
     }
 
     private fun contactRow(act: MainActivity, c: Contact): View {
@@ -220,20 +291,11 @@ object UniversalSearch {
         initial.textSize = 22f
         initial.gravity = Gravity.CENTER
         initial.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-        box.addView(initial, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        c.photo?.let { uri ->
-            val img = ImageView(act)
-            img.scaleType = ImageView.ScaleType.CENTER_CROP
-            try {
-                img.setImageURI(Uri.parse(uri))
-                box.addView(img, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            } catch (e: Exception) {
-                // keep the initial
-            }
-        }
-        return row(act, c.name, box) {
-            start(act, Intent(Intent.ACTION_VIEW, ContactsContract.Contacts.getLookupUri(c.id, c.lookup)))
-        }
+        box.addView(initial, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        val img = ImageView(act).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        box.addView(img, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        bindContactPhoto(act, c.photo, img)
+        return row(act, c.name, box) { openContact(act, c) }
     }
 
     private fun start(act: MainActivity, i: Intent) {

@@ -85,11 +85,17 @@ final class IconPack {
         }
     }
 
-    /** The pack's icon for "pkg/cls", or null when the pack doesn't theme that app. */
-    Drawable icon(String pkgName, String cls) {
+    /** Drawable resource name in this pack for "pkg/cls", or null when unthemed. */
+    String drawableNameFor(String pkgName, String cls) {
         String name = map.get(pkgName + "/" + cls);
         if (name == null && cls.startsWith(pkgName)) name = map.get(pkgName + "/" + cls.substring(pkgName.length()));
         if (name == null) name = byPkg.get(pkgName); // same app, launcher activity renamed since the pack was made
+        return name;
+    }
+
+    /** The pack's icon for "pkg/cls", or null when the pack doesn't theme that app. */
+    Drawable icon(String pkgName, String cls) {
+        String name = drawableNameFor(pkgName, cls);
         if (name == null) return null;
         try {
             int id = res.getIdentifier(name, "drawable", pkg);
