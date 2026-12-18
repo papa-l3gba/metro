@@ -452,6 +452,15 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         safeMode = CrashGuard.beginStart(this);
         sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         PrefRepair.repair(sp);
+        // fresh install (or cleared data): Nothing dark is the default tile style (Ludwig).
+        // Only when nothing was ever saved: no layout and no style pick, so updates keep their style.
+        CrashGuard.safe("default style", () -> {
+            if (!sp.contains("pins") && !sp.contains("nothing") && !sp.contains("glass")
+                    && !sp.contains("modern") && !sp.contains("windowTiles")) {
+                sp.edit().putBoolean("nothing", true).putBoolean("nothingLight", false)
+                        .putBoolean("nothingSquare", false).apply();
+            }
+        });
         density = getResources().getDisplayMetrics().density;
         slop = ViewConfiguration.get(this).getScaledTouchSlop();
         MaterialYou.INSTANCE.sync(this, sp, PALETTE[5]);
