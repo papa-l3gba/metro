@@ -3537,6 +3537,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             if (!editMode) {
                 v.setScaleX(1f);
                 v.setScaleY(1f);
+                WpMotion.rest(v); // centred pivot and no picture layer left from a cut-off turn
             }
         }
     }

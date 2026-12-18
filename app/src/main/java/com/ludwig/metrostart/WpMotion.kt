@@ -77,7 +77,7 @@ object WpMotion {
             hinge(v, density)
             v.animate().rotationY(OUT_DEG).alpha(0f).scaleX(1f).scaleY(1f)
                 .setStartDelay(delayFor(v, scrollY, cell)).setDuration(OUT_MS)
-                .setInterpolator(OUT_EASE).start()
+                .setInterpolator(OUT_EASE).withLayer().start()
         }
     }
 
@@ -105,6 +105,7 @@ object WpMotion {
             v.animate().rotationY(0f).alpha(1f).scaleX(1f).scaleY(1f)
                 .setStartDelay(delayFor(v, scrollY, cell)).setDuration(IN_MS)
                 .setInterpolator(IN_EASE)
+                .withLayer() // the tile turns as one picture: its numbers and words never shimmer
                 .withEndAction {
                     v.scaleX = 1f
                     v.scaleY = 1f
@@ -141,6 +142,7 @@ object WpMotion {
             if (!on) {
                 if (v.rotationY != 0f) v.rotationY = 0f
                 if (v.pivotX != v.width / 2f) rest(v)
+                flat(v)
                 continue
             }
             val top = v.translationY - scrollY
@@ -149,14 +151,23 @@ object WpMotion {
                 v.animate().cancel()
                 hinge(v, density)
             }
+            // while it turns, the tile is drawn once and turned as a picture, so the text on it
+            // doesn't redraw at every angle (that made numbers and words flicker, Dec 18)
+            if (v.layerType != View.LAYER_TYPE_HARDWARE) v.setLayerType(View.LAYER_TYPE_HARDWARE, null)
             val row = (top / cell.coerceAtLeast(1)).toInt().coerceAtLeast(0)
             v.rotationY = (a * SWIPE_DEG * (1f + SWIPE_ROW_EXTRA * row)).coerceAtMost(SWIPE_MAX_DEG)
         }
     }
 
+    /** The tile is back to normal drawing (no picture layer left behind). */
+    private fun flat(v: View) {
+        if (v.layerType == View.LAYER_TYPE_HARDWARE) v.setLayerType(View.LAYER_TYPE_NONE, null)
+    }
+
     /** Puts a tile back flat, centred pivot, fully visible. */
     @JvmStatic
     fun rest(v: View) {
+        flat(v)
         v.rotationY = 0f
         v.rotationX = 0f
         v.alpha = 1f
