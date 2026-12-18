@@ -518,7 +518,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (safeMode) Toast.makeText(this, "Fenêtres opened in safe mode after a crash. Settings > last error", Toast.LENGTH_LONG).show();
 
         appCatalogHandle = AppCatalog.observe(this);
-        syncBackCallback();
     }
 
     @Override
@@ -527,8 +526,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         resumed = true;
         CrashGuard.safe("wake tiles", Wake::resumed); // tile timers that slept while Start was hidden start again
         if (root != null) root.post(CrashGuard::onFirstFrameDrawn);
-        // running steadily for 2.5 seconds means this start didn't crash
-        handler.postDelayed(() -> CrashGuard.markStable(this, safeMode), 2500);
+        // running steadily for 8 seconds means this start didn't crash
+        handler.postDelayed(() -> CrashGuard.markStable(this, safeMode), 8000);
         if (safeMode) return;
         CrashGuard.safe("resume", this::resumeStart);
         CrashGuard.safe("resume music", () -> {
