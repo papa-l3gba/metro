@@ -20,9 +20,8 @@ object PinRepository {
             if (i <= 0 || i + 1 >= part.length) continue
             val key = part.substring(0, i)
             val size = part[i + 1]
-            if (size in VALID_SIZES) {
-                out.add(MainActivity.Pin(key, size))
-            }
+            // never drop a saved tile: an unknown size becomes a medium tile
+            out.add(MainActivity.Pin(key, if (size in VALID_SIZES) size else 'm'))
         }
         return out
     }

@@ -134,6 +134,14 @@ class MetroInvariantsTest {
         assertEquals(colors, parsedColors)
     }
 
+    @Test
+    fun `PinRepository never drops a saved tile with an unknown size`() {
+        val parsed = PinRepository.parsePins("clock|w;com.app/.Main|z;people|s;")
+        assertEquals(3, parsed.size)
+        assertEquals("com.app/.Main", parsed[1].key)
+        assertEquals('m', parsed[1].size)
+    }
+
     // ------------------------------------------------------------------ TilePacker & FreeGrid
 
     @Test

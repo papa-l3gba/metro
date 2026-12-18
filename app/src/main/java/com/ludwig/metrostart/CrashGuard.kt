@@ -39,7 +39,6 @@ object CrashGuard {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             record("crash", e)
-            bumpCrashCount(appCtx)
             previous?.uncaughtException(t, e)
         }
         // Main thread: an exception in a posted callback (a tile refresh, an animation, a
@@ -53,7 +52,6 @@ object CrashGuard {
                     // starting the screen itself failed, or traversal/callbacks keep failing: let Android handle it
                     if (fatal(e) || tooMany()) {
                         record("fatal", e)
-                        bumpCrashCount(appCtx)
                         throw e
                     }
                     record("caught", e)
@@ -105,14 +103,6 @@ object CrashGuard {
 
     private const val STATE = "crashguard"
     private const val STARTS = "unfinishedStarts"
-
-    private fun bumpCrashCount(ctx: Context) {
-        runCatching {
-            val st = ctx.getSharedPreferences(STATE, Context.MODE_PRIVATE)
-            val n = st.getInt(STARTS, 0)
-            st.edit().putInt(STARTS, n + 1).commit()
-        }
-    }
 
     /**
      * Call at the very start of the home screen. Counts starts that never drew a frame or crashed
