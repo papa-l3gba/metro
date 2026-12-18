@@ -483,19 +483,22 @@ object YtSubs {
             img.scaleType = ImageView.ScaleType.CENTER_CROP
             addView(img, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
             val fade = View(ctx)
-            fade.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x00000000, 0x00000000, 0x1A000000, 0x55000000))
+            // a deep fade only behind the words: the top of the picture stays clear, the title
+            // always reads, even on thumbnails full of their own big text (Ludwig, Dec 18)
+            fade.background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0x00000000, 0x00000000, 0x66000000, 0xB3000000.toInt(), 0xE0000000.toInt())
+            )
             addView(fade, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
             val col = LinearLayout(ctx)
             col.orientation = LinearLayout.VERTICAL
             col.setPadding(dp(10), dp(6), dp(10), dp(7))
-            // a solid dark band under the words, so they read on any thumbnail
-            col.setBackgroundColor(0x2E000000) // very light, the picture shows through (Ludwig: more transparent)
             val big = size == 'w' || size == 'l' || size == 'f'
             title.setTextColor(Color.WHITE)
             title.textSize = if (big) 14f else 12f
             title.ellipsize = TextUtils.TruncateAt.END
-            title.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-            title.setShadowLayer(6f, 0f, 1f, 0xCC000000.toInt())
+            title.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            title.setShadowLayer(8f, 0f, 1f, 0xFF000000.toInt())
             title.maxLines = 3
             col.addView(title)
             sub.setTextColor(0xCCFFFFFF.toInt())
@@ -509,18 +512,41 @@ object YtSubs {
                 col.visibility = View.GONE
                 fade.visibility = View.GONE
             }
-            // Windows Phone round play button, top right: plays the video shown (Ludwig: tap = the app)
-            val bs = dp(if (big) 34 else 28)
-            val play = Icon(ctx, Icon.PLAY, RoundIcon.PAD)
-            // the play button takes the accent colour in every style (Ludwig: blue, his accent)
+            // play button, top right: a solid accent circle with a white glyph and a soft shadow,
+            // so it stands out on any thumbnail and is easy to hit (Ludwig, Dec 18: hard to see)
+            val bs = dp(if (big) 44 else 34)
+            val play = Icon(ctx, Icon.PLAY, 0.28f)
             runCatching {
-                play.setColor(accent)
-                RoundIcon.ring(play, accent)
+                val dark = Color.luminance(accent) > 0.6f
+                play.setColor(if (dark) Color.BLACK else Color.WHITE)
+                play.background = solidDot(accent)
+                play.elevation = dp(4).toFloat()
+                play.isClickable = true
             }.onFailure { RoundIcon.ring(play) }
             play.contentDescription = "play this video"
             play.setOnClickListener { onPlay() }
             play.setOnLongClickListener { onHold() }
-            addView(play, LayoutParams(bs, bs, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(6), dp(6), 0) })
+            addView(play, LayoutParams(bs, bs, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(8), dp(8), 0) })
+            // a bigger touch area than the circle itself, so a near miss still plays
+            play.addOnLayoutChangeListener { b, _, _, _, _, _, _, _, _ ->
+                runCatching {
+                    val r = android.graphics.Rect()
+                    b.getHitRect(r)
+                    val extra = dp(10)
+                    r.inset(-extra, -extra)
+                    touchDelegate = android.view.TouchDelegate(r, b)
+                }
+            }
+        }
+
+        /** A filled circle in [c], a little darker while pressed. */
+        private fun solidDot(c: Int): android.graphics.drawable.Drawable {
+            fun dot(col: Int) = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(col) }
+            val pressed = Color.rgb((Color.red(c) * 0.75f).toInt(), (Color.green(c) * 0.75f).toInt(), (Color.blue(c) * 0.75f).toInt())
+            return android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_pressed), dot(pressed))
+                addState(intArrayOf(), dot(c or 0xFF000000.toInt()))
+            }
         }
 
         fun fill(v: Video, width: Int) {
