@@ -81,7 +81,8 @@ object TileFont {
     fun watch(canvas: ViewGroup?) {
         if (canvas == null || canvas.getTag(R.id.metro_font) != null) return
         val l = ViewTreeObserver.OnGlobalLayoutListener {
-            CrashGuard.safe("tile font") { apply(canvas) }
+            // the swapped text is laid out again before it is ever drawn (no flicker)
+            CrashGuard.safe("tile font") { DrawHold.around(canvas) { apply(canvas) } }
         }
         canvas.setTag(R.id.metro_font, l)
         canvas.viewTreeObserver.addOnGlobalLayoutListener(l)
