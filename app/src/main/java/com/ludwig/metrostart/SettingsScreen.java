@@ -112,7 +112,7 @@ final class SettingsScreen {
 
         TextView app = new TextView(act);
         app.setText(settingsCat == null ? "FENÊTRES · Made by Ludwig Stephan Toussaint" : "SETTINGS");
-        app.setTextColor(NothingLook.accentOr(act.accent));
+        app.setTextColor(NothingLook.textAccentOr(act.accent));
         app.setTextSize(14);
         app.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         col.addView(app);
@@ -934,7 +934,7 @@ final class SettingsScreen {
         text.addView(t);
         TextView v = new TextView(act);
         v.setText(value);
-        v.setTextColor(action == null ? MainActivity.DIM_TEXT : NothingLook.accentOr(act.accent));
+        v.setTextColor(action == null ? MainActivity.DIM_TEXT : NothingLook.textAccentOr(act.accent));
         v.setTextSize(14);
         NothingChrome.settingsRow(t, v); // nothing styles: Space Mono
         text.addView(v);

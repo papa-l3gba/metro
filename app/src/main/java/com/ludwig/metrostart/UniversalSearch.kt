@@ -230,7 +230,7 @@ object UniversalSearch {
     private fun header(act: MainActivity, text: String): View {
         val t = TextView(act)
         t.text = text
-        t.setTextColor(NothingLook.accentOr(act.accent))
+        t.setTextColor(NothingLook.textAccentOr(act.accent))
         t.textSize = 20f
         t.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
         t.setPadding(0, act.dp(14f), 0, act.dp(4f))

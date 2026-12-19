@@ -1362,7 +1362,7 @@ object MeTile {
         val top = TextView(act)
         val time = DateFormat.getTimeFormat(act).format(Date(n.time))
         top.text = appLabel(act, n.pkg).lowercase() + "  " + time
-        top.setTextColor(act.accent)
+        top.setTextColor(AccentText.readable(act.accent))
         top.textSize = 13f
         top.setSingleLine(true)
         txt.addView(top)

@@ -223,7 +223,7 @@ object HaControls {
         // "choose" / "done" at the top right: pick the favourite devices (Ludwig)
         val edit = TextView(ctx).apply {
             text = "choose"
-            setTextColor(accent)
+            setTextColor(if (NothingLook.enabled) accent else AccentText.readable(accent))
             textSize = 16f
             setPadding(dp(12f), dp(8f), 0, dp(8f))
             visibility = View.GONE
@@ -355,7 +355,7 @@ object HaControls {
         val d = ctx.resources.displayMetrics.density
         return TextView(ctx).apply {
             text = when (k) { Kind.LIGHT -> "lights"; Kind.FAN -> "fans"; Kind.LOCK -> "locks"; else -> "" }
-            setTextColor(accent)
+            setTextColor(if (NothingLook.enabled) accent else AccentText.readable(accent))
             textSize = 20f
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
             setPadding(0, (12 * d).toInt(), 0, (6 * d).toInt())
@@ -601,7 +601,7 @@ object HaControls {
         showState()
         fun label(t: String) = TextView(ctx).apply {
             text = t
-            setTextColor(accent)
+            setTextColor(if (NothingLook.enabled) accent else AccentText.readable(accent))
             textSize = 18f
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
             setPadding(0, dp(14f), 0, dp(8f))
