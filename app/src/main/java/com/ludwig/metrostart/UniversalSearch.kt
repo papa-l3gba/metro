@@ -231,15 +231,32 @@ object UniversalSearch {
         val t = TextView(act)
         t.text = text
         t.setTextColor(NothingLook.textAccentOr(act.accent))
-        t.textSize = 20f
-        t.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        if (NothingLook.enabled) {
+            t.textSize = 12f
+            t.isAllCaps = true
+            t.letterSpacing = 0.08f
+            NothingLook.monoFont(t)?.let { t.typeface = it }
+        } else {
+            t.textSize = 20f
+            t.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        }
         t.setPadding(0, act.dp(14f), 0, act.dp(4f))
         return t
     }
 
     private fun plainBox(act: MainActivity, box: View) {
-        if (NothingLook.enabled) box.background = TileLook.roundSolid(0xFF1C1C1C.toInt(), NothingLook.r(act.dp(12f).toFloat()))
-        else box.setBackgroundColor(act.accent)
+        if (NothingLook.enabled) {
+            box.background = TileCorners.solid(
+                0xFF1C1C1C.toInt(),
+                NothingLook.r(act.dp(12f).toFloat()),
+                maxOf(1, (act.density * 0.75f).toInt()),
+                0xFF2B2B2B.toInt(),
+            )
+        } else if (act.modern || act.glass) {
+            box.background = TileLook.roundSolid(act.accent, act.dp(12f).toFloat())
+        } else {
+            box.setBackgroundColor(act.accent)
+        }
     }
 
     private fun emptyNote(act: MainActivity): View {

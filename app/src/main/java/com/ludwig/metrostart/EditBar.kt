@@ -165,17 +165,25 @@ object EditBar {
             val cx = width / 2f
             val cy = height / 2f
             val r = CIRCLE_DP * d / 2f
+            val invert = NothingLook.enabled && NothingLook.light
+            val fill = when {
+                invert && isPressed -> 0xFF333333.toInt()
+                invert -> 0xFF141414.toInt()
+                isPressed -> 0xFFCCCCCC.toInt()
+                else -> Color.WHITE
+            }
+            val fg = if (invert) Color.WHITE else Color.BLACK
             circle.style = Paint.Style.FILL
-            circle.color = if (isPressed) 0xFFCCCCCC.toInt() else Color.WHITE
+            circle.color = fill
             c.drawCircle(cx, cy, r, circle)
             // glyph on a 24 unit grid inside the circle
             val g = r * 1.15f
             c.save()
             c.translate(cx - g / 2f, cy - g / 2f)
             c.scale(g / 24f, g / 24f)
-            ink.color = Color.BLACK
+            ink.color = fg
             when (kind) {
-                UNPIN -> drawUnpin(c)
+                UNPIN -> drawUnpin(c, fill, fg)
                 GROW -> drawArrow(c, grow = true)
                 SHRINK -> drawArrow(c, grow = false)
                 else -> drawOptions(c)
@@ -184,7 +192,7 @@ object EditBar {
         }
 
         /** A push pin with a slash through it. */
-        private fun drawUnpin(c: Canvas) {
+        private fun drawUnpin(c: Canvas, bg: Int, fg: Int) {
             ink.style = Paint.Style.FILL
             c.save()
             c.rotate(45f, 12f, 12f)
@@ -202,11 +210,11 @@ object EditBar {
             ink.strokeWidth = 1.6f
             c.drawLine(12f, 13f, 12f, 21.5f, ink)
             c.restore()
-            // the slash, with a white edge so it reads over the pin
+            // the slash, with a matching background edge so it reads over the pin
             ink.strokeWidth = 4.2f
-            ink.color = if (isPressed) 0xFFCCCCCC.toInt() else Color.WHITE
+            ink.color = bg
             c.drawLine(4.5f, 4.5f, 19.5f, 19.5f, ink)
-            ink.color = Color.BLACK
+            ink.color = fg
             ink.strokeWidth = 1.8f
             c.drawLine(4.5f, 4.5f, 19.5f, 19.5f, ink)
         }

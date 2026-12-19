@@ -20,13 +20,15 @@ object TileShadow {
         runCatching {
             val inner = v.outlineProvider ?: ViewOutlineProvider.BOUNDS
             val seeThrough = TileLook.hasBackground(wall) && alphaPct in 1..99
+            val lightNothing = NothingLook.enabled && NothingLook.light
             val strength = when {
                 glass -> 0.45f
                 seeThrough -> (alphaPct / 100f) * 0.7f
+                lightNothing -> 0.35f
                 else -> 0.85f
             }
             v.outlineProvider = Shaped(inner, strength)
-            v.elevation = LIFT_DP * v.resources.displayMetrics.density
+            v.elevation = (if (lightNothing) 1.5f else LIFT_DP) * v.resources.displayMetrics.density
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 v.outlineAmbientShadowColor = Color.BLACK
                 v.outlineSpotShadowColor = Color.BLACK

@@ -186,11 +186,18 @@ class AppDrawerController(private val act: MainActivity) {
                 setTextColor(if (has) Color.WHITE else 0xFF4A4A4A.toInt())
                 if (NothingLook.enabled) {
                     setTextColor(if (has) AccentText.readable(NothingLook.RED) else 0xFF4A4A4A.toInt())
-                    background = TileLook.roundSolid(
-                        if (has) 0xFF2A2A2A.toInt() else 0xFF121212.toInt(),
-                        NothingLook.r(act.dp(12f).toFloat())
+                    background = TileCorners.solid(
+                        if (has) 0xFF232323.toInt() else 0xFF111111.toInt(),
+                        NothingLook.r(act.dp(12f).toFloat()),
+                        if (has) maxOf(1, (act.density * 0.8f).toInt()) else 0,
+                        0xFF333333.toInt(),
                     )
                     NothingLook.dotsFont(this)?.let { typeface = it }
+                } else if (act.modern || act.glass) {
+                    background = TileLook.roundSolid(
+                        if (has) act.accent else 0xFF1A1A1A.toInt(),
+                        act.dp(12f).toFloat(),
+                    )
                 } else {
                     setBackgroundColor(if (has) act.accent else 0xFF1A1A1A.toInt())
                 }
@@ -332,6 +339,7 @@ class AppDrawerController(private val act: MainActivity) {
                 holder.glyphImg.visibility = View.GONE
             }
             holder.name.text = e.label
+            applyRowFont(holder.name)
             bindFresh(holder.fresh, AppNews.isNew(e))
             holder.row.setOnClickListener {
                 act.hideKeyboard()
@@ -421,22 +429,72 @@ class AppDrawerController(private val act: MainActivity) {
             tv.text = item.text
             if (item.empty) {
                 tv.setTextColor(MainActivity.DIM_TEXT)
-                tv.textSize = 18f
+                tv.textSize = if (NothingLook.enabled) 13f else 18f
+                tv.isAllCaps = NothingLook.enabled
+                tv.letterSpacing = if (NothingLook.enabled) 0.06f else 0f
+                tv.typeface = if (NothingLook.enabled) NothingLook.monoFont(tv) ?: tv.typeface else Typeface.create("sans-serif-light", Typeface.NORMAL)
                 tv.setPadding(0, act.dp(16f), 0, 0)
             } else {
                 tv.setTextColor(NothingLook.textAccentOr(act.accent))
-                tv.textSize = 20f
+                if (NothingLook.enabled) {
+                    tv.textSize = 12f
+                    tv.isAllCaps = true
+                    tv.letterSpacing = 0.08f
+                    NothingLook.monoFont(tv)?.let { tv.typeface = it }
+                } else {
+                    tv.textSize = 20f
+                    tv.isAllCaps = false
+                    tv.letterSpacing = 0f
+                    tv.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                }
                 tv.setPadding(0, act.dp(14f), 0, act.dp(4f))
                 NothingChrome.section(tv, item.text)
             }
             return tv
         }
 
+        private fun applyRowFont(tv: TextView) {
+            if (NothingLook.enabled) {
+                NothingLook.monoFont(tv)?.let {
+                    if (tv.typeface !== it) tv.typeface = it
+                }
+                tv.textSize = 17f
+            } else {
+                tv.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                tv.textSize = 21f
+            }
+        }
+
         private fun paintPlainBox(box: View) {
             if (NothingLook.enabled) {
-                box.background = TileLook.roundSolid(0xFF1C1C1C.toInt(), NothingLook.r(act.dp(12f).toFloat()))
+                box.background = TileCorners.solid(
+                    0xFF1C1C1C.toInt(),
+                    NothingLook.r(act.dp(12f).toFloat()),
+                    maxOf(1, (act.density * 0.75f).toInt()),
+                    0xFF2B2B2B.toInt(),
+                )
+            } else if (act.modern || act.glass) {
+                box.background = TileLook.roundSolid(act.accent, act.dp(12f).toFloat())
             } else {
                 box.setBackgroundColor(act.accent)
+            }
+        }
+
+        private fun applyBoxClip(box: View) {
+            val r = when {
+                NothingLook.enabled -> NothingLook.r(act.dp(12f).toFloat())
+                act.modern || act.glass -> act.dp(12f).toFloat()
+                else -> 0f
+            }
+            if (r > 0f) {
+                box.outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: android.graphics.Outline) {
+                        outline.setRoundRect(0, 0, view.width, view.height, r)
+                    }
+                }
+                box.clipToOutline = true
+            } else {
+                box.clipToOutline = false
             }
         }
 
@@ -466,6 +524,7 @@ class AppDrawerController(private val act: MainActivity) {
             resetMotion(holder.row)
             paintPlainBox(holder.box)
             holder.name.text = page.label
+            applyRowFont(holder.name)
             holder.row.setOnClickListener {
                 act.hideKeyboard()
                 UniversalSearch.openSetting(act, page)
@@ -508,9 +567,11 @@ class AppDrawerController(private val act: MainActivity) {
             }
             resetMotion(holder.row)
             paintPlainBox(holder.box)
+            applyBoxClip(holder.box)
             holder.initial.text = c.name.trim().take(1).uppercase(Locale.getDefault())
             UniversalSearch.bindContactPhoto(act, c.photo, holder.photo)
             holder.name.text = c.name
+            applyRowFont(holder.name)
             holder.row.setOnClickListener {
                 act.hideKeyboard()
                 UniversalSearch.openContact(act, c)

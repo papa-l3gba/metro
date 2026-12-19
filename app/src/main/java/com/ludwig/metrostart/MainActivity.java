@@ -4664,9 +4664,14 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     /** The nothing style uses the colour picked for that tile here too, so list and tile match. */
     void paintListBox(View box, int c, String key) {
         Integer nc = NothingColors.get(key);
-        if (NothingLook.getEnabled()) box.setBackground(TileLook.INSTANCE.roundSolid(nc != null ? nc : 0xFF1C1C1C, NothingLook.r(dp(12))));
-        else if (modern || glass) box.setBackground(TileLook.INSTANCE.roundSolid(c, dp(12)));
-        else box.setBackgroundColor(c);
+        if (NothingLook.getEnabled()) {
+            int stroke = (nc == null && !NothingLook.getLight()) ? Math.max(1, Math.round(density * 0.75f)) : 0;
+            box.setBackground(TileCorners.solid(nc != null ? nc : 0xFF1C1C1C, NothingLook.r(dp(12)), stroke, 0xFF2B2B2B));
+        } else if (modern || glass) {
+            box.setBackground(TileLook.INSTANCE.roundSolid(c, dp(12)));
+        } else {
+            box.setBackgroundColor(c);
+        }
     }
 
     ViewOutlineProvider rounded() {
@@ -4966,7 +4971,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** The nothing style: a letter in dot-matrix type on a grey rounded square, no accent colour. */
     void nothingLetter(TextView box) {
-        box.setBackground(TileLook.INSTANCE.roundSolid(0xFF1C1C1C, NothingLook.r(dp(12))));
+        int stroke = Math.max(1, Math.round(density * 0.75f));
+        box.setBackground(TileCorners.solid(0xFF1C1C1C, NothingLook.r(dp(12)), stroke, 0xFF2B2B2B));
         box.setTextColor(AccentText.readable(NothingLook.RED)); // red letters (Ludwig), lightened if too dark to read
         Typeface d = NothingLook.dotsFont(box);
         if (d != null) box.setTypeface(d);

@@ -31,6 +31,14 @@ object TileCorners {
     @JvmStatic
     fun solid(color: Int, maxR: Float): GradientDrawable = Fitted(maxR).apply { setColor(color) }
 
+    /** A solid rounded tile background with an optional hairline border. */
+    @JvmStatic
+    fun solid(color: Int, maxR: Float, strokePx: Int, strokeColor: Int): GradientDrawable =
+        Fitted(maxR).apply {
+            setColor(color)
+            if (strokePx > 0) setStroke(strokePx, strokeColor)
+        }
+
     private class Fitted(private val maxR: Float) : GradientDrawable() {
         init {
             cornerRadius = maxR

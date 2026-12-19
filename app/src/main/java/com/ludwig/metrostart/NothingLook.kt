@@ -131,7 +131,9 @@ object NothingLook {
     @JvmStatic
     fun tile(v: View?, radius: Float, custom: Int?): GradientDrawable {
         v?.setTag(R.id.metro_tint, NothingColors.inkFor(custom))
-        return TileCorners.solid(custom ?: tileColor(), r(radius))
+        val color = custom ?: tileColor()
+        val strokePx = if (custom == null && !light && v != null) maxOf(1, (v.resources.displayMetrics.density * 0.75f).toInt()) else 0
+        return TileCorners.solid(color, r(radius), strokePx, 0xFF2A2A2A.toInt())
     }
 
     /** The Start page behind the tiles: plain black, or light grey in the light version (no dots, Ludwig). */
@@ -335,6 +337,7 @@ object NothingLook {
         val target = if (size >= 34f * density || (numeric && size >= 22f * density)) d else m
         if (tf === target) return
         v.typeface = target
+        if (target === d) v.includeFontPadding = false
         if (ours == null) {
             v.setTag(R.id.metro_ntype, true)
             // Space Mono runs wider and taller than the phone font: a little smaller keeps the room
