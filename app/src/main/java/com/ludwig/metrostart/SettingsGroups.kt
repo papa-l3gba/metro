@@ -14,7 +14,7 @@ object SettingsGroups {
     val GROUPS: List<Group> = listOf(
         Group("theme", "accent colour, background, tile style, icons", setOf(
             "colour from album cover", "material you accent", "accent colour", "background",
-            "tile style", "amoled black", "tile transparency", "tile colours",
+            "tile style", "tile corners", "app list tiles", "amoled black", "tile transparency", "tile colours",
             "clear custom tile colours", "icons", "line icons", "icon pack", "thin tile font")),
         Group("start", "tiles per row, dock, animations, slide time", setOf(
             "tiles per row", "dock", "app list order", "live tile motion", "tile turn animation",
