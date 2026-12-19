@@ -10,11 +10,16 @@ import android.graphics.drawable.Drawable
  * Unlike the automatic tile colour, phone apps are not skipped: the pick is explicit.
  */
 object OriginalColor {
+    /** YouTube's bright brand red (Ludwig, Dec 19), also for patched YouTube builds. */
+    private const val YT_RED = 0xFFFF0000.toInt()
+
     @JvmStatic
     fun of(ctx: Context, pkg: String?, icon: Drawable?): Int? {
         if (pkg.isNullOrEmpty()) return null
         return try {
-            TileColors.brand(pkg) ?: TileColors.fromIcon(icon)
+            TileColors.brand(pkg)
+                ?: (if (YtSubs.isYouTube(pkg, null)) YT_RED else null) // Morphe, ReVanced...
+                ?: TileColors.fromIcon(icon)
         } catch (e: Exception) {
             null
         }
