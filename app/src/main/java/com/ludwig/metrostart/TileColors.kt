@@ -171,11 +171,27 @@ object TileColors {
         return hsv[1] > 0.3f && hsv[2] > 0.25f
     }
 
-    /** Keeps white glyphs readable: very light colours are darkened a little (brand colours stay true). */
+    /** Keeps white glyphs readable: very light colours are darkened using relative luminance. */
     private fun readable(col: Int): Int {
         val hsv = FloatArray(3)
         Color.colorToHSV(col, hsv)
         hsv[2] = hsv[2].coerceAtMost(0.88f)
-        return Color.HSVToColor(hsv)
+        var out = Color.HSVToColor(hsv)
+        // Ensure white text has comfortable contrast (target ~3.2:1+ for large flat tiles)
+        var tries = 0
+        while (tries < 6 && luminance(out) > 0.28) {
+            hsv[2] = (hsv[2] * 0.88f).coerceAtLeast(0.25f)
+            out = Color.HSVToColor(hsv)
+            tries++
+        }
+        return out
+    }
+
+    private fun luminance(col: Int): Double =
+        0.2126 * lin(Color.red(col)) + 0.7152 * lin(Color.green(col)) + 0.0722 * lin(Color.blue(col))
+
+    private fun lin(v: Int): Double {
+        val s = v / 255.0
+        return if (s <= 0.03928) s / 12.92 else Math.pow((s + 0.055) / 1.055, 2.4)
     }
 }

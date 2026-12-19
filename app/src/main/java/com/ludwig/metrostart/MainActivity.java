@@ -4649,8 +4649,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (windowTiles) frosted.remove(v);
         Corners.setPreset(sp != null ? sp.getString("tileCorners", "auto") : "auto");
         if (modern) {
-            // the normal full tile colour, only with rounded corners, no tint or sheen (Ludwig, Dec 15)
-            v.setBackground(TileCorners.solid(tileBg(c), Corners.tile(this)));
+            // the normal full tile colour, rounded corners, and a whisper of top-down light (Windows modern)
+            v.setBackground(TileCorners.solidSheen(tileBg(c), Corners.tile(this)));
             return;
         }
         if (!glass || "system".equals(wall)) {
