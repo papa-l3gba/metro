@@ -269,7 +269,7 @@ object MusicPage {
         // cover: the real one, else the last song's (never a black square)
         var art: Bitmap? = if (idle) null else np.art()
         if (art != null && (act.isPlaceholderArt(art) || MainActivity.isBlankArt(art))) art = null
-        if (art == null) art = if (idle) act.lastArt else act.coverBmp ?: act.lastArt // the card's picture (never another player's old cover)
+        if (art == null) art = if (idle) act.lastArt else u.shownArt ?: act.lastArt
         // the session's cover is often small: use the player's full size picture when it shares one
         if (!idle) {
             val big = sharpCover(u, np.controller())
