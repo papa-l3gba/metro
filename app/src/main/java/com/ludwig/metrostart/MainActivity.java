@@ -341,6 +341,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     int coverDir = 1;     // 1: next song (old cover leaves to the left), -1: previous
     long coverUserAt;     // when a finger last skipped a song on the card (slide), else covers cross-fade
     String coverSong;     // the song whose cover is showing
+    String coverPkg;      // the player whose cover is showing
+    long coverAt;         // when a real cover last showed
     Bitmap coverBmp;
     boolean coverSliding;
     boolean coverOut;
@@ -3414,16 +3416,25 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         // The card always keeps the last song that played, with its cover, instead of an empty square
         if (!musicIdle) {
             String key = np.title() + "\t" + np.artist();
+            String pkg = np.pkg();
             if (art != null) rememberLast(art, key);
             else if (key.equals(lastKey) && lastArt != null) art = lastArt;
-            else if (coverBmp != null) art = coverBmp; // cover not here yet: keep the one showing
+            else if (coverBmp != null && !PlayerCover.isMine(coverBmp) && TextUtils.equals(pkg, coverPkg)
+                    && SystemClock.uptimeMillis() - coverAt < 3000) {
+                art = coverBmp; // same player, new song's cover not here yet: keep the one showing briefly
+            } else {
+                // this app gives no cover: its own icon, never an old cover from another player
+                art = PlayerCover.make(this, pkg);
+            }
+            if (art != null && !PlayerCover.isMine(art)) coverAt = SystemClock.uptimeMillis();
+            coverPkg = pkg;
             setCover(art, key);
         } else {
             ensureLastLoaded();
             if (lastArt != null) art = lastArt;
             setCover(art != null ? art : coverBmp, lastKey != null ? lastKey : coverSong);
         }
-        updateSongAccent(musicIdle ? null : art);
+        updateSongAccent(musicIdle || PlayerCover.isMine(art) ? null : art);
         if (musicArtFull != null) {
             if (!musicIdle) {
                 CoverFade.swap(musicArtFull, art);
@@ -3456,6 +3467,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         } else {
             title = np.title();
             artist = np.artist() == null ? "" : np.artist();
+            // no artist (a video, a Short): say what it is doing instead of an empty line
+            if (artist.isEmpty()) artist = np.isPlaying() ? "now playing" : "paused";
             source = appName(np.pkg());
         }
         musicTitle.setText(title);
