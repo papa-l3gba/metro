@@ -2612,7 +2612,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 }
                 if (l.idx == 0 && !l.shownSong && liveAllowed(l)) {
                     l.shownSong = true;
-                    l.nextAt = SystemClock.uptimeMillis() + slideGap();
+                    l.nextAt = SystemClock.uptimeMillis() + playerGap(1);
                     final Live fl = l;
                     handler.post(() -> showPage(fl, 1, true));
                 }
@@ -2865,7 +2865,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 // nothing playing in this app: like Windows Phone, it still flips through
                 // songs you played in it (or covers from your library), on its own timing
                 liveTurn = (liveTurn + k + 1) % lives.size();
-                l.nextAt = SystemClock.uptimeMillis() + slideGap() + rnd.nextInt(Math.max(500, slideGap() / 2));
+                l.nextAt = SystemClock.uptimeMillis() + playerGap(l.idx == 0 ? 1 : 0);
                 if (l.idx != 0) showPage(l, 0, true);
                 else loadIdleSong(l, () -> showPage(l, 1, true));
                 return;
@@ -2900,8 +2900,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 continue;
             }
             liveTurn = (liveTurn + k + 1) % lives.size();
-            l.nextAt = SystemClock.uptimeMillis() + slideGap() + rnd.nextInt(Math.max(500, slideGap() / 6));
             final int next = (l.idx + 1) % l.pages.length;
+            l.nextAt = SystemClock.uptimeMillis() + (l.player != null ? playerGap(next)
+                    : slideGap() + rnd.nextInt(Math.max(500, slideGap() / 6)));
             if (l.photos && next >= 2) showPage(l, next, true); // the app face needs no picture
             else if (l.photos) loadPhoto(l, next, () -> showPage(l, next, true));
             else if (music && musicIdle && next == 1) loadCover(() -> showPage(l, next, true));
@@ -2993,6 +2994,18 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     int slideGap() {
         return Math.max(1, slideSec) * 1000;
+    }
+
+    /**
+     * How long a music app's tile (Spotify, Deezer...) stays on a page: the cover only a few
+     * seconds, then the app's own logo comes back long enough to see which app it is
+     * (Ludwig, Dec 19: "it stays too much on their poster, I couldn't see what app it is").
+     * page 1 = cover/song, page 0 = the app's logo. Random, so each tile keeps its own timing.
+     */
+    long playerGap(int page) {
+        int gap = slideGap();
+        if (page == 1) return Math.max(3500, Math.min(gap, 5000)) + rnd.nextInt(1500);
+        return Math.max(3000, Math.min(gap, 6000)) + rnd.nextInt(2000);
     }
 
     /** Spreads the first slides out so tiles never move together. */
