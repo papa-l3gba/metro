@@ -160,6 +160,9 @@ class CalendarPage(private val act: MainActivity) : FrameLayout(act) {
         act.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
 
     /** Called when the page comes into view and when Fenêtres comes back: re-reads the calendars. */
+    /** Opening the page: its content rises in like every other card (CardMotion). */
+    fun arrive() = CardMotion.rise(col)
+
     fun refresh() {
         val today = LocalDate.now()
         if (selected.isBefore(today.minusDays(1)) && month == selected.withDayOfMonth(1)) {

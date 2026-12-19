@@ -6037,7 +6037,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             page = p;
             if (changed) CrashGuard.safe("bars", () -> NothingLook.bars(getWindow(), p == 0));
             if (changed && p == -1 && calPage != null) calPage.refresh();
+            if (changed && p == -1 && calPage != null) CrashGuard.safe("calRise", () -> calPage.arrive());
             if (changed && p == -2 && sportPage != null) sportPage.refresh();
+            if (changed && p == -2 && sportPage != null) CrashGuard.safe("sportRise", () -> sportPage.arrive());
             if (changed) applyPlayerTiles(); // bars only dance while Start is showing
             final float to = -p * (float) getWidth();
             if (anim != null) {
