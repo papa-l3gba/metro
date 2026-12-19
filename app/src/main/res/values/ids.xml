@@ -10,6 +10,8 @@
     <item name="metro_ntype" type="id" />
     <item name="metro_tint" type="id" />
     <item name="metro_label" type="id" />
+    <item name="metro_count" type="id" />
+    <item name="metro_whitened" type="id" />
     <item name="metro_fade" type="id" />
     <item name="metro_hop" type="id" />
 </resources>

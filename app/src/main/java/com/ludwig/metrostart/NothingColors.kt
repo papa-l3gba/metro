@@ -1,7 +1,6 @@
 package com.ludwig.metrostart
 
 import android.content.SharedPreferences
-import android.graphics.Color
 
 /**
  * Tile colours picked while the nothing style is on (Ludwig, Dec 16: "choose color of the tile or
@@ -50,17 +49,11 @@ object NothingColors {
         save(sp)
     }
 
-    /** How text should look on [color]: dark ink on light colours, light text on dark ones. */
+    /**
+     * How text should look on [color]. Ludwig (Dec 19): on a tile with a picked colour the icon
+     * stays its normal white and the name and count are ALL white (no accent first letter), never
+     * turned dark. No colour = the style's own rule.
+     */
     @JvmStatic
-    fun inkFor(color: Int?): Int {
-        val c = color ?: return INK_STYLE
-        val l = 0.2126 * lin(Color.red(c)) + 0.7152 * lin(Color.green(c)) + 0.0722 * lin(Color.blue(c))
-        // contrast with white vs. with near black: pick the stronger one
-        return if ((1.05 / (l + 0.05)) >= ((l + 0.05) / 0.05)) INK_LIGHT else INK_DARK
-    }
-
-    private fun lin(v: Int): Double {
-        val s = v / 255.0
-        return if (s <= 0.03928) s / 12.92 else Math.pow((s + 0.055) / 1.055, 2.4)
-    }
+    fun inkFor(color: Int?): Int = if (color == null) INK_STYLE else INK_LIGHT
 }
