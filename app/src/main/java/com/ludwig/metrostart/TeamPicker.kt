@@ -113,7 +113,7 @@ object TeamPicker {
             val none = mine.isEmpty() && fighters.isEmpty()
             mineBox.addView(TextView(act).apply {
                 text = if (none) "pick teams of any sport, or fighters, below" else "your favorites · tap to remove"
-                setTextColor(if (none) MainActivity.DIM_TEXT else NothingLook.accentOr(act.accent))
+                setTextColor(if (none) MainActivity.DIM_TEXT else NothingLook.textAccentOr(act.accent))
                 textSize = 15f
                 setPadding(0, dp(10), 0, dp(4))
             })
@@ -207,7 +207,7 @@ object TeamPicker {
                     row.setPadding(0, dp(9), 0, dp(9))
                     row.addView(TextView(act).apply {
                         text = n.lowercase(Locale.getDefault())
-                        setTextColor(if (on) NothingLook.accentOr(act.accent) else Color.WHITE)
+                        setTextColor(if (on) NothingLook.textAccentOr(act.accent) else Color.WHITE)
                         textSize = 21f
                         typeface = light
                         setSingleLine(true)
@@ -216,7 +216,7 @@ object TeamPicker {
                     if (on) {
                         row.addView(TextView(act).apply {
                             text = "★"
-                            setTextColor(NothingLook.accentOr(act.accent))
+                            setTextColor(NothingLook.textAccentOr(act.accent))
                             textSize = 18f
                             setPadding(dp(8), 0, 0, 0)
                         })
@@ -259,7 +259,7 @@ object TeamPicker {
                     row.addView(crest(c.logo, 30))
                     row.addView(TextView(act).apply {
                         text = c.name.lowercase(Locale.getDefault())
-                        setTextColor(if (on) NothingLook.accentOr(act.accent) else Color.WHITE)
+                        setTextColor(if (on) NothingLook.textAccentOr(act.accent) else Color.WHITE)
                         textSize = 21f
                         typeface = light
                         setSingleLine(true)
@@ -268,7 +268,7 @@ object TeamPicker {
                     if (on) {
                         row.addView(TextView(act).apply {
                             text = "★"
-                            setTextColor(NothingLook.accentOr(act.accent))
+                            setTextColor(NothingLook.textAccentOr(act.accent))
                             textSize = 18f
                             setPadding(dp(8), 0, 0, 0)
                         })

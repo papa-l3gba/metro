@@ -305,7 +305,7 @@ class CalendarPage(private val act: MainActivity) : FrameLayout(act) {
                 "$dow ${day.dayOfMonth} $mon"
             }
         }
-        t.setTextColor(NothingLook.accentOr(act.accent))
+        t.setTextColor(NothingLook.textAccentOr(act.accent))
         t.textSize = 16f
         t.setPadding(0, dp(16), 0, dp(4))
         return t

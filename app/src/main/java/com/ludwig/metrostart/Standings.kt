@@ -200,7 +200,7 @@ class Standings(private val act: MainActivity, private val page: SportsPage) {
         if (named && g.name.isNotBlank()) {
             into.addView(TextView(act).apply {
                 text = g.name.lowercase(Locale.getDefault())
-                setTextColor(NothingLook.accentOr(act.accent))
+                setTextColor(NothingLook.textAccentOr(act.accent))
                 textSize = 16f
                 setPadding(0, dp(12), 0, dp(2))
             })

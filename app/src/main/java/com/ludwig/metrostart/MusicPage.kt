@@ -201,7 +201,7 @@ object MusicPage {
         col.addView(queueList)
 
         val open = text(act, "open player", 18f, "sans-serif")
-        open.setTextColor(NothingLook.accentOr(act.accent)) // nothing style: red
+        open.setTextColor(NothingLook.textAccentOr(act.accent)) // nothing style: red
         open.setPadding(indent, dp(22), 0, dp(10))
         col.addView(open)
 
@@ -463,7 +463,7 @@ object MusicPage {
             val t = text(act, item.description.title?.toString().orEmpty(), 17f, "sans-serif-light")
             t.setSingleLine(true)
             t.ellipsize = TextUtils.TruncateAt.END
-            if (item.queueId == active) t.setTextColor(NothingLook.accentOr(act.accent))
+            if (item.queueId == active) t.setTextColor(NothingLook.textAccentOr(act.accent))
             row.addView(t)
             val sub = item.description.subtitle?.toString()
             if (!sub.isNullOrEmpty()) {

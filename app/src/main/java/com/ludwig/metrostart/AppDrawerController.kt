@@ -185,7 +185,7 @@ class AppDrawerController(private val act: MainActivity) {
                 setPadding(act.dp(8f), 0, 0, act.dp(4f))
                 setTextColor(if (has) Color.WHITE else 0xFF4A4A4A.toInt())
                 if (NothingLook.enabled) {
-                    setTextColor(if (has) NothingLook.RED else 0xFF4A4A4A.toInt())
+                    setTextColor(if (has) AccentText.readable(NothingLook.RED) else 0xFF4A4A4A.toInt())
                     background = TileLook.roundSolid(
                         if (has) 0xFF2A2A2A.toInt() else 0xFF121212.toInt(),
                         NothingLook.r(act.dp(12f).toFloat())
@@ -302,10 +302,10 @@ class AppDrawerController(private val act: MainActivity) {
             if (NothingLook.enabled) {
                 act.nothingLetter(box)
             } else {
-                box.setTextColor(act.accent)
+                box.setTextColor(AccentText.readable(act.accent))
                 box.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 val border = GradientDrawable().apply {
-                    setStroke(act.dp(3f), act.accent)
+                    setStroke(act.dp(3f), AccentText.readable(act.accent))
                     if (act.modern || act.glass) cornerRadius = act.dp(12f).toFloat()
                 }
                 box.background = border
@@ -424,7 +424,7 @@ class AppDrawerController(private val act: MainActivity) {
                 tv.textSize = 18f
                 tv.setPadding(0, act.dp(16f), 0, 0)
             } else {
-                tv.setTextColor(NothingLook.accentOr(act.accent))
+                tv.setTextColor(NothingLook.textAccentOr(act.accent))
                 tv.textSize = 20f
                 tv.setPadding(0, act.dp(14f), 0, act.dp(4f))
                 NothingChrome.section(tv, item.text)
