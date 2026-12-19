@@ -280,6 +280,8 @@ object HaControls {
                             render()
                         }
                     }
+                    // the card's one entrance: devices, a device's detail or the chooser rise in
+                    CardMotion.rise(list)
                 }
                 edit.setOnClickListener {
                     if (detail != null) detail = null else editing = !editing

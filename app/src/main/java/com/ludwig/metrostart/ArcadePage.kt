@@ -124,6 +124,7 @@ object ArcadePage {
             col.addView(row, lp)
         }
         s.body.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        CardMotion.rise(scroll)
     }
 
     // ----------------------------------------------------------------------------- a game
@@ -173,6 +174,7 @@ object ArcadePage {
         s.hint = hint
         s.best = best
         s.body.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        CardMotion.rise(col)
         val r = GameRunner(s.act, g, screen, prefs) { gg -> update(s, gg) }
         s.runner = r
         r.wire { true }

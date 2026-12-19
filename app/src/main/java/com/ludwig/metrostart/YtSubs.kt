@@ -352,6 +352,7 @@ object YtSubs {
             }
             .setNegativeButton("close", null)
             .show()
+            .also { CardMotion.rise(it.window?.decorView) }
     }
 
     // ------------------------------------------------------------------ the live tile view
