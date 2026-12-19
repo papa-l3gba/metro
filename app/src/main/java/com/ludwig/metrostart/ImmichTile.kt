@@ -398,6 +398,8 @@ object ImmichTile {
         private var flip = 0
         private var shown: View = front
         private var lastId: String? = null
+        /** Pictures shown since the app's own face (icon + name) was last up. */
+        private var sinceFace = 0
         private val ticker = Handler(Looper.getMainLooper())
         private val rnd = Random(SystemClock.uptimeMillis() xor pinKey.hashCode().toLong())
         private val step = Runnable { advance() }
@@ -452,8 +454,9 @@ object ImmichTile {
                 schedule(60_000L)
                 return
             }
-            // first picture right away, like the gallery tile: the icon only shows until it arrives
-            if (shown === front) next(false)
+            // first picture right away, like the gallery tile; later the app face comes back
+            // between pictures on its own turn (Ludwig, Dec 19), so only before the first one
+            if (shown === front && lastId == null) next(false)
             schedule(gap())
         }
 
@@ -480,7 +483,14 @@ object ImmichTile {
                 schedule(FlipGate.retryMs())
                 return
             }
-            if (!calm) next(true)
+            if (!calm) {
+                // every two or three pictures the tile turns back to Immich's own face, like
+                // the other live tiles, so it never shows only photos (Ludwig, Dec 19)
+                if (shown !== front && sinceFace >= 2 + rnd.nextInt(2)) {
+                    sinceFace = 0
+                    showView(front, true)
+                } else next(true)
+            }
             if (loadedAt != 0L && SystemClock.elapsedRealtime() - loadedAt > REFRESH_MS) refresh(act, false)
             schedule(gap())
         }
@@ -500,11 +510,12 @@ object ImmichTile {
                     return@picture
                 }
                 lastId = id
+                sinceFace++
                 flip = 1 - flip
                 val p = pages[flip]
                 p.img.setImageBitmap(b)
                 WpMotion.panPhoto(p.img) // the same slow drift as the gallery tile
-                showView(p, animate && shown !== front)
+                showView(p, animate)
             }
         }
 

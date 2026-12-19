@@ -2735,24 +2735,38 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         Icon ic = new Icon(this, Icon.PHOTO, 0f);
         int g = (int) (Math.min(tw, th) * 0.4f);
         a.addView(ic, new FrameLayout.LayoutParams(g, g, Gravity.CENTER));
+        // the app's own face (icon + name on the tile colour) comes back between pictures,
+        // like the other live tiles, so the tile never shows only photos (Ludwig, Dec 19)
+        FrameLayout face = page();
+        face.addView(new Icon(this, Icon.PHOTO, 0f), new FrameLayout.LayoutParams(g, g, Gravity.CENTER));
         if (pin.size != 's') {
-            View foot = new View(this);
-            foot.setBackground(Readable.footFade());
-            b.addView(foot, match());
-            TextView lbl = label(TileNames.of(sp, pin.key, "photos"), 13);
-            Readable.lift(lbl);
-            lbl.setPadding(dp(8), 0, dp(6), dp(6));
-            b.addView(lbl, new FrameLayout.LayoutParams(
+            String name = TileNames.of(sp, pin.key, "photos");
+            for (FrameLayout f : new FrameLayout[]{a, b}) {
+                View foot = new View(this);
+                foot.setBackground(Readable.footFade());
+                f.addView(foot, match());
+                TextView lbl = label(name, 13);
+                Readable.lift(lbl);
+                lbl.setPadding(dp(8), 0, dp(6), dp(6));
+                f.addView(lbl, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.BOTTOM | Gravity.START));
+            }
+            TextView fl = label(name, 13);
+            fl.setPadding(dp(8), 0, dp(6), dp(6));
+            face.addView(fl, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                     Gravity.BOTTOM | Gravity.START));
         }
         t.addView(a, match());
         t.addView(b, match());
+        t.addView(face, match());
         b.setVisibility(View.INVISIBLE);
+        face.setVisibility(View.INVISIBLE);
         Live l = new Live();
         l.pin = pin;
         l.tile = t;
-        l.pages = new View[]{a, b};
+        l.pages = new View[]{a, b, face}; // picture, picture, app face
         l.photos = true;
         l.nextAt = firstSlide();
         lives.add(l);
@@ -2888,7 +2902,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             liveTurn = (liveTurn + k + 1) % lives.size();
             l.nextAt = SystemClock.uptimeMillis() + slideGap() + rnd.nextInt(Math.max(500, slideGap() / 6));
             final int next = (l.idx + 1) % l.pages.length;
-            if (l.photos) loadPhoto(l, next, () -> showPage(l, next, true));
+            if (l.photos && next >= 2) showPage(l, next, true); // the app face needs no picture
+            else if (l.photos) loadPhoto(l, next, () -> showPage(l, next, true));
             else if (music && musicIdle && next == 1) loadCover(() -> showPage(l, next, true));
             else showPage(l, next, true);
             return;
