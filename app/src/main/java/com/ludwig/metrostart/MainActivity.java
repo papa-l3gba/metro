@@ -3506,14 +3506,51 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (i == null) {
             for (AppEntry e : apps) {
                 if (isPlayerApp(e.pkg)) {
-                    launch(e, from);
+                    musicLaunchLook(e.pkg, from);
+                    try {
+                        launch(e, from);
+                    } finally {
+                        launchGlyph = null;
+                        launchColor = null;
+                    }
                     return;
                 }
             }
             Toast.makeText(this, "play something and it shows up here", Toast.LENGTH_SHORT).show();
             return;
         }
-        startFrom(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), from, null);
+        musicLaunchLook(pkg, from);
+        try {
+            startFrom(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), from, null);
+        } finally {
+            launchGlyph = null;
+            launchColor = null;
+        }
+    }
+
+    /**
+     * The music card opens its player like the player's own tile: a card in the player's tile
+     * colour with its icon in the middle, never a stretched picture of the card on a colour
+     * picked off the album cover (Ludwig, Dec 19: "the animation is ugly").
+     */
+    void musicLaunchLook(String pkg, View from) {
+        launchGlyph = null;
+        launchColor = null;
+        if (from == null || pkg == null) return;
+        try {
+            launchGlyph = glyphFor(pkg, from);
+            int c = accent;
+            for (AppEntry ae : apps) {
+                if (pkg.equals(ae.pkg)) {
+                    c = colorFor(ae.key);
+                    break;
+                }
+            }
+            launchColor = c;
+        } catch (Throwable ignored) {
+            launchGlyph = null;
+            launchColor = null;
+        }
     }
 
     static final String ADB_FIX =
@@ -4959,6 +4996,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     Motion.LaunchLayer launchLayer;
     /** When set, the open card shows this icon instead of a picture of the tile (clock tile). */
     Bitmap launchGlyph;
+    /** When set, the open card uses this colour instead of the one read off the tile. */
+    Integer launchColor;
 
     /** The tile glyph of the app [pkg], sized for [from], or null. */
     Bitmap glyphFor(String pkg, View from) {
@@ -5029,6 +5068,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             // a live face (the clock) would stretch: grow the app's icon instead, like an app tile
             snap = LaunchGlyph.INSTANCE.card(launchGlyph, from.getWidth(), from.getHeight());
         }
+        if (launchColor != null) color = 0xFF000000 | launchColor;
 
         Motion.LaunchLayer l = new Motion.LaunchLayer(this, r, snap, color, this::setHomeProgress);
         root.addView(l, match());
