@@ -416,7 +416,7 @@ class Fights(private val act: MainActivity, private val page: SportsPage) {
 
     private fun header(s: String) = TextView(act).apply {
         text = s
-        setTextColor(NothingLook.accentOr(act.accent))
+        setTextColor(NothingLook.textAccentOr(act.accent))
         textSize = 16f
         setPadding(0, dp(16), 0, dp(2))
     }
@@ -434,7 +434,7 @@ class Fights(private val act: MainActivity, private val page: SportsPage) {
         val l1 = small(if (e.state == "in" || soon(e)) "live" else dayText(e), 15f)
         val l2 = small(if (e.state == "pre") timeText(e) else "", 14f)
         if (e.state == "in" || soon(e)) {
-            l1.setTextColor(NothingLook.accentOr(act.accent))
+            l1.setTextColor(NothingLook.textAccentOr(act.accent))
             l1.typeface = Typeface.DEFAULT_BOLD
         } else if (e.state == "pre") {
             l1.setTextColor(Color.WHITE)
@@ -446,7 +446,7 @@ class Fights(private val act: MainActivity, private val page: SportsPage) {
         val mid = LinearLayout(act)
         mid.orientation = LinearLayout.VERTICAL
         val tag = small(title(e).lowercase(Locale.getDefault()), 13f)
-        tag.setTextColor(NothingLook.accentOr(act.accent))
+        tag.setTextColor(NothingLook.textAccentOr(act.accent))
         mid.addView(tag)
         val name = TextView(act)
         name.text = headline(e)
@@ -535,7 +535,7 @@ class Fights(private val act: MainActivity, private val page: SportsPage) {
             else -> listOf(dayText(e), timeText(e)).filter { it.isNotBlank() }.joinToString(", ")
         }
         val w = small(whenText, 18f)
-        w.setTextColor(if (e.state == "in") NothingLook.accentOr(act.accent) else MainActivity.DIM_TEXT)
+        w.setTextColor(if (e.state == "in") NothingLook.textAccentOr(act.accent) else MainActivity.DIM_TEXT)
         w.setPadding(0, dp(4), 0, 0)
         col.addView(w)
         if (e.venue.isNotBlank()) {
@@ -570,13 +570,13 @@ class Fights(private val act: MainActivity, private val page: SportsPage) {
 
         e.link?.let { link ->
             val espn = small("open on espn", 18f)
-            espn.setTextColor(NothingLook.accentOr(act.accent))
+            espn.setTextColor(NothingLook.textAccentOr(act.accent))
             espn.setPadding(0, dp(26), 0, dp(6))
             espn.setOnClickListener { page.browse(link, null) }
             col.addView(espn)
         }
         val g = small("search on google", 18f)
-        g.setTextColor(NothingLook.accentOr(act.accent))
+        g.setTextColor(NothingLook.textAccentOr(act.accent))
         g.setPadding(0, dp(if (e.link == null) 26 else 6), 0, dp(10))
         g.setOnClickListener { page.browse(google(e), null) }
         col.addView(g)
@@ -635,7 +635,7 @@ class Fights(private val act: MainActivity, private val page: SportsPage) {
             if (b.rounds > 0) "${b.rounds} rounds" else null,
             if (title) "★ champion" else null,
         ).joinToString(" · ")
-        if (top.isNotBlank()) box.addView(small(top, 13f).also { if (mainEvent) it.setTextColor(NothingLook.accentOr(act.accent)) })
+        if (top.isNotBlank()) box.addView(small(top, 13f).also { if (mainEvent) it.setTextColor(NothingLook.textAccentOr(act.accent)) })
         for (f in listOf(b.a, b.b)) {
             val line = LinearLayout(act)
             line.gravity = Gravity.CENTER_VERTICAL
@@ -655,7 +655,7 @@ class Fights(private val act: MainActivity, private val page: SportsPage) {
             line.addView(n, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             if (f.winner) {
                 val wtag = small("W", 14f)
-                wtag.setTextColor(NothingLook.accentOr(act.accent))
+                wtag.setTextColor(NothingLook.textAccentOr(act.accent))
                 wtag.typeface = Typeface.DEFAULT_BOLD
                 wtag.setPadding(dp(6), 0, dp(8), 0)
                 line.addView(wtag)
@@ -672,7 +672,7 @@ class Fights(private val act: MainActivity, private val page: SportsPage) {
         }
         if (out.isNotBlank()) {
             val o = small(out, 14f)
-            if (b.state == "in") o.setTextColor(NothingLook.accentOr(act.accent))
+            if (b.state == "in") o.setTextColor(NothingLook.textAccentOr(act.accent))
             o.setPadding(dp(32), dp(2), 0, 0)
             box.addView(o)
         }
