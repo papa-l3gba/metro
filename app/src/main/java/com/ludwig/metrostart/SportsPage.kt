@@ -473,13 +473,14 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         val today = LocalDate.now()
         val days = (-DAYS_BACK..DAYS_AHEAD).map { today.plusDays(it).format(fmt) }
         lastError = null
+        Espn.staleHits.set(0)
         val results = arrayOfNulls<List<Match>>(leagues.size)
         var left = leagues.size
         var anyOk = false
         leagues.forEachIndexed { i, lg ->
             io.execute {
                 val got = runCatching { fetchAll(lg, days) }
-                    .onFailure { lastError = "${lg.name}: ${it.javaClass.simpleName} ${it.message.orEmpty()}".take(140) }
+                    .onFailure { lastError = errorLine(lg, it) }
                     .getOrNull()
                 main.post {
                     if (gen != loadGen) return@post
@@ -488,7 +489,8 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
                     left--
                     if (left == 0) {
                         loading = false
-                        failed = !anyOk
+                        // saved games shown because ESPN refused: show them, with a small "couldn't update"
+                        failed = !anyOk || Espn.staleHits.get() > 0
                         if (anyOk) {
                             // the same game can come from two answers: keep the most advanced state (live over not started)
                             matches = results.filterNotNull().flatten()
@@ -507,6 +509,17 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     }
 
     internal fun fetch(url: String): String = get(url)
+
+    /** A short line that says what went wrong, in words. */
+    private fun errorLine(lg: League, t: Throwable): String {
+        val code = (t as? Espn.HttpError)?.code
+        return when {
+            code == 403 || code == 429 -> "ESPN is refusing requests for a few minutes (http $code)"
+            code != null -> "${lg.name}: ESPN answered http $code"
+            t is java.io.IOException -> "no connection to ESPN"
+            else -> "${lg.name}: ${t.javaClass.simpleName} ${t.message.orEmpty()}".take(140)
+        }
+    }
 
     /**
      * Gets the faces of the teams you will most likely open ready in the background: your teams,
@@ -529,19 +542,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         PlayerPhotos.warmTeams(act, teams.take(8))
     }
 
-    private fun get(url: String): String {
-        val c = URL(url).openConnection() as HttpURLConnection
-        c.connectTimeout = 10_000
-        c.readTimeout = 15_000
-        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36")
-        c.setRequestProperty("Accept", "application/json")
-        try {
-            if (c.responseCode != 200) throw IllegalStateException("http ${c.responseCode}")
-            return c.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            c.disconnect()
-        }
-    }
+    private fun get(url: String): String = Espn.get(act, url)
 
     /**
      * The whole week in one call when ESPN takes a date range; when it refuses one (it answers
@@ -554,12 +555,17 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         var ok = false
         var err: Throwable? = null
         runCatching { parse(lg, get(base)) }.onSuccess { out.addAll(it); ok = true }.onFailure { err = it }
-        val range = runCatching { parse(lg, get("$base?dates=${days.first()}-${days.last()}")) }.getOrNull()
+        val rangeTry = runCatching { parse(lg, get("$base?dates=${days.first()}-${days.last()}")) }
+        val range = rangeTry.getOrNull()
         if (range != null) {
             out.addAll(range)
             ok = true
+        } else if (Espn.refused(rangeTry.exceptionOrNull()) || Espn.refused(err)) {
+            // ESPN is refusing us: asking day by day would only keep it refusing
+            err = rangeTry.exceptionOrNull() ?: err
         } else {
             for (day in days) {
+                if (Espn.paused() && ok) break
                 runCatching { parse(lg, get("$base?dates=$day")) }
                     .onSuccess { out.addAll(it); ok = true }
                     .onFailure { err = it }
@@ -717,6 +723,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             failed && matches.isEmpty() -> "couldn't load matches, tap to try again" + (lastError?.let { "\n$it" } ?: "")
             football && chosenLeagues().none { it.sport == "soccer" } -> "pick your leagues below"
             mine && teams.isEmpty() && Favorites.fighters(act.sp).isEmpty() -> "no favorites yet: follow teams of any sport and fighters"
+            failed && Espn.lastRefusal > 0 -> "ESPN is refusing requests, showing saved games. tap to try again"
             failed -> "couldn't update, tap to try again"
             else -> ""
         }
@@ -882,7 +889,10 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         val base = "https://site.api.espn.com/apis/site/v2/sports/${lg.sport}/${lg.slug}/scoreboard"
         runCatching { parse(lg, get("$base?dates=${days.first()}-${days.last()}")) }.onSuccess { return it }
         val out = ArrayList<Match>()
-        for (day in days) runCatching { parse(lg, get("$base?dates=$day")) }.onSuccess { out.addAll(it) }
+        for (day in days) {
+            if (Espn.paused()) break
+            runCatching { parse(lg, get("$base?dates=$day")) }.onSuccess { out.addAll(it) }
+        }
         return out
     }
 

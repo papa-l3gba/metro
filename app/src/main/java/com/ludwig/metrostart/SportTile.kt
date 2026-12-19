@@ -399,6 +399,7 @@ object SportTile {
         private fun update(force: Boolean) {
             main.removeCallbacks(again)
             val st = store(act)
+            Espn.init(act)
             val teams = followedTeams(act)
             rebuild()
             var anyLive = pages.any { it.first.state == "in" }
@@ -828,17 +829,5 @@ object SportTile {
     private fun fixIso(s: String): String =
         if (Regex("T\\d\\d:\\d\\dZ$").containsMatchIn(s)) s.dropLast(1) + ":00Z" else s
 
-    private fun get(url: String): String {
-        val c = URL(url).openConnection() as HttpURLConnection
-        c.connectTimeout = 10_000
-        c.readTimeout = 15_000
-        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36")
-        c.setRequestProperty("Accept", "application/json")
-        try {
-            if (c.responseCode != 200) throw IllegalStateException("http ${c.responseCode}")
-            return c.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            c.disconnect()
-        }
-    }
+    private fun get(url: String): String = Espn.get(null, url)
 }
