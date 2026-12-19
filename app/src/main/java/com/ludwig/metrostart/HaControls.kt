@@ -828,6 +828,16 @@ object HaControls {
             invalidate()
         }
 
+        /**
+         * Thin look of the launcher's round music buttons (RoundIcon): thin white ring and a smaller
+         * glyph. Used by the small power button on the Home Assistant tile (Ludwig, Dec 19).
+         */
+        var thin = false
+            set(v) {
+                field = v
+                invalidate()
+            }
+
         private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private val path = Path()
@@ -926,9 +936,9 @@ object HaControls {
             if (s <= 0f) return
             val cx = width / 2f
             val cy = height / 2f
-            val off = 0xB0FFFFFF.toInt()
+            val off = if (thin) 0xFFFFFFFF.toInt() else 0xB0FFFFFF.toInt()
             val ink = mix(off, accent, level)
-            line.strokeWidth = s * 0.055f
+            line.strokeWidth = if (thin) maxOf(1.5f, s * 0.045f) else s * 0.055f
             line.color = ink
             // ring like the music buttons, filled softly when on
             val rr = s / 2f - line.strokeWidth
@@ -1020,8 +1030,8 @@ object HaControls {
 
         /** Power symbol: an open ring with a bar through its gap, in the accent while a light is on. */
         private fun drawPower(c: Canvas, cx: Float, cy: Float, s: Float) {
-            line.color = mix(0xD0FFFFFF.toInt(), accent, level)
-            val r = s * 0.2f
+            line.color = mix(if (thin) 0xFFFFFFFF.toInt() else 0xD0FFFFFF.toInt(), accent, level)
+            val r = s * (if (thin) 0.17f else 0.2f)
             if (glow > 0f && glow < 1f) {
                 fill.color = (accent and 0x00FFFFFF) or (((1f - glow) * 0x70).toInt() shl 24)
                 c.drawCircle(cx, cy, r * (1f + 0.6f * glow), fill)
