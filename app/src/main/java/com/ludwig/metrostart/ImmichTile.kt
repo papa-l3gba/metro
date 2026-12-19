@@ -543,12 +543,15 @@ object ImmichTile {
             img.scaleType = ImageView.ScaleType.CENTER_CROP
             addView(img, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
             if (size != 's') {
+                val foot = View(ctx)
+                foot.background = Readable.footFade()
+                addView(foot, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
                 val lbl = TextView(ctx)
                 lbl.text = "Immich"
                 lbl.setTextColor(Color.WHITE)
-                lbl.textSize = 12f
+                lbl.textSize = 13f
                 lbl.setSingleLine(true)
-                lbl.setShadowLayer(6f, 0f, 1f, 0xCC000000.toInt())
+                Readable.lift(lbl)
                 lbl.setPadding((8 * d).toInt(), 0, (6 * d).toInt(), (6 * d).toInt())
                 addView(lbl, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
             }

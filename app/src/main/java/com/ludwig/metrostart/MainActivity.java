@@ -2239,8 +2239,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
         if (!wide) {
             musicScrim = new View(this);
-            musicScrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{0x00000000, 0x00000000, 0xC0000000}));
+            musicScrim.setBackground(Readable.fade()); // the song reads on any cover (Ludwig, Dec 19)
             t.addView(musicScrim, match());
         }
 
@@ -2259,6 +2258,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         musicArtist.setIncludeFontPadding(false);
         musicArtist.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         musicArtist.setAlpha(0.8f);
+        if (!wide) Readable.lift(musicSource, musicTitle, musicArtist); // over the cover: always readable
 
         if (wide) {
             text.setPadding(dp(12), dp(8), dp(12), dp(6));
@@ -2450,16 +2450,16 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             song.addView(art, match());
             if (!small) {
                 View scrim = new View(this);
-                scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[]{0x00000000, 0x00000000, 0xC8000000}));
+                scrim.setBackground(Readable.fade()); // the song reads on any cover (Ludwig, Dec 19)
                 song.addView(scrim, match());
                 LinearLayout col = new LinearLayout(this);
                 col.setOrientation(LinearLayout.VERTICAL);
                 col.setGravity(Gravity.BOTTOM);
                 col.setPadding(dp(8), dp(6), dp(8), dp(6));
-                ti = text(18, false);
-                ar = text(15, true);
-                ar.setAlpha(0.85f);
+                ti = text(20, false);
+                ar = text(16, true);
+                ar.setAlpha(0.95f);
+                Readable.lift(ti, ar);
                 col.addView(ti);
                 col.addView(ar);
                 song.addView(col, match());
@@ -2733,7 +2733,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         int g = (int) (Math.min(tw, th) * 0.4f);
         a.addView(ic, new FrameLayout.LayoutParams(g, g, Gravity.CENTER));
         if (pin.size != 's') {
-            TextView lbl = label("photos", 12);
+            View foot = new View(this);
+            foot.setBackground(Readable.footFade());
+            b.addView(foot, match());
+            TextView lbl = label("photos", 13);
+            Readable.lift(lbl);
             lbl.setPadding(dp(8), 0, dp(6), dp(6));
             b.addView(lbl, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,

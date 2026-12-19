@@ -1096,7 +1096,8 @@ object MeTile {
             c.gravity = if (on) Gravity.BOTTOM else Gravity.TOP
             text.maxLines = if (on) minOf(lines, 2) else lines
             val sh = if (on) 6f * d else 0f
-            listOf(app, title, text).forEach { it.setShadowLayer(sh, 0f, sh / 3f, 0x99000000.toInt()) }
+            // solid black shadow on pictures so the words always read (like the YouTube title)
+            listOf(app, title, text).forEach { it.setShadowLayer(sh, 0f, sh / 3f, 0xFF000000.toInt()) }
         }
     }
 
