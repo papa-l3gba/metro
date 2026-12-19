@@ -3440,7 +3440,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         musicNote.setVisibility(musicIdle && musicArt.getDrawable() == null ? View.VISIBLE : View.GONE);
         if (musicScrim != null) musicScrim.setVisibility(art == null ? View.GONE : View.VISIBLE);
         // only a player with a real song counts as the last player (an empty session never does)
-        if (!musicIdle && np.pkg() != null) sp.edit().putString("lastPlayer", np.pkg()).apply();
+        if (!musicIdle && np.pkg() != null && np.hasRealTitle()) sp.edit().putString("lastPlayer", np.pkg()).apply();
         if (musicTitle == null) {
             updateProgress(true);
             return;
@@ -3498,7 +3498,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     void openPlayer(View from) {
         // an empty session (no song) doesn't count: open the app of the song the card shows
-        String pkg = np.title() != null ? np.pkg() : null;
+        // an app with no song title (a video in a shopping app) never steals the tap from the music player
+        String pkg = np.title() != null && (np.hasRealTitle() || np.isPlaying()) ? np.pkg() : null;
         if (pkg == null) pkg = sp.getString("lastPlayer", null);
         if (pkg == null) pkg = np.pkg();
         Intent i = pkg == null ? null : pm.getLaunchIntentForPackage(pkg);

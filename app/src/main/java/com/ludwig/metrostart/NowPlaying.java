@@ -226,8 +226,15 @@ final class NowPlaying {
             }
             // nothing plays: the most recent session (Android lists it first), e.g. the Short
             // just paused, unless it is an empty leftover with no song and no player state
+            // a paused song beats a paused app that never had a title (a video in a shopping app)
             if (best == null) for (MediaController c : list) {
-                if (hasTitle(c) || isLive(c)) {
+                if (hasTitle(c)) {
+                    best = c;
+                    break;
+                }
+            }
+            if (best == null) for (MediaController c : list) {
+                if (isLive(c)) {
                     best = c;
                     break;
                 }
@@ -392,6 +399,15 @@ final class NowPlaying {
 
     private static boolean isPlayingState(int st) {
         return st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING;
+    }
+
+    /** True when the followed player gives a real song title (not just its app name). */
+    boolean hasRealTitle() {
+        try {
+            return ctrl == null ? clean(fbTitle) != null : hasTitle(ctrl);
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     String pkg() {
