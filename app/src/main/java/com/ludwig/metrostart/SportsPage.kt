@@ -545,6 +545,20 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     private fun get(url: String): String = Espn.get(act, url)
 
     /**
+     * How old a saved answer for a past day may be: only answers saved after that day was over
+     * (plus 8 hours for late games and time zones) are final, so a game saved while live is asked again.
+     */
+    private fun settled(day: String): Long {
+        val end = runCatching {
+            LocalDate.parse(day, DateTimeFormatter.BASIC_ISO_DATE).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        }.getOrNull() ?: return 0L
+        return (System.currentTimeMillis() - (end + 8 * 3_600_000L)).coerceAtLeast(0L)
+    }
+
+    /** ESPN refused a date range once this run: don't spend a request per league asking again. */
+    @Volatile private var rangesRefused = false
+
+    /**
      * The whole week in one call when ESPN takes a date range; when it refuses one (it answers
      * 400 for ranges on some leagues), day by day. Plus the plain scoreboard, which always
      * has what is live right now.
@@ -555,18 +569,27 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         var ok = false
         var err: Throwable? = null
         runCatching { parse(lg, get(base)) }.onSuccess { out.addAll(it); ok = true }.onFailure { err = it }
-        val rangeTry = runCatching { parse(lg, get("$base?dates=${days.first()}-${days.last()}")) }
-        val range = rangeTry.getOrNull()
+        if (Espn.refused(err)) throw err ?: IllegalStateException("no data")
+        // ESPN stopped taking date ranges (http 400 on every league, Dec 2026): one try per run, then day by day
+        val range = if (rangesRefused) null else {
+            val r = runCatching { parse(lg, get("$base?dates=${days.first()}-${days.last()}")) }
+            if ((r.exceptionOrNull() as? Espn.HttpError)?.code == 400) rangesRefused = true
+            r.getOrNull()
+        }
         if (range != null) {
             out.addAll(range)
             ok = true
-        } else if (Espn.refused(rangeTry.exceptionOrNull()) || Espn.refused(err)) {
-            // ESPN is refusing us: asking day by day would only keep it refusing
-            err = rangeTry.exceptionOrNull() ?: err
         } else {
-            for (day in days) {
+            // day by day, from saved answers where they can't have changed: past days keep, days ahead keep 3 hours
+            val today = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)
+            for (day in days.sortedBy { if (it == today) 0 else if (it > today) 1 else 2 }) {
                 if (Espn.paused() && ok) break
-                runCatching { parse(lg, get("$base?dates=$day")) }
+                val fresh = when {
+                    day < today -> settled(day)
+                    day > today -> 3 * 3_600_000L
+                    else -> 0L
+                }
+                runCatching { parse(lg, Espn.get(act, "$base?dates=$day", fresh)) }
                     .onSuccess { out.addAll(it); ok = true }
                     .onFailure { err = it }
             }
@@ -887,11 +910,11 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     /** Finished games on the given days: one range call, or day by day when ESPN refuses ranges. */
     private fun fetchPast(lg: League, days: List<String>): List<Match> {
         val base = "https://site.api.espn.com/apis/site/v2/sports/${lg.sport}/${lg.slug}/scoreboard"
-        runCatching { parse(lg, get("$base?dates=${days.first()}-${days.last()}")) }.onSuccess { return it }
+        if (!rangesRefused) runCatching { parse(lg, get("$base?dates=${days.first()}-${days.last()}")) }.onSuccess { return it }
         val out = ArrayList<Match>()
         for (day in days) {
             if (Espn.paused()) break
-            runCatching { parse(lg, get("$base?dates=$day")) }.onSuccess { out.addAll(it) }
+            runCatching { parse(lg, Espn.get(act, "$base?dates=$day", settled(day))) }.onSuccess { out.addAll(it) }
         }
         return out
     }
