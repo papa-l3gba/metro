@@ -5225,6 +5225,26 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
      * Nothing tile, and the pick is kept with the nothing colours; otherwise the usual "auto".
      */
     void pickTileColor(String key, String title, ColorPick cb) {
+        pickerOriginal = originalColorOf(key);
+        try {
+            pickTileColorInner(key, title, cb);
+        } finally {
+            pickerOriginal = null;
+        }
+    }
+
+    /** The app's own colour (brand list, else icon) for the "original" swatch, or null. */
+    Integer originalColorOf(String key) {
+        try {
+            AppEntry e = key == null ? null : byKey.get(key);
+            if (e == null || e.pkg == null) return null;
+            return OriginalColor.of(this, e.pkg, AppCatalog.ensureIcon(this, e));
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    void pickTileColorInner(String key, String title, ColorPick cb) {
         if (NothingLook.getEnabled()) {
             Integer nc = NothingColors.get(key);
             pickerDefaultName = "default";
@@ -5242,6 +5262,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     String pickerDefaultName;
     Integer pickerDefaultFill;
+    /** The app's own colour, shown as an "original" swatch right after default/auto. */
+    Integer pickerOriginal;
 
     void showTileColor(final String key, String title) {
         pickTileColor(key, title, c -> {
@@ -5410,6 +5432,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         for (int c : MORE_COLORS) colors.add(c);
         colors.addAll(AccentColors.extra(colors)); // Windows 10 Mobile accent colours too
         colors = new ArrayList<>(AccentColors.byFamily(colors)); // blues together, reds together...
+        int origIdx = -1;
+        if (pickerOriginal != null) { // the app's own colour (Spotify green, Reddit orange...)
+            origIdx = allowDefault ? 1 : 0;
+            colors.add(origIdx, pickerOriginal);
+        }
         LinearLayout row = null;
         for (int i = 0; i < colors.size(); i++) {
             if (i % per == 0) {
@@ -5418,7 +5445,18 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
             final Integer c = colors.get(i);
             View sw;
-            if (c == null) {
+            if (i == origIdx && c != null) {
+                TextView d = new TextView(this);
+                d.setText("original");
+                d.setTextColor(Color.WHITE);
+                d.setTextSize(13);
+                d.setGravity(Gravity.CENTER);
+                GradientDrawable bd = new GradientDrawable();
+                bd.setColor(c);
+                if (c == start) bd.setStroke(dp(3), Color.WHITE);
+                d.setBackground(bd);
+                sw = d;
+            } else if (c == null) {
                 TextView d = new TextView(this);
                 d.setText(pickerDefaultName != null ? pickerDefaultName : "auto");
                 d.setTextColor(pickerDefaultFill != null ? NothingLook.ink() : Color.WHITE);
