@@ -71,11 +71,11 @@ object Tilt {
             .setDuration(110).setInterpolator(IN).start()
     }
 
-    /** Springs [v] back flat after a press. */
+    /** Springs [v] back flat after a press (crisp Windows Phone settle, no rubbery wobble). */
     @JvmStatic
     fun release(v: View) {
         v.animate().rotationY(0f).rotationX(0f).scaleX(1f).scaleY(1f)
-            .setDuration(220).setInterpolator(OvershootInterpolator(2.2f)).start()
+            .setDuration(190).setInterpolator(OvershootInterpolator(0.9f)).start()
     }
 
     /**

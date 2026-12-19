@@ -59,8 +59,8 @@ object Squish {
                     lastY = Float.NaN
                     if (pull != 0f || content.scaleY != 1f) {
                         pull = 0f
-                        content.animate().scaleY(1f).setDuration(320)
-                            .setInterpolator(OvershootInterpolator(2f)).start()
+                        content.animate().scaleY(1f).setDuration(260)
+                            .setInterpolator(OvershootInterpolator(0.9f)).start()
                     }
                 }
             }

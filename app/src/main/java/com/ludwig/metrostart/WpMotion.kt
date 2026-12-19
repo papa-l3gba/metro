@@ -19,12 +19,12 @@ object WpMotion {
 
     /** How long each tile takes to swing out and in, in ms. */
     const val OUT_MS = 170L
-    const val IN_MS = 420L
+    const val IN_MS = 320L
 
     /** Delay between two rows, and the most any tile waits. */
-    private const val ROW_STAGGER_MS = 45L
-    private const val COL_STAGGER_MS = 15L
-    private const val MAX_DELAY_MS = 330L
+    private const val ROW_STAGGER_MS = 32L
+    private const val COL_STAGGER_MS = 12L
+    private const val MAX_DELAY_MS = 220L
 
     /** How far a tile is turned when it is out, in degrees. */
     private const val OUT_DEG = 80f
@@ -141,6 +141,9 @@ object WpMotion {
             val v = c.getChildAt(i) ?: continue
             if (!on) {
                 if (v.rotationY != 0f) v.rotationY = 0f
+                if (v.alpha != 1f) v.alpha = 1f
+                if (v.scaleX != 1f) v.scaleX = 1f
+                if (v.scaleY != 1f) v.scaleY = 1f
                 if (v.pivotX != v.width / 2f) rest(v)
                 flat(v)
                 continue
@@ -156,6 +159,11 @@ object WpMotion {
             if (v.layerType != View.LAYER_TYPE_HARDWARE) v.setLayerType(View.LAYER_TYPE_HARDWARE, null)
             val row = (top / cell.coerceAtLeast(1)).toInt().coerceAtLeast(0)
             v.rotationY = (a * SWIPE_DEG * (1f + SWIPE_ROW_EXTRA * row)).coerceAtMost(SWIPE_MAX_DEG)
+            // gentle depth fade & shrink so swipe-away feels cohesive with turnstile out/in
+            v.alpha = 1f - 0.55f * a
+            val s = 1f - 0.06f * a
+            v.scaleX = s
+            v.scaleY = s
         }
     }
 
@@ -164,12 +172,14 @@ object WpMotion {
         if (v.layerType == View.LAYER_TYPE_HARDWARE) v.setLayerType(View.LAYER_TYPE_NONE, null)
     }
 
-    /** Puts a tile back flat, centred pivot, fully visible. */
+    /** Puts a tile back flat, centred pivot, full size and opacity. */
     @JvmStatic
     fun rest(v: View) {
         flat(v)
         v.rotationY = 0f
         v.rotationX = 0f
+        v.scaleX = 1f
+        v.scaleY = 1f
         v.alpha = 1f
         v.pivotX = v.width / 2f
         v.pivotY = v.height / 2f
