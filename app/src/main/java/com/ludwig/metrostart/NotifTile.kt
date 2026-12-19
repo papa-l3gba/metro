@@ -36,14 +36,20 @@ object NotifTile {
         val bigSub: TextView,
         val count: TextView,
         val bodyLines: Int,
+        val delivery: Boolean = false,
+        val titleSp: Float = 17f,
     ) {
         var newestSig: String? = null
         var idx = 0
     }
 
-    /** [size] is the tile's size code (m, w, l, f). [icon] gives the small white glyph. */
+    /**
+     * [size] is the tile's size code (m, w, l, f). [icon] gives the small white glyph. [pkg] lets
+     * the Amazon tile read its delivery messages as a package tile (AmazonInfo).
+     */
     @JvmStatic
-    fun page(ctx: Context, appLabel: String, density: Float, heightPx: Int, size: Char, icon: Drawable?): FrameLayout {
+    @JvmOverloads
+    fun page(ctx: Context, appLabel: String, density: Float, heightPx: Int, size: Char, icon: Drawable?, pkg: String? = null): FrameLayout {
         fun dp(v: Float) = (v * density).toInt()
         val large = size == 'l'
         val medium = size == 'm'
@@ -147,7 +153,8 @@ object NotifTile {
                 Gravity.BOTTOM or Gravity.END
             )
         )
-        p.tag = Holder(size, appLabel, col, title, text, stack, big, bigSub, count, bodyLines)
+        val delivery = runCatching { AmazonInfo.isAmazon(pkg, appLabel) }.getOrDefault(false)
+        p.tag = Holder(size, appLabel, col, title, text, stack, big, bigSub, count, bodyLines, delivery, titleSp)
         return p
     }
 
@@ -195,6 +202,8 @@ object NotifTile {
         }
         h.big.visibility = View.GONE
         h.bigSub.visibility = View.GONE
+        if (h.delivery && showDelivery(h, item)) return
+        plainTitle(h)
         var title = stripLabel(item.title, h.label)
         var body = stripLabel(item.text, h.label)
         if (title.equals(h.label, ignoreCase = true)) title = ""
@@ -234,6 +243,42 @@ object NotifTile {
         // no title: the message gets the title's line too
         h.text.maxLines = if (title.isEmpty()) h.bodyLines + 1 else h.bodyLines
         h.text.visibility = if (body.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    /** Back to the normal bold one-line title (a delivery page may have changed it). */
+    private fun plainTitle(h: Holder) {
+        if (!h.delivery) return
+        h.title.textSize = h.titleSp
+        h.title.typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        h.title.setSingleLine(true)
+        h.title.maxLines = 1
+    }
+
+    /**
+     * Amazon: a Windows Phone package tile, the delivery status big and thin ("arriving today"),
+     * the item under it. False when the message isn't about an order: it shows as a plain message.
+     */
+    private fun showDelivery(h: Holder, item: NotifStore.Preview): Boolean {
+        val status = AmazonInfo.status(item.title, item.text) ?: return false
+        val large = h.size == 'l'
+        val medium = h.size == 'm'
+        h.title.setSingleLine(false)
+        h.title.maxLines = if (large) 2 else if (medium) 2 else 1
+        h.title.textSize = if (large) 32f else if (medium) 22f else 26f
+        h.title.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        h.title.text = status
+        h.title.visibility = View.VISIBLE
+        h.stack.visibility = View.GONE
+        // the item: the message text, else its title, never the status twice or "Amazon"
+        var body = stripLabel(item.text, h.label)
+        val t = stripLabel(item.title, h.label)
+        if (body.isEmpty() || body.equals(status, ignoreCase = true)) body = t
+        if (body.equals(h.label, ignoreCase = true)) body = ""
+        h.text.text = body
+        val spare = if (medium) 0 else 1
+        h.text.maxLines = (h.bodyLines + spare - (h.title.maxLines - 1)).coerceAtLeast(1)
+        h.text.visibility = if (body.isEmpty()) View.GONE else View.VISIBLE
+        return true
     }
 
     /** "WhatsApp: hi" on the WhatsApp tile reads "hi": the tile already says which app it is. */

@@ -1614,7 +1614,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 lbl.setPadding(dp(8), 0, dp(30), dp(6));
                 TileGrid.keepSize(lbl);
                 NothingLook.label(lbl);
-                TextFit.oneLine(lbl, 0.75f); // a long name shrinks a little to fit the tile, never "..."
+                TextFit.oneLine(lbl, 0.75f, false); // a long name shrinks to fit the tile, never scrolls (Ludwig, Dec 19)
                 front.addView(lbl, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                         Gravity.BOTTOM | Gravity.START));
@@ -1702,7 +1702,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** App tile back page: its newest notification slides up, Windows Phone style. */
     void buildNotifPages(FrameLayout t, Pin pin, AppEntry e, FrameLayout front, int th) {
-        FrameLayout back = NotifTile.page(this, TileNames.of(sp, pin.key, e.label), density, th, pin.size, e.icon);
+        FrameLayout back = NotifTile.page(this, TileNames.of(sp, pin.key, e.label), density, th, pin.size, e.icon, e.pkg);
         t.addView(front, 0, match());
         t.addView(back, 1, match());
         back.setVisibility(View.INVISIBLE);
