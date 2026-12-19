@@ -14,4 +14,5 @@
     <item name="metro_whitened" type="id" />
     <item name="metro_fade" type="id" />
     <item name="metro_hop" type="id" />
+    <item name="metro_keep_size" type="id" />
 </resources>

@@ -1362,9 +1362,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 CrashGuard.record("tile " + pin.key, e);
                 t = plainTile(pin);
             }
-            if ((pin.key.equals(CLOCK) && !ClockNotif.on(sp)) || pin.key.equals(MUSIC) || pin.key.equals(SYSTEM) || haPages.size() > haBefore) {
+            if ((pin.key.equals(CLOCK) && !ClockNotif.on(sp)) || pin.key.equals(MUSIC) || pin.key.equals(SYSTEM)) {
                 // compact info tiles on the smaller 6 and 8 column grids
                 TileGrid.INSTANCE.scaleText(t, textK);
+            } else if (haPages.size() > haBefore) {
+                // Home Assistant: its facts shrink a little less, its name and count not at all
+                TileGrid.INSTANCE.scaleText(t, TileGrid.roomyScale(textK));
             }
             TileShadow.apply(t, wall, glass, tileAlpha); // subtle shadow under each tile
             canvas.addView(t, new FrameLayout.LayoutParams(tw, th, Gravity.TOP | Gravity.START));
@@ -1606,9 +1609,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             FrameLayout front = yt || immich || player || home || notifLive ? page() : t;
             addGlyph(front, e, g, Gravity.CENTER, true);
             if (pin.size != 's') {
-                TextView lbl = label(e.label, 12);
+                // your own tile name if you renamed it; same size on every tile (Ludwig, Dec 19)
+                TextView lbl = label(TileNames.of(sp, pin.key, e.label), 13);
                 lbl.setPadding(dp(8), 0, dp(30), dp(6));
+                TileGrid.keepSize(lbl);
                 NothingLook.label(lbl);
+                TextFit.oneLine(lbl, 0.75f); // a long name shrinks a little to fit the tile, never "..."
                 front.addView(lbl, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                         Gravity.BOTTOM | Gravity.START));
@@ -1625,6 +1631,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             bdg.setIncludeFontPadding(false);
             bdg.setPadding(dp(4), dp(2), dp(pin.size == 's' ? 4 : 8), dp(pin.size == 's' ? 3 : 6));
             bdg.setVisibility(View.GONE);
+            TileGrid.keepSize(bdg); // the count stays as big as on every other tile
             NothingLook.badge(bdg); // red dot-matrix count in the nothing style
             // count in the bottom-right corner, the label keeps the bottom-left
             t.addView(bdg, new FrameLayout.LayoutParams(
@@ -1695,7 +1702,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** App tile back page: its newest notification slides up, Windows Phone style. */
     void buildNotifPages(FrameLayout t, Pin pin, AppEntry e, FrameLayout front, int th) {
-        FrameLayout back = NotifTile.page(this, e.label, density, th, pin.size, e.icon);
+        FrameLayout back = NotifTile.page(this, TileNames.of(sp, pin.key, e.label), density, th, pin.size, e.icon);
         t.addView(front, 0, match());
         t.addView(back, 1, match());
         back.setVisibility(View.INVISIBLE);
@@ -1763,7 +1770,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         final PeopleTile.GridView grid = new PeopleTile.GridView(this, PeopleTile.INSTANCE.rowsFor(pin.size), density);
         t.addView(grid, match());
         if (pin.size != 's') {
-            TextView lbl = label("People", 12);
+            TextView lbl = label(TileNames.of(sp, pin.key, "People"), 13);
             lbl.setPadding(dp(8), 0, dp(30), dp(6));
             t.addView(lbl, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START));
@@ -2732,7 +2739,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             View foot = new View(this);
             foot.setBackground(Readable.footFade());
             b.addView(foot, match());
-            TextView lbl = label("photos", 13);
+            TextView lbl = label(TileNames.of(sp, pin.key, "photos"), 13);
             Readable.lift(lbl);
             lbl.setPadding(dp(8), 0, dp(6), dp(6));
             b.addView(lbl, new FrameLayout.LayoutParams(
@@ -4079,6 +4086,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                         rebuildAll(); // the app list shows the same icon
                     }));
         }
+        if (appE != null || pin.key.equals(PEOPLE) || pin.key.equals(PHOTOS)) {
+            // your own name on the tile; empty = the app's name again (Ludwig, Dec 19)
+            final String own = appE != null ? appE.label : pin.key.equals(PEOPLE) ? "People" : "photos";
+            labels.add("rename");
+            acts.add(() -> TileNames.ask(this, pin.key, own, this::rebuildStart));
+        }
         if (byKey.containsKey(pin.key)) {
             labels.add("add to folder...");
             acts.add(() -> addToFolderMenu(pin));
@@ -5196,6 +5209,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
         labels.add("tile colour");
         acts.add(() -> showTileColor(e.key, e.label));
+        if (isPinned(e.key)) {
+            // same name pref as the tile menu's "rename", so both places match
+            labels.add("rename tile");
+            acts.add(() -> TileNames.ask(this, e.key, e.label, this::rebuildStart));
+        }
         // same icon picker as the tile menu; writes the same icon_<key> pref so tile and list match
         labels.add("edit icon...");
         acts.add(() -> IconPicker.INSTANCE.open(this, e.key, e.cn,
