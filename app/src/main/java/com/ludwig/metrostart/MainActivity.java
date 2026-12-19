@@ -2202,14 +2202,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         musicArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
         musicWide = wide;
         if (wide) {
-            // Wide player = two tiles on the grid: the cover is exactly two columns,
-            // then the same black gutter as between app tiles, then the info panel.
-            tile.setBackgroundColor(Color.TRANSPARENT);
-            paintTile(musicArt, colorFor(pin.key), pin.key);
-            if (glass || modern || NothingLook.getEnabled()) { // the cover follows the tile style (Ludwig)
-                musicArt.setOutlineProvider(rounded());
-                musicArt.setClipToOutline(true);
-            }
+            // Wide player = ONE card (Ludwig, Dec 19: it looked like two tiles): the cover sits
+            // flush on the left of the card, no gutter, and the card's own rounded corners
+            // (the tile's outline clip) round the cover's outer corners.
+            musicArt.setBackground(null);
         }
         t.addView(musicArt, new FrameLayout.LayoutParams(artSize, th, Gravity.START));
 
@@ -2282,7 +2278,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             LinearLayout ctl = new LinearLayout(this);
             ctl.setGravity(Gravity.CENTER); // buttons centred under the song (Ludwig)
             // buttons fit the panel on the 6 and 8 column grids (same size as before on 4 columns)
-            int panelW = tw - artSize - gap - dp(24);
+            int panelW = tw - artSize - dp(24);
             int cw = Math.min(dp(44), (int) (panelW / 3.2f)), pw = Math.min(dp(52), (int) (cw * 1.18f));
             int ch = Math.min(dp(40), Math.max(dp(28), (int) (th * 0.3f)));
             // round outline buttons like the Windows Phone music player (Ludwig, Dec 10)
@@ -2305,10 +2301,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             musicControls = ctl;
             text.addView(ctl, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             RoundIcon.fitInside(text, ctl); // never cut off on small screens
-            paintTile(text, colorFor(pin.key), pin.key);
-            musicPanel = text;
+            musicPanel = text; // no own background: the card behind it is the panel
             FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
-                    tw - artSize - gap, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END);
+                    tw - artSize, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END);
             t.addView(text, tlp);
             addMusicGlyph(t, Gravity.TOP | Gravity.END, dp(12));
         } else {
@@ -4325,8 +4320,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         // stays black while anything moves, and while a song plays whose cover hasn't arrived yet
         boolean black = on || coverSliding || c.getScrollX() != 0;
         if (black) c.setBackgroundColor(Color.BLACK);
-        else if (musicWide) paintTile(c, colorFor(MUSIC), MUSIC);
-        else c.setBackground(null); // small tiles: the tile's own colour shows behind
+        else c.setBackground(null); // the card's own colour shows behind (wide card is one tile now)
     }
 
     /** After a swipe: the cover flies out the way it was thrown and waits for the next song. */
@@ -4528,7 +4522,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             Pin pin = en.getKey();
             View v = en.getValue();
             if (pin.key.equals(MUSIC) && isWide(pin)) {
-                if (musicPanel != null) paintTile(musicPanel, colorFor(pin.key), pin.key);
+                paintTile(v, colorFor(pin.key), pin.key); // one card: cover + player
                 coverBlack(false); // keeps black while the cover moves
             } else {
                 paintTile(v, colorFor(pin.key), pin.key);
