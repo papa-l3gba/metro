@@ -1702,7 +1702,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** App tile back page: its newest notification slides up, Windows Phone style. */
     void buildNotifPages(FrameLayout t, Pin pin, AppEntry e, FrameLayout front, int th) {
-        FrameLayout back = NotifTile.page(this, TileNames.of(sp, pin.key, e.label), density, th, pin.size, e.icon);
+        FrameLayout back = NotifTile.page(this, TileNames.of(sp, pin.key, e.label), density, th, pin.size, e.icon, e.pkg);
         t.addView(front, 0, match());
         t.addView(back, 1, match());
         back.setVisibility(View.INVISIBLE);
