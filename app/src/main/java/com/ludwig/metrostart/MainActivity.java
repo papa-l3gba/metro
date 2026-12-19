@@ -2829,6 +2829,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (!resumed || page != 0 || editMode || dragging || lives.isEmpty()) return;
         // hold still while the start screen is being scrolled so scrolling stays smooth
         if (SystemClock.uptimeMillis() - lastScrollAt < 900) return;
+        // calmer Start: never two tiles turning at the same moment (FlipGate)
+        if (FlipGate.busy()) return;
         for (int k = 0; k < lives.size(); k++) {
             final Live l = lives.get((liveTurn + k) % lives.size());
             if (!liveAllowed(l) || !l.tile.isShown()) continue;
@@ -2998,6 +3000,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             return;
         }
         nxt.setTranslationY(h);
+        FlipGate.mark();
         ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
         a.setDuration(slideSec <= 3 ? 900 : 1200); // calm, Windows Phone pace
         a.setInterpolator(new DecelerateInterpolator(2.2f));

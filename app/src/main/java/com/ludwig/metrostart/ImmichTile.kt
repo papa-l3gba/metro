@@ -475,6 +475,11 @@ object ImmichTile {
                 schedule(60_000L)
                 return
             }
+            if (!calm && !FlipGate.take()) {
+                // another tile is turning right now: slide a moment later, never together
+                schedule(FlipGate.retryMs())
+                return
+            }
             if (!calm) next(true)
             if (loadedAt != 0L && SystemClock.elapsedRealtime() - loadedAt > REFRESH_MS) refresh(act, false)
             schedule(gap())

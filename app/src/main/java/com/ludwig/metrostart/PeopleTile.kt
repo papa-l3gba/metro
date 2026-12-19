@@ -123,8 +123,9 @@ object PeopleTile {
         private val tick = object : Runnable {
             override fun run() {
                 if (!running) return
-                if (active && isShown && pool.size > cells.size && flipping < 0) startFlip()
-                postDelayed(this, 1800L + rnd.nextLong(2400L))
+                // calmer Start: one photo at a time, and never while another tile is turning
+                if (active && isShown && pool.size > cells.size && flipping < 0 && !FlipGate.busy()) startFlip()
+                postDelayed(this, 3000L + rnd.nextLong(3500L))
             }
         }
 
