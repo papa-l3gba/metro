@@ -17,7 +17,7 @@ object SettingsGroups {
             "tile style", "amoled black", "tile transparency", "tile colours",
             "clear custom tile colours", "icons", "line icons", "icon pack", "thin tile font")),
         Group("start", "tiles per row, dock, animations, slide time", setOf(
-            "tiles per row", "dock", "live tile motion", "tile turn animation",
+            "tiles per row", "dock", "app list order", "live tile motion", "tile turn animation",
             "background parallax", "slide time", "reset start screen")),
         Group("tiles", "photos, people, weather, teams, clock, widgets", setOf(
             "photos tile", "photos folder", "arcade tile", "dot battery tile", "steps tile", "people tile", "weather tile", "my teams tile",

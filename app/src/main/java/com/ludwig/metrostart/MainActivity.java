@@ -4936,6 +4936,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             handler.postDelayed(this::onNotificationsChanged, 500);
         } catch (Exception ignored) {
         }
+        AppNews.opened(this, e); // a fresh install loses its "new" marker once opened
     }
 
     // ------------------------------------------------------------------ app open / close transition

@@ -35,24 +35,30 @@ object NothingChrome {
             val bar = box.parent as? LinearLayout ?: return
             val col = bar.parent as? LinearLayout ?: return
             val on = NothingLook.enabled
-            val found: TextView? = col.findViewWithTag(TAG_HEAD)
-            val head: TextView? = found ?: if (!on) null else TextView(act).apply {
+            // the app count sits above the search box in every style (Ludwig, Dec 19):
+            // nothing = dot-matrix "142 APPS", windows phone = light "142 apps" with the number in the accent
+            val head: TextView = col.findViewWithTag(TAG_HEAD) ?: TextView(act).apply {
                 tag = TAG_HEAD
-                setPadding(act.dp(18f), act.dp(14f), act.dp(18f), 0)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
                 includeFontPadding = false
                 gravity = Gravity.START
             }.also { col.addView(it, 0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
-            if (head != null) {
-                head.visibility = if (on) View.VISIBLE else View.GONE
-                if (on) {
-                    NothingLook.dotsFont(head)?.let { f -> head.typeface = f }
-                    val n = act.apps.size
-                    head.text = if (n > 0) twoTone(n.toString(), " APPS") else "APPS"
-                }
+            head.visibility = View.VISIBLE
+            val n = act.apps.size
+            if (on) {
+                head.setPadding(act.dp(18f), act.dp(14f), act.dp(18f), 0)
+                head.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
+                head.setTextColor(Color.WHITE)
+                NothingLook.dotsFont(head)?.let { f -> head.typeface = f }
+                head.text = if (n > 0) twoTone(n.toString(), " APPS", NothingLook.RED) else "APPS"
+            } else {
+                head.setPadding(act.dp(18f), act.dp(14f), act.dp(18f), 0)
+                head.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+                head.setTextColor(Color.WHITE)
+                head.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                head.text = if (n > 0) twoTone(n.toString(), " apps", AccentText.readable(act.accent)) else "apps"
             }
             // the bar's top padding drops when the dot line sits above it, so the list keeps its place
-            bar.setPadding(act.dp(16f), act.dp(if (on) 8f else 14f), act.dp(6f), act.dp(8f))
+            bar.setPadding(act.dp(16f), act.dp(8f), act.dp(6f), act.dp(8f))
             val glass = box.getChildAt(0) as? Icon
             if (on) {
                 box.background = TileLook.roundSolid(0xFF1C1C1C.toInt(), Corners.inner(act))
@@ -127,8 +133,8 @@ object NothingChrome {
     }
 
     /** The number in the accent, the word in white. */
-    private fun twoTone(num: String, word: String): CharSequence = SpannableStringBuilder(num).apply {
-        setSpan(ForegroundColorSpan(NothingLook.RED), 0, num.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    private fun twoTone(num: String, word: String, accent: Int): CharSequence = SpannableStringBuilder(num).apply {
+        setSpan(ForegroundColorSpan(accent), 0, num.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         append(word)
     }
 }

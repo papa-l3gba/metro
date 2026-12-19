@@ -36,6 +36,8 @@ object PrefRepair {
         // nothing style (Nothing OS look), dark or light
         "eggTaps" to T.INT, "arcGame" to T.STRING, "nothing" to T.BOOLEAN, "nothingLight" to T.BOOLEAN, "nothingSquare" to T.BOOLEAN,
         // clock tile as the big notification tile
+        // app list order and opened fresh installs
+        "appSort" to T.STRING, "appNewOpened" to T.SET,
         "clockClassic" to T.BOOLEAN, "clockNotifSeeded" to T.BOOLEAN, "clockNotifSeeded2" to T.BOOLEAN,
     )
 
