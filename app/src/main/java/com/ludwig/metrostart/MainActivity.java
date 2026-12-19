@@ -1838,12 +1838,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 // a power button (Ludwig); it lights up in the accent while a light is on
                 HaControls.DeviceIcon bulb = new HaControls.DeviceIcon(this, HaControls.Kind.POWER,
                         NothingLook.INSTANCE.accentOr(Color.WHITE));
+                bulb.setThin(true); // small thin ring like the music buttons (Ludwig, Dec 19)
                 bulb.setClickable(true);
                 bulb.setContentDescription("home controls");
                 bulb.setOnClickListener(v -> openHomeControls());
                 bulb.set(haLightsOn(), false);
-                FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(dp(34), dp(34), Gravity.TOP | Gravity.END);
-                blp.setMargins(0, dp(6), dp(6), 0);
+                FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(dp(26), dp(26), Gravity.TOP | Gravity.END);
+                blp.setMargins(0, dp(8), dp(8), 0);
                 t.addView(bulb, blp);
                 haBulbs.add(bulb);
             } catch (Exception ignored) {
