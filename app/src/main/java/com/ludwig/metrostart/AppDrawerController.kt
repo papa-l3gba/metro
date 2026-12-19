@@ -76,6 +76,7 @@ class AppDrawerController(private val act: MainActivity) {
     }
 
     fun rebuild() {
+        NothingChrome.appsHeader(act) // nothing styles: dot-matrix header and mono search box
         val q = act.query()
         letterPositions.clear()
         if (q.isNotEmpty()) {
@@ -372,6 +373,7 @@ class AppDrawerController(private val act: MainActivity) {
                 typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
             }
             resetMotion(tv)
+            tv.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
             tv.text = item.text
             if (item.empty) {
                 tv.setTextColor(MainActivity.DIM_TEXT)
@@ -381,6 +383,7 @@ class AppDrawerController(private val act: MainActivity) {
                 tv.setTextColor(NothingLook.accentOr(act.accent))
                 tv.textSize = 20f
                 tv.setPadding(0, act.dp(14f), 0, act.dp(4f))
+                NothingChrome.section(tv, item.text)
             }
             return tv
         }

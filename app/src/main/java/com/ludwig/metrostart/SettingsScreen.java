@@ -123,6 +123,7 @@ final class SettingsScreen {
         title.setTextSize(46);
         title.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         title.setPadding(0, 0, 0, act.dp(12));
+        NothingChrome.settingsHeader(app, title); // nothing styles: dot-matrix title, mono line
         col.addView(title);
 
         final Runnable refresh = () -> fill(dlg, sv);
@@ -935,6 +936,7 @@ final class SettingsScreen {
         v.setText(value);
         v.setTextColor(action == null ? MainActivity.DIM_TEXT : NothingLook.accentOr(act.accent));
         v.setTextSize(14);
+        NothingChrome.settingsRow(t, v); // nothing styles: Space Mono
         text.addView(v);
         item.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         if (action != null) {
