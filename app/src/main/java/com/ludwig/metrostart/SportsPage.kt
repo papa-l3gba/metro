@@ -354,6 +354,9 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     internal fun redraw() = render()
 
     /** Called when the page comes into view and when Fenêtres comes back. */
+    /** Opening the page: its content rises in like every other card (CardMotion). */
+    fun arrive() = CardMotion.rise(col)
+
     fun refresh() {
         showPast = false
         showTable = false
