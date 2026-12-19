@@ -44,9 +44,6 @@ object TextFit {
         }
     }
 
-    /** Views that must never scroll (tile names, Ludwig Dec 19): they shrink further instead. */
-    private val still = WeakHashMap<TextView, Boolean>()
-
     private fun same(tv: TextView, w: Int): Boolean {
         val k = "$w|${tv.text}"
         if (done[tv] == k) return true
@@ -54,17 +51,12 @@ object TextFit {
         return false
     }
 
-    /**
-     * One line: shrink down to [minScale] of the size, then scroll slowly if still too long.
-     * With [scroll] false (tile names) it never scrolls: it shrinks down to 60% and, only if a
-     * name is still too long, the end is cut.
-     */
+    /** One line: shrink down to [minScale] of the size, then scroll slowly if still too long. */
     @JvmStatic
     @JvmOverloads
-    fun oneLine(tv: TextView?, minScale: Float = 0.72f, scroll: Boolean = true) {
+    fun oneLine(tv: TextView?, minScale: Float = 0.72f) {
         val v = tv ?: return
         runCatching { baseOf(v) }
-        if (scroll) still.remove(v) else still[v] = true
         mode[v] = Pair(0, minScale)
         v.post { runCatching { fitOne(v, minScale) } }
     }
@@ -76,8 +68,7 @@ object TextFit {
         val text = tv.text?.toString().orEmpty()
         val paint = TextPaint(tv.paint)
         var size = full
-        val fixed = still[tv] == true
-        val min = full * (if (fixed) minOf(minScale, 0.6f) else minScale)
+        val min = full * minScale
         while (size > min) {
             paint.textSize = size
             if (paint.measureText(text) <= w) break
@@ -86,7 +77,7 @@ object TextFit {
         size = size.coerceAtLeast(min)
         tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, size)
         paint.textSize = size
-        if (!fixed && paint.measureText(text) > w) {
+        if (paint.measureText(text) > w) {
             tv.ellipsize = TextUtils.TruncateAt.MARQUEE
             tv.marqueeRepeatLimit = -1
             tv.isSelected = true // a marquee only runs while selected

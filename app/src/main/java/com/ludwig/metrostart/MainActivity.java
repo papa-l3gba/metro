@@ -1614,7 +1614,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 lbl.setPadding(dp(8), 0, dp(30), dp(6));
                 TileGrid.keepSize(lbl);
                 NothingLook.label(lbl);
-                TextFit.oneLine(lbl, 0.75f, false); // a long name shrinks to fit the tile, never scrolls (Ludwig, Dec 19)
+                TextFit.oneLine(lbl, 0.75f); // a long name shrinks a little to fit the tile, never "..."
                 front.addView(lbl, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                         Gravity.BOTTOM | Gravity.START));
