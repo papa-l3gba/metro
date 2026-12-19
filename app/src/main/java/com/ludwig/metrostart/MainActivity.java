@@ -4886,7 +4886,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     /** The nothing style: a letter in dot-matrix type on a grey rounded square, no accent colour. */
     void nothingLetter(TextView box) {
         box.setBackground(TileLook.INSTANCE.roundSolid(0xFF1C1C1C, NothingLook.r(dp(12))));
-        box.setTextColor(NothingLook.RED); // red letters (Ludwig)
+        box.setTextColor(AccentText.readable(NothingLook.RED)); // red letters (Ludwig), lightened if too dark to read
         Typeface d = NothingLook.dotsFont(box);
         if (d != null) box.setTypeface(d);
     }

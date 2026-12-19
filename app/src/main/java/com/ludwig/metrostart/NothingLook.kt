@@ -71,9 +71,9 @@ object NothingLook {
     @JvmStatic
     fun accentOr(normal: Int): Int = if (enabled) RED else normal
 
-    /** The highlight colour used as WRITING: the nothing red as is, else the accent lightened if too dark to read on black. */
+    /** The highlight colour used as WRITING on the black pages, in every style: lightened if too dark to read. */
     @JvmStatic
-    fun textAccentOr(normal: Int): Int = if (enabled) RED else AccentText.readable(normal)
+    fun textAccentOr(normal: Int): Int = AccentText.readable(if (enabled) RED else normal)
 
     private const val TILE_DARK = 0xFF1C1C1C.toInt()
     private const val TILE_LIGHT = 0xFFFFFFFF.toInt()

@@ -178,7 +178,7 @@ class AppDrawerController(private val act: MainActivity) {
                 setPadding(act.dp(8f), 0, 0, act.dp(4f))
                 setTextColor(if (has) Color.WHITE else 0xFF4A4A4A.toInt())
                 if (NothingLook.enabled) {
-                    setTextColor(if (has) NothingLook.RED else 0xFF4A4A4A.toInt())
+                    setTextColor(if (has) AccentText.readable(NothingLook.RED) else 0xFF4A4A4A.toInt())
                     background = TileLook.roundSolid(
                         if (has) 0xFF2A2A2A.toInt() else 0xFF121212.toInt(),
                         NothingLook.r(act.dp(12f).toFloat())
