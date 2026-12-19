@@ -258,6 +258,45 @@ final class SettingsScreen {
             act.showMenu("tile style", labels, acts, styleNow);
         });
 
+        final String[] cornerKeys = {"auto", "sharp", "soft", "rounded"};
+        final String[] cornerNames = {
+                "auto (follow tile style)",
+                "sharp (0dp, classic windows phone 8)",
+                "soft (12dp tiles / 8dp list)",
+                "rounded (20dp tiles / 12dp list)"
+        };
+        String cornerCur = act.sp.getString("tileCorners", "auto");
+        int cornerNow = 0;
+        for (int i = 0; i < cornerKeys.length; i++) {
+            if (cornerKeys[i].equals(cornerCur)) cornerNow = i;
+        }
+        final int cornerSel = cornerNow;
+        settingsItem(col, "tile corners", cornerNames[cornerNow], 0, () -> {
+            List<String> labels = new ArrayList<>();
+            List<Runnable> acts = new ArrayList<>();
+            for (int i = 0; i < cornerKeys.length; i++) {
+                final String k = cornerKeys[i];
+                labels.add(cornerNames[i]);
+                acts.add(() -> {
+                    act.sp.edit().putString("tileCorners", k).apply();
+                    Corners.setPreset(k);
+                    act.rebuildStart();
+                    CrashGuard.safe("app list", act::rebuildAll);
+                    refresh.run();
+                });
+            }
+            act.showMenu("tile corners", labels, acts, cornerSel);
+        });
+
+        final boolean accentSquares = act.sp.getBoolean("drawerAccentSquares", false);
+        settingsItem(col, "app list tiles", accentSquares
+                ? "all accent (classic windows phone 8.1)"
+                : "match start tile colours", 0, () -> {
+            act.sp.edit().putBoolean("drawerAccentSquares", !accentSquares).apply();
+            CrashGuard.safe("app list", act::rebuildAll);
+            refresh.run();
+        });
+
         final boolean amoled = TileLook.INSTANCE.amoled(act.wall, act.glass, act.tileAlpha);
         settingsItem(col, "amoled black", amoled ? "on, pure black with solid tiles (windows phone 8)"
                 : "off. tap for pure black with solid tiles", 0, () -> {

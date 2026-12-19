@@ -180,7 +180,7 @@ class AppDrawerController(private val act: MainActivity) {
             val t = TextView(act).apply {
                 text = ch.toString().lowercase(Locale.ROOT)
                 textSize = 30f
-                typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                typeface = TileFont.light(this) ?: Typeface.create("sans-serif-light", Typeface.NORMAL)
                 gravity = Gravity.BOTTOM or Gravity.START
                 setPadding(act.dp(8f), 0, 0, act.dp(4f))
                 setTextColor(if (has) Color.WHITE else 0xFF4A4A4A.toInt())
@@ -188,18 +188,16 @@ class AppDrawerController(private val act: MainActivity) {
                     setTextColor(if (has) AccentText.readable(NothingLook.RED) else 0xFF4A4A4A.toInt())
                     background = TileCorners.solid(
                         if (has) 0xFF232323.toInt() else 0xFF111111.toInt(),
-                        NothingLook.r(act.dp(12f).toFloat()),
+                        Corners.inner(act.density),
                         if (has) maxOf(1, (act.density * 0.8f).toInt()) else 0,
                         0xFF333333.toInt(),
                     )
                     NothingLook.dotsFont(this)?.let { typeface = it }
-                } else if (act.modern || act.glass) {
-                    background = TileLook.roundSolid(
-                        if (has) act.accent else 0xFF1A1A1A.toInt(),
-                        act.dp(12f).toFloat(),
-                    )
                 } else {
-                    setBackgroundColor(if (has) act.accent else 0xFF1A1A1A.toInt())
+                    val r = Corners.inner(act.density)
+                    val bg = if (has) act.accent else 0xFF1A1A1A.toInt()
+                    if (r > 0f) background = TileLook.roundSolid(bg, r)
+                    else setBackgroundColor(bg)
                 }
                 if (pos != null) {
                     setOnClickListener { v ->
@@ -313,7 +311,8 @@ class AppDrawerController(private val act: MainActivity) {
                 box.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 val border = GradientDrawable().apply {
                     setStroke(act.dp(3f), AccentText.readable(act.accent))
-                    if (act.modern || act.glass) cornerRadius = act.dp(12f).toFloat()
+                    val r = Corners.inner(act.density)
+                    if (r > 0f) cornerRadius = r
                 }
                 box.background = border
             }
@@ -445,7 +444,7 @@ class AppDrawerController(private val act: MainActivity) {
                     tv.textSize = 20f
                     tv.isAllCaps = false
                     tv.letterSpacing = 0f
-                    tv.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                    tv.typeface = TileFont.light(tv) ?: Typeface.create("sans-serif-light", Typeface.NORMAL)
                 }
                 tv.setPadding(0, act.dp(14f), 0, act.dp(4f))
                 NothingChrome.section(tv, item.text)
@@ -460,32 +459,30 @@ class AppDrawerController(private val act: MainActivity) {
                 }
                 tv.textSize = 17f
             } else {
-                tv.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                val tf = TileFont.light(tv) ?: Typeface.create("sans-serif-light", Typeface.NORMAL)
+                if (tv.typeface !== tf) tv.typeface = tf
                 tv.textSize = 21f
             }
         }
 
         private fun paintPlainBox(box: View) {
+            val r = Corners.inner(act.density)
             if (NothingLook.enabled) {
                 box.background = TileCorners.solid(
                     0xFF1C1C1C.toInt(),
-                    NothingLook.r(act.dp(12f).toFloat()),
+                    r,
                     maxOf(1, (act.density * 0.75f).toInt()),
                     0xFF2B2B2B.toInt(),
                 )
-            } else if (act.modern || act.glass) {
-                box.background = TileLook.roundSolid(act.accent, act.dp(12f).toFloat())
+            } else if (r > 0f) {
+                box.background = TileLook.roundSolid(act.accent, r)
             } else {
                 box.setBackgroundColor(act.accent)
             }
         }
 
         private fun applyBoxClip(box: View) {
-            val r = when {
-                NothingLook.enabled -> NothingLook.r(act.dp(12f).toFloat())
-                act.modern || act.glass -> act.dp(12f).toFloat()
-                else -> 0f
-            }
+            val r = Corners.inner(act.density)
             if (r > 0f) {
                 box.outlineProvider = object : android.view.ViewOutlineProvider() {
                     override fun getOutline(view: View, outline: android.graphics.Outline) {

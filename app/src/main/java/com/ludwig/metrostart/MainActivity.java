@@ -1015,8 +1015,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             // bright rim, stronger on top like light catching the edge
             float hw = rim.getStrokeWidth() / 2f;
             rf.inset(hw, hw);
+            float rimR = Math.max(0f, fr - hw);
             rim.setShader(edge);
-            c.drawRoundRect(rf, radius, radius, rim);
+            c.drawRoundRect(rf, rimR, rimR, rim);
         }
 
         @Override
@@ -1596,9 +1597,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             buildFolderTile(t, pin, tw, th);
         } else {
             AppEntry e = byKey.get(pin.key);
-            int g = pin.size == 's' ? (int) (tw * 0.52f)
-                    : pin.size == 'm' ? (int) (tw * 0.38f)
-                    : pin.size == 'l' ? (int) (tw * 0.30f) : (int) (th * 0.40f);
+            int g = pin.size == 's' ? (int) (tw * 0.54f)
+                    : pin.size == 'm' ? (int) (tw * 0.42f)
+                    : pin.size == 'l' ? (int) (tw * 0.34f) : (int) (th * 0.44f);
             // YouTube (or Morphe...): the newest videos from your subscriptions, not past playback
             boolean yt = e != null && pin.size != 's' && YtSubs.isYouTube(e.pkg, e.label);
             // Immich: a live photo tile, like the gallery's (ImmichTile.kt)
@@ -1612,8 +1613,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             addGlyph(front, e, g, Gravity.CENTER, true);
             if (pin.size != 's') {
                 // your own tile name if you renamed it; same size on every tile (Ludwig, Dec 19)
-                TextView lbl = label(TileNames.of(sp, pin.key, e.label), 13);
-                lbl.setPadding(dp(8), 0, dp(30), dp(6));
+                TextView lbl = label(TileNames.of(sp, pin.key, e.label), 12);
+                lbl.setPadding(dp(8), 0, dp(28), dp(6));
                 TileGrid.keepSize(lbl);
                 NothingLook.label(lbl);
                 TextFit.oneLine(lbl, 0.75f); // a long name shrinks a little to fit the tile, never "..."
@@ -4349,8 +4350,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         return sp.getInt("accent", PALETTE[5]);
     }
 
-    /** An app's colour in the app list: exactly its Start tile colour (Ludwig, 8 Dec: lists must match tiles). */
+    /** An app's colour in the app list: uniform accent squares in classic WP mode, else its Start tile colour. */
     int listColor(AppEntry e) {
+        if (!NothingLook.getEnabled() && sp != null && sp.getBoolean("drawerAccentSquares", false)) {
+            return accent;
+        }
         return colorFor(e.key);
     }
 
@@ -4643,16 +4647,19 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             return;
         }
         if (windowTiles) frosted.remove(v);
+        Corners.setPreset(sp != null ? sp.getString("tileCorners", "auto") : "auto");
         if (modern) {
-            // the normal full tile colour, only with rounded corners (Ludwig, Dec 15)
-            v.setBackground(TileCorners.solid(tileBg(c), dp(20)));
+            // the normal full tile colour, rounded corners, and a whisper of top-down light (Windows modern)
+            v.setBackground(TileCorners.solidSheen(tileBg(c), Corners.tile(this)));
             return;
         }
         if (!glass || "system".equals(wall)) {
-            v.setBackgroundColor(tileBg(c));
+            float r = Corners.tile(this);
+            if (r > 0f) v.setBackground(TileCorners.solid(tileBg(c), r));
+            else v.setBackgroundColor(tileBg(c));
             return;
         }
-        v.setBackground(new FrostDrawable(v, c, dp(20)));
+        v.setBackground(new FrostDrawable(v, c, Corners.tile(this)));
         if (!frosted.contains(v)) frosted.add(v);
     }
 
@@ -4663,19 +4670,21 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** The nothing style uses the colour picked for that tile here too, so list and tile match. */
     void paintListBox(View box, int c, String key) {
+        Corners.setPreset(sp != null ? sp.getString("tileCorners", "auto") : "auto");
         Integer nc = NothingColors.get(key);
         if (NothingLook.getEnabled()) {
             int stroke = (nc == null && !NothingLook.getLight()) ? Math.max(1, Math.round(density * 0.75f)) : 0;
-            box.setBackground(TileCorners.solid(nc != null ? nc : 0xFF1C1C1C, NothingLook.r(dp(12)), stroke, 0xFF2B2B2B));
-        } else if (modern || glass) {
-            box.setBackground(TileLook.INSTANCE.roundSolid(c, dp(12)));
+            box.setBackground(TileCorners.solid(nc != null ? nc : 0xFF1C1C1C, Corners.inner(density), stroke, 0xFF2B2B2B));
         } else {
-            box.setBackgroundColor(c);
+            float r = Corners.inner(density);
+            if (r > 0f) box.setBackground(TileLook.INSTANCE.roundSolid(c, r));
+            else box.setBackgroundColor(c);
         }
     }
 
     ViewOutlineProvider rounded() {
-        final float r = NothingLook.getEnabled() ? NothingLook.r(dp(Corners.TILE_DP)) : dp(Corners.TILE_DP);
+        Corners.setPreset(sp != null ? sp.getString("tileCorners", "auto") : "auto");
+        final float r = Corners.tile(this);
         return new ViewOutlineProvider() {
             @Override
             public void getOutline(View v, android.graphics.Outline o) {
@@ -4700,8 +4709,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         dock.removeAllViews();
         GradientDrawable bgd = new GradientDrawable();
         bgd.setCornerRadius(dp(24));
-        bgd.setColor(0xF21C1C1C);
-        bgd.setStroke(Math.max(1, dp(1)), glass ? 0x55FFFFFF : 0x22FFFFFF);
+        bgd.setColor(0xE81C1C1C);
+        bgd.setStroke(Math.max(1, dp(1)), glass ? 0x55FFFFFF : 0x26FFFFFF);
         if (glass) {
             dock.setBackground(new FrostDrawable(dock, Color.WHITE, dp(24)));
             if (!frosted.contains(dock)) frosted.add(dock);
@@ -4719,12 +4728,15 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         pill.setGravity(Gravity.CENTER);
         GradientDrawable pd = new GradientDrawable();
         pd.setCornerRadius(dp(19));
-        pd.setColor(glass ? 0x59FFFFFF : 0xFF333333);
+        pd.setColor(glass ? 0x59FFFFFF : 0xFF2B2B2B);
+        pd.setStroke(Math.max(1, dp(1)), glass ? 0x44FFFFFF : 0x1FFFFFFF);
         pill.setBackground(pd);
         Icon si = new Icon(this, Icon.SEARCH, 0.1f);
         pill.addView(si, new LinearLayout.LayoutParams(dp(18), dp(18)));
         TextView st = text(15, false);
         st.setText("search");
+        Typeface sf = TileFont.regular(st);
+        if (sf != null) st.setTypeface(sf);
         st.setPadding(dp(8), 0, 0, 0);
         pill.addView(st);
         pill.setOnClickListener(v -> webSearch());

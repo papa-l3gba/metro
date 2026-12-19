@@ -38,6 +38,8 @@ object PrefRepair {
         // clock tile as the big notification tile
         // app list order and opened fresh installs
         "appSort" to T.STRING, "appNewOpened" to T.SET,
+        // authentic Windows Phone look options
+        "tileCorners" to T.STRING, "drawerAccentSquares" to T.BOOLEAN,
         "clockClassic" to T.BOOLEAN, "clockNotifSeeded" to T.BOOLEAN, "clockNotifSeeded2" to T.BOOLEAN,
     )
 

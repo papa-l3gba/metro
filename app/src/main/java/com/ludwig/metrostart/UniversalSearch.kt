@@ -238,22 +238,23 @@ object UniversalSearch {
             NothingLook.monoFont(t)?.let { t.typeface = it }
         } else {
             t.textSize = 20f
-            t.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            t.typeface = TileFont.light(t) ?: Typeface.create("sans-serif-light", Typeface.NORMAL)
         }
         t.setPadding(0, act.dp(14f), 0, act.dp(4f))
         return t
     }
 
     private fun plainBox(act: MainActivity, box: View) {
+        val r = Corners.inner(act.density)
         if (NothingLook.enabled) {
             box.background = TileCorners.solid(
                 0xFF1C1C1C.toInt(),
-                NothingLook.r(act.dp(12f).toFloat()),
+                r,
                 maxOf(1, (act.density * 0.75f).toInt()),
                 0xFF2B2B2B.toInt(),
             )
-        } else if (act.modern || act.glass) {
-            box.background = TileLook.roundSolid(act.accent, act.dp(12f).toFloat())
+        } else if (r > 0f) {
+            box.background = TileLook.roundSolid(act.accent, r)
         } else {
             box.setBackgroundColor(act.accent)
         }

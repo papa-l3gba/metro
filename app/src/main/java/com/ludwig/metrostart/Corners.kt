@@ -22,17 +22,46 @@ object Corners {
     @Volatile
     var styleRound = false
 
-    /** True when the current tile style has rounded corners. */
+    /**
+     * Optional user override for corner radius:
+     * "auto" (follow tile style), "sharp" (0dp WP8), "soft" (12dp/8dp), or "rounded" (20dp/12dp).
+     */
     @JvmStatic
-    fun round(): Boolean =
-        if (NothingLook.enabled) !NothingLook.square else styleRound
+    @Volatile
+    var preset: String = "auto"
+
+    /** Effective tile corner radius in dp. */
+    @JvmStatic
+    fun tileDp(): Float = when (preset) {
+        "sharp" -> 0f
+        "soft" -> 12f
+        "rounded" -> TILE_DP
+        else -> if (round()) TILE_DP else 0f
+    }
+
+    /** Effective inner box corner radius in dp (app list, jump grid, cards). */
+    @JvmStatic
+    fun innerDp(): Float = when (preset) {
+        "sharp" -> 0f
+        "soft" -> 8f
+        "rounded" -> INNER_DP
+        else -> if (round()) INNER_DP else 0f
+    }
+
+    /** True when the current tile style (or corner preset) has rounded corners. */
+    @JvmStatic
+    fun round(): Boolean = when (preset) {
+        "sharp" -> false
+        "soft", "rounded" -> true
+        else -> if (NothingLook.enabled) !NothingLook.square else styleRound
+    }
 
     @JvmStatic
-    fun tile(ctx: Context): Float = if (round()) TILE_DP * ctx.resources.displayMetrics.density else 0f
+    fun tile(ctx: Context): Float = tileDp() * ctx.resources.displayMetrics.density
 
     @JvmStatic
     fun inner(ctx: Context): Float = inner(ctx.resources.displayMetrics.density)
 
     @JvmStatic
-    fun inner(density: Float): Float = if (round()) INNER_DP * density else 0f
+    fun inner(density: Float): Float = innerDp() * density
 }

@@ -39,8 +39,41 @@ object TileCorners {
             if (strokePx > 0) setStroke(strokePx, strokeColor)
         }
 
-    private class Fitted(private val maxR: Float) : GradientDrawable() {
-        init {
+    /**
+     * A rounded tile background with a whisper of top-to-bottom light (classic Windows modern feel)
+     * so solid colour tiles have subtle depth without losing their flat Metro look.
+     */
+    @JvmStatic
+    fun solidSheen(color: Int, maxR: Float): GradientDrawable {
+        val top = lift(color, 0.06f)
+        val bot = shade(color, 0.04f)
+        return Fitted(maxR, intArrayOf(top, color, bot))
+    }
+
+    private fun lift(c: Int, amount: Float): Int = android.graphics.Color.argb(
+        android.graphics.Color.alpha(c),
+        (android.graphics.Color.red(c) + (255 - android.graphics.Color.red(c)) * amount).toInt().coerceIn(0, 255),
+        (android.graphics.Color.green(c) + (255 - android.graphics.Color.green(c)) * amount).toInt().coerceIn(0, 255),
+        (android.graphics.Color.blue(c) + (255 - android.graphics.Color.blue(c)) * amount).toInt().coerceIn(0, 255),
+    )
+
+    private fun shade(c: Int, amount: Float): Int = android.graphics.Color.argb(
+        android.graphics.Color.alpha(c),
+        (android.graphics.Color.red(c) * (1f - amount)).toInt().coerceIn(0, 255),
+        (android.graphics.Color.green(c) * (1f - amount)).toInt().coerceIn(0, 255),
+        (android.graphics.Color.blue(c) * (1f - amount)).toInt().coerceIn(0, 255),
+    )
+
+    private class Fitted : GradientDrawable {
+        private val maxR: Float
+
+        constructor(maxR: Float) : super() {
+            this.maxR = maxR
+            cornerRadius = maxR
+        }
+
+        constructor(maxR: Float, colors: IntArray) : super(Orientation.TOP_BOTTOM, colors) {
+            this.maxR = maxR
             cornerRadius = maxR
         }
 

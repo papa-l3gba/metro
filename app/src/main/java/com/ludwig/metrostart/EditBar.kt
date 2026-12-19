@@ -176,6 +176,12 @@ object EditBar {
             circle.style = Paint.Style.FILL
             circle.color = fill
             c.drawCircle(cx, cy, r, circle)
+            if (!invert) {
+                circle.style = Paint.Style.STROKE
+                circle.strokeWidth = maxOf(1f, 0.8f * d)
+                circle.color = 0x26000000
+                c.drawCircle(cx, cy, r - circle.strokeWidth / 2f, circle)
+            }
             // glyph on a 24 unit grid inside the circle
             val g = r * 1.15f
             c.save()

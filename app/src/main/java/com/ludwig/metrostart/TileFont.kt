@@ -47,6 +47,20 @@ object TileFont {
         } ?: regular
     }
 
+    @JvmStatic
+    fun light(v: View): Typeface? {
+        if (!enabled || NothingLook.enabled) return null
+        load(v)
+        return light ?: regular
+    }
+
+    @JvmStatic
+    fun regular(v: View): Typeface? {
+        if (!enabled || NothingLook.enabled) return null
+        load(v)
+        return regular
+    }
+
     /** Swaps the typeface of every text inside [root] (once per view). */
     @JvmStatic
     fun apply(root: View?) {
