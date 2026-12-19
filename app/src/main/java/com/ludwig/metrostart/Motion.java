@@ -147,7 +147,9 @@ final class Motion {
             from.set(tile);
             snap = snapshot;
             tileColor = color;
-            tileRadius = Math.min(TILE_CORNER_DP * d, Math.min(tile.width(), tile.height()) / 2f);
+            // the app grows from the tile's own corner (square styles square, rounded ones as the tile)
+            tileRadius = Math.min(TileCorners.fit(Corners.tile(c), (int) tile.width(), (int) tile.height()),
+                    Math.min(tile.width(), tile.height()) / 2f);
             endRadius = OPEN_END_CORNER_DP * d;
             this.progress = progress;
             setClickable(true); // swallow touches while it covers the screen

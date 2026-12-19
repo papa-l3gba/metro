@@ -170,7 +170,7 @@ object HaControls {
 
     fun bright(c: Int): Boolean = (0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)) / 255 > 0.62
 
-    fun radius(d: Float): Float = if (NothingLook.enabled) NothingLook.r(8 * d) else 6 * d
+    fun radius(d: Float): Float = Corners.inner(d) // the same corner as every box in a card
 
     /**
      * The card's content: title, then the devices as small tiles, three to a row, filled with the

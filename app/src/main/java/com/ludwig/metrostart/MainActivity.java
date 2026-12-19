@@ -1315,6 +1315,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     void rebuildStart() {
+        Corners.setStyleRound(glass || modern); // one corner look for tiles and popups (Corners.kt)
         canvas.removeAllViews();
         tileViews.clear();
         frosted.clear();
@@ -4589,7 +4590,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     ViewOutlineProvider rounded() {
-        final float r = NothingLook.getEnabled() ? NothingLook.r(dp(20)) : dp(modern || glass ? 20 : 14);
+        final float r = NothingLook.getEnabled() ? NothingLook.r(dp(Corners.TILE_DP)) : dp(Corners.TILE_DP);
         return new ViewOutlineProvider() {
             @Override
             public void getOutline(View v, android.graphics.Outline o) {
@@ -5457,7 +5458,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     /** A rounded horizontal colour strip used as a slider track. */
     Drawable bar(int[] colors) {
         GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, colors);
-        d.setCornerRadius(dp(14));
+        d.setCornerRadius(Corners.inner(this));
         d.setStroke(dp(1), 0x44FFFFFF);
         return d;
     }

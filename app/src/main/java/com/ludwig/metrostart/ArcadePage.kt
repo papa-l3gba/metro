@@ -110,7 +110,7 @@ object ArcadePage {
             row.gravity = Gravity.CENTER_VERTICAL
             row.setPadding(dp(s, 18), dp(s, 18), dp(s, 18), dp(s, 18))
             row.background = GradientDrawable().apply {
-                cornerRadius = dp(s, 18).toFloat()
+                cornerRadius = Corners.inner(s.act)
                 setColor(0xFF1C1C1C.toInt())
             }
             val t = label(s, name.uppercase(), 17f, true)
@@ -157,7 +157,7 @@ object ArcadePage {
 
         val panel = FrameLayout(s.act)
         panel.background = GradientDrawable().apply {
-            cornerRadius = dp(s, 20).toFloat()
+            cornerRadius = Corners.tile(s.act)
             setColor(0xFF1C1C1C.toInt())
         }
         panel.setPadding(dp(s, 12), dp(s, 12), dp(s, 12), dp(s, 12))
