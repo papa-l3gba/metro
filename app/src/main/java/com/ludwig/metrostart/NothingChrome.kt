@@ -55,7 +55,7 @@ object NothingChrome {
                 head.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
                 head.setTextColor(Color.WHITE)
                 head.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-                head.text = if (n > 0) twoTone(n.toString(), " apps", act.accent) else "apps"
+                head.text = if (n > 0) twoTone(n.toString(), " apps", AccentText.readable(act.accent)) else "apps"
             }
             // the bar's top padding drops when the dot line sits above it, so the list keeps its place
             bar.setPadding(act.dp(16f), act.dp(8f), act.dp(6f), act.dp(8f))

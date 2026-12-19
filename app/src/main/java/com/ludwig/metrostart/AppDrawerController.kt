@@ -405,7 +405,7 @@ class AppDrawerController(private val act: MainActivity) {
                 } else {
                     tv.text = "new"
                     tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    tv.setTextColor(act.accent)
+                    tv.setTextColor(AccentText.readable(act.accent))
                     tv.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
                     tv.setPadding(0, act.dp(1f), 0, 0)
                 }
