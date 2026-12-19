@@ -66,11 +66,32 @@ object TileGrid {
         return (cellDp / 96f).coerceIn(0.62f, 1f)
     }
 
-    /** Scales every text inside [v] by [k]. */
+    /**
+     * Never shrinks a text below this (Ludwig, Dec 19: "the writing of all cards seems too small";
+     * at 6 columns the old scale made song times and HA names about 7 sp).
+     */
+    private const val MIN_SP = 10.5f
+
+    /** Tile names and counts: the same size on every tile, never shrunk with the info text. */
+    @JvmStatic
+    fun keepSize(v: View?) {
+        runCatching { v?.setTag(R.id.metro_keep_size, true) }
+    }
+
+    /** Info tiles (Home Assistant) that have room: shrink less than the clock and music card. */
+    @JvmStatic
+    fun roomyScale(k: Float): Float = max(k, 0.82f)
+
+    /** Scales every text inside [v] by [k], never below [MIN_SP] (or its own size, if smaller). */
     fun scaleText(v: View?, k: Float) {
         if (v == null || k >= 0.999f) return
+        if (v.getTag(R.id.metro_keep_size) == true) return
         when (v) {
-            is TextView -> v.setTextSize(TypedValue.COMPLEX_UNIT_PX, v.textSize * k)
+            is TextView -> {
+                val now = v.textSize
+                val floor = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, MIN_SP, v.resources.displayMetrics)
+                v.setTextSize(TypedValue.COMPLEX_UNIT_PX, max(now * k, min(now, floor)))
+            }
             is ViewGroup -> for (i in 0 until v.childCount) scaleText(v.getChildAt(i), k)
         }
     }
