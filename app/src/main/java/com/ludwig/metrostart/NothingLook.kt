@@ -183,6 +183,24 @@ object NothingLook {
         }
     }
 
+    private const val LABEL_WHITE = 0xFFFFFFFF.toInt()
+
+    private fun labelGrey(): Int = if (light) 0xFF8A8A8A.toInt() else 0xFF9A9A9A.toInt()
+
+    /** Name or count on a coloured tile: plain white, the accent letter dropped (marked so it can go back). */
+    private fun plainWhite(v: TextView, c: Int) {
+        val t = v.text
+        if (t is android.text.Spanned) v.text = t.toString()
+        if (v.currentTextColor != c) v.setTextColor(c)
+        v.setTag(R.id.metro_whitened, true)
+    }
+
+    /** The tile's colour was taken off again: back to the style's own name/count colour. */
+    private fun unWhite(v: TextView, c: Int) {
+        v.setTag(R.id.metro_whitened, null)
+        v.setTextColor(c)
+    }
+
     /** A tile name that isn't two-tone yet gets its first letter in the accent. */
     private fun twoTone(v: TextView) {
         val t = v.text ?: return
@@ -197,6 +215,7 @@ object NothingLook {
         val v = tv ?: return
         runCatching {
             dotsFont(v)?.let { v.typeface = it }
+            v.setTag(R.id.metro_count, true)
             v.setTextColor(RED)
             v.setTextSize(TypedValue.COMPLEX_UNIT_PX, v.textSize * 1.25f)
         }
@@ -257,12 +276,19 @@ object NothingLook {
         val tagged = v.getTag(R.id.metro_tint) as? Int
         val ink = tagged ?: inkIn
         val dark = ink == NothingColors.INK_DARK || (ink == NothingColors.INK_STYLE && light)
-        val white = ink == NothingColors.INK_LIGHT && light
+        // a tile with a picked colour: everything on it white (Ludwig, Dec 19)
+        val white = ink == NothingColors.INK_LIGHT
         // pictures (covers, photos, videos) keep their own look, so does text drawn over them
         if (v is TextView) {
-            if (v.getTag(R.id.metro_label) == true) twoTone(v)
+            val isLabel = v.getTag(R.id.metro_label) == true
+            val isCount = v.getTag(R.id.metro_count) == true
+            if (isLabel) {
+                if (white) plainWhite(v, LABEL_WHITE) else { if (v.getTag(R.id.metro_whitened) == true) unWhite(v, labelGrey()); twoTone(v) }
+            } else if (isCount) {
+                if (white) plainWhite(v, Color.WHITE) else if (v.getTag(R.id.metro_whitened) == true) unWhite(v, RED)
+            }
             font(v, density)
-            if (!overPic && v.shadowRadius <= 0f) {
+            if (!isLabel && !isCount && !overPic && v.shadowRadius <= 0f) {
                 val c = v.currentTextColor
                 if (dark && lightGrey(c)) v.setTextColor(toInk(c))
                 else if (white && inkish(c)) v.setTextColor(toWhite(c))
@@ -270,7 +296,7 @@ object NothingLook {
         } else if (v is Icon && !overPic) {
             if (dark && lightGrey(v.color)) v.setColor(toInk(v.color))
             else if (white && inkish(v.color)) v.setColor(toWhite(v.color))
-        } else if (v is ImageView && !overPic && v.getTag(R.id.metro_glyph) == true && ink != NothingColors.INK_STYLE) {
+        } else if (v is ImageView && !overPic && v.getTag(R.id.metro_glyph) == true && (ink != NothingColors.INK_STYLE || light)) {
             // app glyphs on a tile with a picked colour: dark on light colours, white on dark ones
             if (dark) v.colorFilter = PorterDuffColorFilter(INK_LIGHT, PorterDuff.Mode.SRC_IN) else v.clearColorFilter()
         }
