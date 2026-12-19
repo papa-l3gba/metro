@@ -43,8 +43,18 @@ object Espn {
         if (dir == null) dir = runCatching { File(ctx.applicationContext.cacheDir, "espn").apply { mkdirs() } }.getOrNull()
     }
 
-    fun get(ctx: Context?, url: String): String {
+    /**
+     * [fresh]: a saved answer younger than this is used without asking ESPN at all
+     * (past days never change, days ahead rarely), which keeps the number of requests small.
+     */
+    fun get(ctx: Context?, url: String, fresh: Long = 0L): String {
         if (ctx != null) init(ctx)
+        if (fresh > 0L && url.contains("espn.com")) {
+            val f = file(url)
+            if (f != null && f.isFile && System.currentTimeMillis() - f.lastModified() < fresh) {
+                runCatching { f.readText() }.getOrNull()?.let { return it }
+            }
+        }
         // other hosts (fights index on GitHub, TheSportsDB) just pass through
         if (!url.contains("espn.com")) return net(url, UA_BROWSER)
         if (paused()) return stale(url) ?: throw HttpError(lastRefusal.takeIf { it > 0 } ?: 403)
