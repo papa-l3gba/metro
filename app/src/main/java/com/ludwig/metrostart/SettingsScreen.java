@@ -316,6 +316,8 @@ final class SettingsScreen {
             refresh.run();
         });
 
+        settingsItem(col, "app list order", AppNews.sortLabel(act), 0, () -> AppNews.pickSort(act, refresh));
+
         settingsItem(col, "tile colours", act.mixed ? "windows phone: built-in apps use the accent, other apps their brand colour"
                 : act.customColors.isEmpty() ? "same colour for all tiles (accent colour)"
                 : "accent colour, " + act.customColors.size() + " with their own colour", 0, () -> {

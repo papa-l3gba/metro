@@ -96,7 +96,14 @@ class AppDrawerController(private val act: MainActivity) {
         }
 
         UniversalSearch.cancelPendingSearch()
+        AppNews.refresh(act)
         items.clear()
+        if (AppNews.newestFirst(act)) {
+            // newest installed first: one plain list, no letters
+            for (e in AppNews.ordered(act)) items.add(RowItem.App(e))
+            adapter.notifyDataSetChanged()
+            return
+        }
         var last = 0.toChar()
         for (e in act.apps) {
             val ch = letterOf(e)
@@ -219,6 +226,7 @@ class AppDrawerController(private val act: MainActivity) {
         val glyphImg: ImageView,
         val glyphLetter: TextView,
         val name: TextView,
+        val fresh: TextView,
     )
 
     private class ContactHolder(
@@ -324,6 +332,7 @@ class AppDrawerController(private val act: MainActivity) {
                 holder.glyphImg.visibility = View.GONE
             }
             holder.name.text = e.label
+            bindFresh(holder.fresh, AppNews.isNew(e))
             holder.row.setOnClickListener {
                 act.hideKeyboard()
                 act.launch(e, holder.box)
@@ -360,12 +369,47 @@ class AppDrawerController(private val act: MainActivity) {
                 ellipsize = TextUtils.TruncateAt.END
                 typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
             }
+            // the name, with a small "new" under it for a fresh install
+            val fresh = TextView(act).apply {
+                isSingleLine = true
+                includeFontPadding = false
+                visibility = View.GONE
+            }
+            val texts = LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(name, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                addView(fresh, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
             val nlp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 leftMargin = act.dp(14f)
             }
-            row.addView(name, nlp)
+            row.addView(texts, nlp)
             Tilt.attachRow(row)
-            return AppHolder(row, box, glyphImg, glyphLetter, name).also { row.tag = it }
+            return AppHolder(row, box, glyphImg, glyphLetter, name, fresh).also { row.tag = it }
+        }
+
+        /** "new" in the accent (windows phone), or a red dot-matrix "● NEW" in the nothing styles. */
+        private fun bindFresh(tv: TextView, on: Boolean) {
+            if (!on) {
+                if (tv.visibility != View.GONE) tv.visibility = View.GONE
+                return
+            }
+            tv.visibility = View.VISIBLE
+            runCatching {
+                if (NothingLook.enabled) {
+                    tv.text = "● NEW"
+                    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    tv.setTextColor(NothingLook.RED)
+                    tv.typeface = NothingLook.monoFont(tv) ?: Typeface.MONOSPACE
+                    tv.setPadding(0, act.dp(3f), 0, 0)
+                } else {
+                    tv.text = "new"
+                    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    tv.setTextColor(act.accent)
+                    tv.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+                    tv.setPadding(0, act.dp(1f), 0, 0)
+                }
+            }
         }
 
         private fun bindSection(item: RowItem.SectionHeader, convertView: View?): View {
