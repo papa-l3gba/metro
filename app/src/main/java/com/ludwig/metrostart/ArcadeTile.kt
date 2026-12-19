@@ -63,7 +63,7 @@ object ArcadeTile {
             val box = LinearLayout(act)
             box.orientation = LinearLayout.VERTICAL
             box.background = GradientDrawable().apply {
-                cornerRadius = 12f * d
+                cornerRadius = Corners.inner(d)
                 setColor(0x66000000)
             }
             header.gravity = Gravity.CENTER_VERTICAL

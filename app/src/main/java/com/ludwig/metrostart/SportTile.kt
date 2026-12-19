@@ -374,6 +374,14 @@ object SportTile {
                 scheduleFlip()
                 return
             }
+            if (to < 0 && !FlipGate.take()) {
+                // another tile is turning right now: wait a moment so they never move together
+                main.removeCallbacks(flip)
+                val ms = FlipGate.retryMs()
+                if (act.resumed) main.postDelayed(flip, ms) else Wake.park(main, flip, ms)
+                return
+            }
+            if (to >= 0) FlipGate.mark()
             main.removeCallbacks(flip)
             val nextIdx = if (to >= 0) to else (idx + 1) % pages.size
             animate().cancel()

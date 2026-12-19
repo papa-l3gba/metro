@@ -1315,6 +1315,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     void rebuildStart() {
+        Corners.setStyleRound(glass || modern); // one corner look for tiles and popups (Corners.kt)
         canvas.removeAllViews();
         tileViews.clear();
         frosted.clear();
@@ -2238,8 +2239,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
         if (!wide) {
             musicScrim = new View(this);
-            musicScrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{0x00000000, 0x00000000, 0xC0000000}));
+            musicScrim.setBackground(Readable.fade()); // the song reads on any cover (Ludwig, Dec 19)
             t.addView(musicScrim, match());
         }
 
@@ -2258,6 +2258,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         musicArtist.setIncludeFontPadding(false);
         musicArtist.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         musicArtist.setAlpha(0.8f);
+        if (!wide) Readable.lift(musicSource, musicTitle, musicArtist); // over the cover: always readable
 
         if (wide) {
             text.setPadding(dp(12), dp(8), dp(12), dp(6));
@@ -2449,16 +2450,16 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             song.addView(art, match());
             if (!small) {
                 View scrim = new View(this);
-                scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[]{0x00000000, 0x00000000, 0xC8000000}));
+                scrim.setBackground(Readable.fade()); // the song reads on any cover (Ludwig, Dec 19)
                 song.addView(scrim, match());
                 LinearLayout col = new LinearLayout(this);
                 col.setOrientation(LinearLayout.VERTICAL);
                 col.setGravity(Gravity.BOTTOM);
                 col.setPadding(dp(8), dp(6), dp(8), dp(6));
-                ti = text(18, false);
-                ar = text(15, true);
-                ar.setAlpha(0.85f);
+                ti = text(20, false);
+                ar = text(16, true);
+                ar.setAlpha(0.95f);
+                Readable.lift(ti, ar);
                 col.addView(ti);
                 col.addView(ar);
                 song.addView(col, match());
@@ -2732,7 +2733,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         int g = (int) (Math.min(tw, th) * 0.4f);
         a.addView(ic, new FrameLayout.LayoutParams(g, g, Gravity.CENTER));
         if (pin.size != 's') {
-            TextView lbl = label("photos", 12);
+            View foot = new View(this);
+            foot.setBackground(Readable.footFade());
+            b.addView(foot, match());
+            TextView lbl = label("photos", 13);
+            Readable.lift(lbl);
             lbl.setPadding(dp(8), 0, dp(6), dp(6));
             b.addView(lbl, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -2829,6 +2834,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (!resumed || page != 0 || editMode || dragging || lives.isEmpty()) return;
         // hold still while the start screen is being scrolled so scrolling stays smooth
         if (SystemClock.uptimeMillis() - lastScrollAt < 900) return;
+        // calmer Start: never two tiles turning at the same moment (FlipGate)
+        if (FlipGate.busy()) return;
         for (int k = 0; k < lives.size(); k++) {
             final Live l = lives.get((liveTurn + k) % lives.size());
             if (!liveAllowed(l) || !l.tile.isShown()) continue;
@@ -2998,6 +3005,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             return;
         }
         nxt.setTranslationY(h);
+        FlipGate.mark();
         ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
         a.setDuration(slideSec <= 3 ? 900 : 1200); // calm, Windows Phone pace
         a.setInterpolator(new DecelerateInterpolator(2.2f));
@@ -4586,7 +4594,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     ViewOutlineProvider rounded() {
-        final float r = NothingLook.getEnabled() ? NothingLook.r(dp(20)) : dp(modern || glass ? 20 : 14);
+        final float r = NothingLook.getEnabled() ? NothingLook.r(dp(Corners.TILE_DP)) : dp(Corners.TILE_DP);
         return new ViewOutlineProvider() {
             @Override
             public void getOutline(View v, android.graphics.Outline o) {
@@ -5454,7 +5462,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     /** A rounded horizontal colour strip used as a slider track. */
     Drawable bar(int[] colors) {
         GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, colors);
-        d.setCornerRadius(dp(14));
+        d.setCornerRadius(Corners.inner(this));
         d.setStroke(dp(1), 0x44FFFFFF);
         return d;
     }

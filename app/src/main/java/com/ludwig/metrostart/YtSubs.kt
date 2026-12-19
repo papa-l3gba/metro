@@ -352,6 +352,7 @@ object YtSubs {
             }
             .setNegativeButton("close", null)
             .show()
+            .also { CardMotion.rise(it.window?.decorView) }
     }
 
     // ------------------------------------------------------------------ the live tile view
@@ -421,6 +422,11 @@ object YtSubs {
             val list = feed
             if (list.isEmpty()) return
             val calm = !act.resumed || act.page != 0 || act.editMode || !isShown || !act.motion || act.sp.getBoolean("still_$pkg", false)
+            if (!calm && !FlipGate.take()) {
+                // another tile is turning right now: slide a moment later, never together
+                schedule(FlipGate.retryMs())
+                return
+            }
             if (!calm) {
                 // Windows Phone live tile: picture, back to the icon, next picture, icon...
                 if (idx >= 0) {

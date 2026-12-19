@@ -106,6 +106,7 @@ class LockService : AccessibilityService() {
                 }
                 .setNegativeButton("not now", null)
                 .show()
+            .also { CardMotion.rise(it.window?.decorView) }
         }
     }
 }

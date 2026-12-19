@@ -1007,7 +1007,7 @@ object MatchCard {
                 textSize = 11f
                 setTextColor(Color.WHITE)
                 setPadding(dp(2), 0, dp(2), 0)
-                background = GradientDrawable().apply { cornerRadius = 9 * d; setColor(0xFF1A1A1A.toInt()) }
+                background = GradientDrawable().apply { cornerRadius = Corners.inner(d); setColor(0xFF1A1A1A.toInt()) }
             }, Gravity.BOTTOM or Gravity.END, ViewGroup.LayoutParams.WRAP_CONTENT, dp(18))
         }
         if (p.assists > 0) {
@@ -1016,7 +1016,7 @@ object MatchCard {
                 gravity = Gravity.CENTER
                 textSize = 10f
                 setPadding(dp(2), 0, dp(2), 0)
-                background = GradientDrawable().apply { cornerRadius = 9 * d; setColor(0xFF1A1A1A.toInt()) }
+                background = GradientDrawable().apply { cornerRadius = Corners.inner(d); setColor(0xFF1A1A1A.toInt()) }
             }, Gravity.BOTTOM or Gravity.START, ViewGroup.LayoutParams.WRAP_CONTENT, dp(18))
         }
         cell.addView(face, LinearLayout.LayoutParams(dp(64), dp(54)))
