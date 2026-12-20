@@ -5,16 +5,13 @@ import android.annotation.SuppressLint
 import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Camera
 import android.graphics.Canvas
-import android.graphics.Matrix
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.provider.CalendarContract
 import android.text.TextUtils
 import android.text.format.DateFormat
@@ -163,9 +160,6 @@ class CalendarPage(private val act: MainActivity) : FrameLayout(act) {
         act.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
 
     /** Called when the page comes into view and when Fenêtres comes back: re-reads the calendars. */
-    /** Opening the page: the day squares turn in one after another, like the Start tiles. */
-    fun arrive() = grid.turnIn()
-
     fun refresh() {
         val today = LocalDate.now()
         if (selected.isBefore(today.minusDays(1)) && month == selected.withDayOfMonth(1)) {
@@ -386,40 +380,6 @@ class CalendarPage(private val act: MainActivity) : FrameLayout(act) {
         /** Row height to cell width: tall squares so the month fills most of the page (Ludwig: bigger). */
         private val ROW = 1.3f
 
-        // ---- turn-in: each day square swings in on its own, like a Start tile (WpMotion)
-        private val cam = Camera()
-        private val mtx = Matrix()
-        private val turnEase = PathInterpolator(0.1f, 0.9f, 0.2f, 1f)
-        private var turnFrom = 0L
-
-        /** The squares turn in, top rows first, the same way the tiles do on Start. */
-        fun turnIn() {
-            if (!WpMotion.enabled) return
-            turnFrom = SystemClock.uptimeMillis()
-            invalidate()
-        }
-
-        /** Where the hinge is: the left edge of the screen, in this view's x. */
-        private fun hingeX(): Float {
-            var x = 0f
-            var v: View = this
-            while (v !== this@CalendarPage) {
-                x += v.left
-                val p = v.parent as? View ?: break
-                x -= p.scrollX
-                v = p
-            }
-            return -x
-        }
-
-        /** How far square [i] has turned in, 0 hidden to 1 in place. */
-        private fun turned(i: Int, now: Long): Float {
-            if (turnFrom == 0L) return 1f
-            val delay = minOf((i / 7) * 32L + (i % 7) * 12L, 220L)
-            val t = ((now - turnFrom - delay) / 320f).coerceIn(0f, 1f)
-            return turnEase.getInterpolation(t)
-        }
-
         private fun cell(): Float = (width - gap * 6) / 7f
         private fun rowH(): Float = cell() * ROW
 
@@ -435,31 +395,10 @@ class CalendarPage(private val act: MainActivity) : FrameLayout(act) {
             val start = gridStart()
             val today = LocalDate.now()
             txt.textSize = c * 0.34f
-            val now = SystemClock.uptimeMillis()
-            val hx = if (turnFrom != 0L) hingeX() else 0f
-            var turning = false
             for (i in 0 until 42) {
                 val day = start.plusDays(i.toLong())
                 val x = (i % 7) * (c + gap)
                 val y = (i / 7) * (h + gap)
-                val e = turned(i, now)
-                if (e < 1f) turning = true
-                if (e <= 0.01f) continue // not started yet: hidden, like a tile before it turns
-                val saved = cv.save()
-                if (e < 1f) {
-                    cam.save()
-                    cam.setLocation(0f, 0f, -75f)
-                    cam.rotateY(80f * (1f - e))
-                    cam.getMatrix(mtx)
-                    cam.restore()
-                    val cy = y + h / 2f
-                    val sc = 0.86f + 0.14f * e
-                    mtx.preTranslate(-hx, -cy)
-                    mtx.postScale(sc, sc)
-                    mtx.postTranslate(hx, cy)
-                    cv.concat(mtx)
-                }
-                val fade = (e * 255f).toInt().coerceIn(0, 255)
                 r.set(x, y, x + c, y + h)
                 val inMonth = day.month == month.month
                 val isToday = day == today
@@ -469,17 +408,14 @@ class CalendarPage(private val act: MainActivity) : FrameLayout(act) {
                     inMonth -> 0xFF1F1F1F.toInt()
                     else -> 0xFF101010.toInt()
                 }
-                p.alpha = fade
                 cv.drawRect(r, p)
                 if (day == selected && !isToday) {
                     p.style = Paint.Style.STROKE
                     p.strokeWidth = 2f * d
                     p.color = Color.WHITE
-                    p.alpha = fade
                     cv.drawRect(r.left + d, r.top + d, r.right - d, r.bottom - d, p)
                 }
                 txt.color = if (inMonth || isToday) Color.WHITE else 0xFF5A5A5A.toInt()
-                txt.alpha = fade
                 cv.drawText(day.dayOfMonth.toString(), x + c * 0.1f, y + c * 0.42f, txt)
                 // a short bar per event (up to three) along the bottom of the square
                 val evs = byDay[day.toEpochDay()].orEmpty()
@@ -489,14 +425,12 @@ class CalendarPage(private val act: MainActivity) : FrameLayout(act) {
                     val bw = (c - c * 0.2f - (n - 1) * 2f * d) / n
                     for (k in 0 until n) {
                         p.color = if (isToday) Color.WHITE else evs[k].color
-                        p.alpha = if (!inMonth && !isToday) 110 * fade / 255 else fade
+                        if (!inMonth && !isToday) p.alpha = 110
                         val bx = x + c * 0.1f + k * (bw + 2f * d)
                         cv.drawRect(bx, y + h - c * 0.16f, bx + bw, y + h - c * 0.16f + 3f * d, p)
                     }
                 }
-                cv.restoreToCount(saved)
             }
-            if (turning) postInvalidateOnAnimation() else turnFrom = 0L
         }
 
         @SuppressLint("ClickableViewAccessibility")
