@@ -3042,7 +3042,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         return SystemClock.uptimeMillis() + slideGap() / 2 + rnd.nextInt(slideGap());
     }
 
-    /** Slides page `next` up into the tile. Always ends in a clean state, even if interrupted. */
+    /** Modern parallax depth slide + cross-fade into page `next`. Always ends cleanly, even if interrupted. */
     void showPage(final Live l, final int next, boolean animate) {
         if (l.anim != null) l.anim.cancel(); // its end listener snaps the old slide into place
         if (next == l.idx) return;
@@ -3054,35 +3054,52 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             p.animate().cancel();
             if (p != cur && p != nxt) {
                 p.setVisibility(View.INVISIBLE);
-                p.setTranslationY(0);
+                resetLivePage(p);
             }
         }
         nxt.setVisibility(View.VISIBLE);
         if (!animate) {
             cur.setVisibility(View.INVISIBLE);
-            cur.setTranslationY(0);
-            nxt.setTranslationY(0);
+            resetLivePage(cur);
+            resetLivePage(nxt);
             return;
         }
-        nxt.setTranslationY(h);
+        cur.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        nxt.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        nxt.setTranslationY(h * 0.60f);
+        nxt.setAlpha(0f);
+        nxt.setScaleX(0.98f);
+        nxt.setScaleY(0.98f);
         FlipGate.mark();
         ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
-        a.setDuration(slideSec <= 3 ? 900 : 1200); // calm, Windows Phone pace
-        a.setInterpolator(new DecelerateInterpolator(2.2f));
+        a.setDuration(slideSec <= 3 ? 460 : 540); // modern, fluid pace
+        a.setInterpolator(new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f));
         a.addUpdateListener(va -> {
             float f = (float) va.getAnimatedValue();
-            nxt.setTranslationY(h * (1f - f));
-            cur.setTranslationY(-h * f);
+            // incoming glides up smoothly and fades in
+            nxt.setTranslationY(h * 0.60f * (1f - f));
+            nxt.setAlpha(Math.min(1f, f * 1.15f));
+            float ns = 0.98f + 0.02f * f;
+            nxt.setScaleX(ns);
+            nxt.setScaleY(ns);
+            // outgoing tucks slightly behind with parallax depth
+            cur.setTranslationY(-h * 0.35f * f);
+            cur.setAlpha(Math.max(0f, 1f - f * 1.15f));
+            float cs = 1f - 0.04f * f;
+            cur.setScaleX(cs);
+            cur.setScaleY(cs);
         });
         a.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator an) {
                 if (l.anim == an) l.anim = null;
+                cur.setLayerType(View.LAYER_TYPE_NONE, null);
+                nxt.setLayerType(View.LAYER_TYPE_NONE, null);
                 if (l.pages[l.idx] != cur) {
                     cur.setVisibility(View.INVISIBLE);
-                    cur.setTranslationY(0);
+                    resetLivePage(cur);
                 }
-                l.pages[l.idx].setTranslationY(0);
+                resetLivePage(l.pages[l.idx]);
                 l.pages[l.idx].setVisibility(View.VISIBLE);
             }
         });
@@ -3090,12 +3107,20 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         a.start();
     }
 
+    private static void resetLivePage(View p) {
+        p.setTranslationY(0f);
+        p.setAlpha(1f);
+        p.setScaleX(1f);
+        p.setScaleY(1f);
+        if (p.getLayerType() == View.LAYER_TYPE_HARDWARE) p.setLayerType(View.LAYER_TYPE_NONE, null);
+    }
+
     /** Finishes any slide in progress instantly, leaving every live tile on one whole page. */
     void snapLives() {
         for (Live l : lives) {
             if (l.anim != null) l.anim.cancel();
             for (int i = 0; i < l.pages.length; i++) {
-                l.pages[i].setTranslationY(0);
+                resetLivePage(l.pages[i]);
                 l.pages[i].setVisibility(i == l.idx ? View.VISIBLE : View.INVISIBLE);
             }
         }

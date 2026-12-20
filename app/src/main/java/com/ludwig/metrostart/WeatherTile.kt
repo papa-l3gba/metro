@@ -3,6 +3,7 @@ package com.ludwig.metrostart
 import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -70,8 +71,13 @@ object WeatherTile {
         val front = FrameLayout(act)
         val back = FrameLayout(act)
 
+        private val bgFade = View(act)
         private val icon = WxIcon(act)
-        private val temp = text(true)
+        private val temp = text(true).apply {
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            letterSpacing = -0.03f
+            fontFeatureSettings = "tnum"
+        }
         private val desc = text(false)
         private val hiLo = text(false)
         private val city = text(false)
@@ -117,6 +123,7 @@ object WeatherTile {
         private fun buildFront() {
             val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
             val match = ViewGroup.LayoutParams.MATCH_PARENT
+            front.addView(bgFade, lp(match, match, Gravity.NO_GRAVITY))
             desc.alpha = 0.95f
             hiLo.alpha = 0.85f
             city.alpha = 0.75f
@@ -209,8 +216,20 @@ object WeatherTile {
                 desc.text = Weather.describe(w.code())
                 hiLo.text = "↑ ${w.high()}°   ↓ ${w.low()}°"
                 city.text = act.shortCity()
+                bgFade.background = weatherTint(icon.kind, w.isDay())
             }
             fillBack(cells())
+        }
+
+        private fun weatherTint(kind: Int, day: Boolean): GradientDrawable {
+            val colors = when {
+                !day -> intArrayOf(0x280D1B3E, 0x3E050A18)
+                kind == Icon.SUN -> intArrayOf(0x28FFB347, 0x24000000)
+                kind == Icon.PARTLY -> intArrayOf(0x1E87CEFA, 0x24000000)
+                kind == Icon.RAIN || kind == Icon.STORM -> intArrayOf(0x2A1E3A5F, 0x3E0A1424)
+                else -> intArrayOf(0x1C3B4F66, 0x2C000000)
+            }
+            return GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors)
         }
 
         /** The next 5 days; with none saved yet, the next hours; else empty. */

@@ -3,6 +3,7 @@ package com.ludwig.metrostart
 import android.annotation.SuppressLint
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
@@ -116,9 +117,12 @@ object ClockFace {
         private val temp = text(true)
         private val desc = text(true)
         private val icon = Icon(act, Icon.PARTLY, 0f)
+        private val wxIcon = WxIcon(act)
+        private val wxBg = View(act)
         private val sunLine = text(true)
         // the next hours as small columns, bottom right, only when the tile has room for them
         private val strip = LinearLayout(act)
+        private val stripDivider = View(act)
         private var stripCols = 0
         private var stripBase = 0f
         private var stripKey = ""
@@ -236,14 +240,24 @@ object ClockFace {
             val side = dp(if (medium) 10f else 14f)
             val edge = (th * if (medium) 0.08f else 0.07f).toInt()
 
+            // subtle weather-reactive atmospheric tint behind the Windows clock face
+            addView(wxBg, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+            time.fontFeatureSettings = "tnum"
+            temp.fontFeatureSettings = "tnum"
+            temp.letterSpacing = -0.03f
+            temp.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+
             if (medium) {
-                // the time, big and thin, top left; the weather under it; the date bottom right
+                // modern 2x2: bold regular time top left, compact weather bottom left, date bottom right
                 px(time, 0.34f)
+                time.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+                time.letterSpacing = -0.02f
                 val tlp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.START)
                 tlp.setMargins(side, edge, side, 0)
                 addView(time, tlp)
                 px(date, 0.085f)
-                date.alpha = 0.72f
+                date.alpha = 0.78f
                 date.gravity = Gravity.END
                 val dlp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.END)
                 dlp.setMargins(side, 0, side, edge)
@@ -251,13 +265,13 @@ object ClockFace {
                 watchDate(date)
                 val row = LinearLayout(act)
                 row.gravity = Gravity.CENTER_VERTICAL
-                val g = (th * 0.15f).toInt()
-                row.addView(icon, LinearLayout.LayoutParams(g, g))
-                px(temp, 0.15f)
-                temp.setPadding(dp(5f), 0, 0, 0)
+                val g = (th * 0.19f).toInt()
+                row.addView(wxIcon, LinearLayout.LayoutParams(g, g))
+                px(temp, 0.155f)
+                temp.setPadding(dp(4f), 0, 0, 0)
                 row.addView(temp)
-                val rlp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.START)
-                rlp.setMargins(side, (th * 0.50f).toInt(), side, 0)
+                val rlp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.START)
+                rlp.setMargins(side - dp(2f), 0, side, edge - dp(2f))
                 addView(row, rlp)
                 watchWeather(row)
             } else {
@@ -301,11 +315,10 @@ object ClockFace {
                 col.gravity = Gravity.END
                 val row = LinearLayout(act)
                 row.gravity = Gravity.CENTER_VERTICAL
-                val g = (base * 0.2f).toInt()
-                row.addView(icon, LinearLayout.LayoutParams(g, g))
+                val g = (base * 0.25f).toInt()
+                row.addView(wxIcon, LinearLayout.LayoutParams(g, g))
                 bx(temp, if (full) 0.3f else 0.25f)
-                temp.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-                temp.setPadding(dp(6f), 0, 0, 0)
+                temp.setPadding(dp(4f), 0, 0, 0)
                 row.addView(temp)
                 col.addView(row, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
                 bx(desc, if (full) 0.135f else 0.125f) // bigger (Ludwig: weather too small)
@@ -339,6 +352,11 @@ object ClockFace {
                 strip.gravity = Gravity.END or Gravity.BOTTOM
                 val stripW = (tw * 0.42f).toInt() - pad
                 stripCols = (stripW / (base * 0.2f)).toInt().coerceIn(3, 6)
+                stripDivider.setBackgroundColor(0x2EFFFFFF)
+                stripDivider.visibility = View.INVISIBLE
+                val dvlp = FrameLayout.LayoutParams(stripW, maxOf(1, (d * 0.8f).toInt()), Gravity.BOTTOM or Gravity.END)
+                dvlp.setMargins(0, 0, pad, padV + dp(46f))
+                addView(stripDivider, dvlp)
                 val slp = FrameLayout.LayoutParams(stripW, WRAP, Gravity.BOTTOM or Gravity.END)
                 slp.setMargins(0, 0, pad, padV)
                 strip.visibility = View.INVISIBLE
@@ -346,9 +364,15 @@ object ClockFace {
                 watchWeather(strip)
                 // never squeezed: if it would touch the weather above, it stays hidden
                 addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-                    val fits = strip.childCount > 0 && strip.top >= col.bottom + dp(6f)
+                    val fits = strip.childCount > 0 && strip.top >= col.bottom + dp(10f)
                     val want = if (fits) View.VISIBLE else View.INVISIBLE
-                    if (strip.visibility != want) strip.post { strip.visibility = want }
+                    if (strip.visibility != want) strip.post {
+                        strip.visibility = want
+                        stripDivider.y = (strip.top - dp(5f)).toFloat()
+                        stripDivider.visibility = want
+                    } else if (fits) {
+                        stripDivider.y = (strip.top - dp(5f)).toFloat()
+                    }
                 }
             }
         }
@@ -393,19 +417,29 @@ object ClockFace {
             when {
                 !w.hasPlace() -> {
                     icon.setType(Icon.PARTLY)
+                    wxIcon.kind = Icon.PARTLY
+                    wxIcon.invalidate()
                     temp.text = ""
                     desc.text = if (nothing) "set city" else "tap to set your city"
+                    if (!nothing) wxBg.background = null
                 }
                 !w.hasReading() -> {
                     icon.setType(Icon.CLOUD)
+                    wxIcon.kind = Icon.CLOUD
+                    wxIcon.invalidate()
                     temp.text = "--°"
                     desc.text = act.shortCity()
+                    if (!nothing) wxBg.background = weatherTint(Icon.CLOUD, true)
                 }
                 else -> {
-                    icon.setType(Weather.icon(w.code(), w.isDay()))
+                    val kind = Weather.icon(w.code(), w.isDay())
+                    icon.setType(kind)
+                    wxIcon.kind = kind
+                    wxIcon.invalidate()
                     temp.text = if (nothing) NothingAccent.temp("${w.temp()}°") else "${w.temp()}°"
                     desc.text = if (nothing) NothingAccent.weather(Weather.describe(w.code()), "${w.high()}°", "${w.low()}°")
                     else "${Weather.describe(w.code())} · ${w.high()}° / ${w.low()}°"
+                    if (!nothing) wxBg.background = weatherTint(kind, w.isDay())
                 }
             }
             if (medium) return
@@ -452,6 +486,17 @@ object ClockFace {
                 strip.addView(cell, LinearLayout.LayoutParams(0, WRAP, 1f))
             }
             requestLayout()
+        }
+
+        private fun weatherTint(kind: Int, day: Boolean): GradientDrawable {
+            val colors = when {
+                !day -> intArrayOf(0x280D1B3E, 0x38050A18)
+                kind == Icon.SUN -> intArrayOf(0x28FFB347, 0x24000000)
+                kind == Icon.PARTLY -> intArrayOf(0x1E87CEFA, 0x24000000)
+                kind == Icon.RAIN || kind == Icon.STORM -> intArrayOf(0x2A1E3A5F, 0x3A0A1424)
+                else -> intArrayOf(0x1C3B4F66, 0x28000000)
+            }
+            return GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors)
         }
 
         companion object {

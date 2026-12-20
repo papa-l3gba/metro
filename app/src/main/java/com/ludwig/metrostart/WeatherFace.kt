@@ -49,8 +49,13 @@ class WeatherFace(private val act: MainActivity, private val size: Char, private
     private val large = size == 'l'
     private val wide = size == 'w' || size == 'f'
 
+    private val bgFade = View(act)
     private val icon = WxIcon(act)
-    private val temp = text(true)
+    private val temp = text(true).apply {
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        letterSpacing = -0.03f
+        fontFeatureSettings = "tnum"
+    }
     private val desc = text(false)
     private val hiLo = text(false)
     private val date = text(false)
@@ -82,15 +87,8 @@ class WeatherFace(private val act: MainActivity, private val size: Char, private
     }
 
     private fun build() {
-        // a soft dark fade at the bottom so the day row reads on any tile colour, like modern cards
-        if (large || wide) {
-            val fade = View(act)
-            fade.background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0x00000000, 0x1F000000),
-            )
-            addView(fade, LayoutParams(match, match))
-        }
+        // soft weather-reactive atmospheric tint gradient (updated in update())
+        addView(bgFade, LayoutParams(match, match))
         desc.alpha = 0.95f
         hiLo.alpha = 0.85f
         city.alpha = 0.7f
@@ -187,6 +185,12 @@ class WeatherFace(private val act: MainActivity, private val size: Char, private
                 top.addView(sun, LinearLayout.LayoutParams(match, wrap))
                 addView(top, LayoutParams(match, wrap, Gravity.TOP))
 
+                // hairline divider separating current reading from daily forecast
+                val div = View(act)
+                div.setBackgroundColor(0x2EFFFFFF)
+                addView(div, LayoutParams(match, maxOf(1, (d * 0.8f).toInt()), Gravity.BOTTOM).also {
+                    it.setMargins(pad, 0, pad, (th * 0.25f).toInt())
+                })
                 // the next days along the bottom
                 days.orientation = LinearLayout.HORIZONTAL
                 days.setPadding(pad, dp(6f), pad, pad)
@@ -236,6 +240,7 @@ class WeatherFace(private val act: MainActivity, private val size: Char, private
                 desc.text = if (medium) "${Weather.describe(w.code())} · ${w.high()}°/${w.low()}°" else Weather.describe(w.code())
                 hiLo.text = "↑ ${w.high()}°   ↓ ${w.low()}°"
                 city.text = runCatching { act.shortCity() }.getOrDefault("")
+                bgFade.background = weatherTint(icon.kind, w.isDay())
             }
         }
         icon.invalidate()
@@ -250,6 +255,17 @@ class WeatherFace(private val act: MainActivity, private val size: Char, private
             else "sunrise ${clock.format(Date(st.first))} · sunset ${clock.format(Date(st.second))}"
         }
         if (large) fillDays(w.hasPlace())
+    }
+
+    private fun weatherTint(kind: Int, day: Boolean): GradientDrawable {
+        val colors = when {
+            !day -> intArrayOf(0x280D1B3E, 0x42050A18)
+            kind == Icon.SUN -> intArrayOf(0x28FFB347, 0x26000000)
+            kind == Icon.PARTLY -> intArrayOf(0x1E87CEFA, 0x28000000)
+            kind == Icon.RAIN || kind == Icon.STORM -> intArrayOf(0x2A1E3A5F, 0x400A1424)
+            else -> intArrayOf(0x1C3B4F66, 0x2E000000)
+        }
+        return GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors)
     }
 
     private class Cell(val label: String, val kind: Int, val hi: Int, val lo: Int?)
