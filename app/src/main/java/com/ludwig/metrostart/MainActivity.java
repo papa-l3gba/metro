@@ -2197,9 +2197,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     void buildMusicTile(FrameLayout t, Pin pin, int tw, int th) {
         boolean wide = isWide(pin);
-        // Wide card: the cover ends exactly on the grid's middle line on every phone and grid
-        // (Ludwig, Dec 20: on 6 columns a square cover stopped at a third and looked cut).
-        int artSize = wide ? Math.max(th, (tw - gap) / 2) : tw;
+        // Wide card: square cover on the left (Ludwig, Dec 20: keep this width, a half-card cover
+        // squeezed the song text). Video thumbnails lose their black bars (CoverBars).
+        int artSize = wide ? th : tw;
 
         FrameLayout tile = t;
         musicTile = tile;
