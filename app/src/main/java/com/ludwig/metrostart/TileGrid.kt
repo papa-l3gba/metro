@@ -55,7 +55,19 @@ object TileGrid {
      * The gap between tiles, Windows 10 Mobile style: about 1% of the screen width
      * (10-11 px on a 1080 px phone). The side margins use the same gap, like on Windows Phone.
      */
-    fun gapPx(density: Float): Int = (4f * density).roundToInt().coerceAtLeast(4)
+    /** Current grid spacing preset: "tight" (2.5dp), "classic" (4dp), or "airy" (6dp). */
+    @JvmStatic
+    @Volatile
+    var gapPreset: String = "classic"
+
+    fun gapPx(density: Float): Int {
+        val dp = when (gapPreset) {
+            "tight" -> 2.5f
+            "airy" -> 6f
+            else -> 4f
+        }
+        return (dp * density).roundToInt().coerceAtLeast(2)
+    }
 
     /**
      * How much to shrink the text of the clock, music and info tiles so they stay compact when

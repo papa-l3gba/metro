@@ -40,6 +40,7 @@ object PrefRepair {
         "appSort" to T.STRING, "appNewOpened" to T.SET,
         // authentic Windows Phone look options
         "tileCorners" to T.STRING, "drawerAccentSquares" to T.BOOLEAN,
+        "dockStyle" to T.STRING, "slideAnim" to T.STRING, "gridGap" to T.STRING,
         "clockClassic" to T.BOOLEAN, "clockNotifSeeded" to T.BOOLEAN, "clockNotifSeeded2" to T.BOOLEAN,
     )
 

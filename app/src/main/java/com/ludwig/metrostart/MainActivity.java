@@ -380,6 +380,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     static final String[] WALL_NAMES = {"black", "accent glow", "ocean", "sunset", "aurora", "graphite", "my picture"};
     boolean dockOn; // bottom dock with search
     FrameLayout dock;
+    View dockFade;
     int slideSec;   // seconds between slides of the same tile
     long lastScrollAt;
     int bgGen;
@@ -766,7 +767,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         appsCol.addView(bar);
 
         appDrawer = new AppDrawerController(this);
-        appsCol.addView(appDrawer.getListView(), new LinearLayout.LayoutParams(
+        appsCol.addView(appDrawer.getContainer(), new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         appsPage.addView(appsCol, match());
 
@@ -775,6 +776,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         paletteBar.setBackgroundColor(0xF2101010);
         paletteBar.setClickable(true); // touches on the panel never reach the tiles or the pager
         paletteBar.setVisibility(View.GONE);
+        dockFade = new View(this);
+        dockFade.setClickable(false);
+        dockFade.setFocusable(false);
+        startPage.addView(dockFade, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(104), Gravity.BOTTOM));
         dock = new FrameLayout(this);
         dock.setClickable(true);
         FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(
@@ -1347,6 +1353,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         sysBatteryFill = null;
         musicElapsed = musicTotal = null;
         int W = getResources().getDisplayMetrics().widthPixels;
+        TileGrid.setGapPreset(sp != null ? sp.getString("gridGap", "classic") : "classic");
         gap = TileGrid.INSTANCE.gapPx(density);
         margin = dp(12); // LOCKED (Ludwig): 12dp black border at the sides, never edge to edge
         unit = (W - 2 * margin - (cols - 1) * gap) / cols;
@@ -3064,31 +3071,61 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             resetLivePage(nxt);
             return;
         }
+        final boolean flipMode = sp != null && "flip".equals(sp.getString("slideAnim", "depth"));
         cur.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         nxt.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-        nxt.setTranslationY(h * 0.60f);
-        nxt.setAlpha(0f);
-        nxt.setScaleX(0.98f);
-        nxt.setScaleY(0.98f);
         FlipGate.mark();
         ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
-        a.setDuration(slideSec <= 3 ? 460 : 540); // modern, fluid pace
-        a.setInterpolator(new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f));
-        a.addUpdateListener(va -> {
-            float f = (float) va.getAnimatedValue();
-            // incoming glides up smoothly and fades in
-            nxt.setTranslationY(h * 0.60f * (1f - f));
-            nxt.setAlpha(Math.min(1f, f * 1.15f));
-            float ns = 0.98f + 0.02f * f;
-            nxt.setScaleX(ns);
-            nxt.setScaleY(ns);
-            // outgoing tucks slightly behind with parallax depth
-            cur.setTranslationY(-h * 0.35f * f);
-            cur.setAlpha(Math.max(0f, 1f - f * 1.15f));
-            float cs = 1f - 0.04f * f;
-            cur.setScaleX(cs);
-            cur.setScaleY(cs);
-        });
+        if (flipMode) {
+            // Classic Windows Phone 8.1 3D X-axis card flip
+            float cam = 8000f * density;
+            cur.setCameraDistance(cam);
+            nxt.setCameraDistance(cam);
+            cur.setPivotX(cur.getWidth() / 2f);
+            cur.setPivotY(h / 2f);
+            nxt.setPivotX(nxt.getWidth() / 2f);
+            nxt.setPivotY(h / 2f);
+            nxt.setRotationX(-90f);
+            nxt.setAlpha(0f);
+            a.setDuration(slideSec <= 3 ? 420 : 520);
+            a.setInterpolator(new android.view.animation.PathInterpolator(0.25f, 0.1f, 0.25f, 1f));
+            a.addUpdateListener(va -> {
+                float f = (float) va.getAnimatedValue();
+                if (f < 0.5f) {
+                    float t = f * 2f;
+                    cur.setRotationX(90f * t);
+                    cur.setAlpha(1f);
+                    nxt.setAlpha(0f);
+                } else {
+                    float t = (f - 0.5f) * 2f;
+                    cur.setAlpha(0f);
+                    nxt.setRotationX(-90f * (1f - t));
+                    nxt.setAlpha(1f);
+                }
+            });
+        } else {
+            nxt.setTranslationY(h * 0.60f);
+            nxt.setAlpha(0f);
+            nxt.setScaleX(0.98f);
+            nxt.setScaleY(0.98f);
+            a.setDuration(slideSec <= 3 ? 460 : 540); // modern, fluid pace
+            a.setInterpolator(new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f));
+            a.addUpdateListener(va -> {
+                float f = (float) va.getAnimatedValue();
+                // incoming glides up smoothly and fades in
+                nxt.setTranslationY(h * 0.60f * (1f - f));
+                nxt.setAlpha(Math.min(1f, f * 1.15f));
+                float ns = 0.98f + 0.02f * f;
+                nxt.setScaleX(ns);
+                nxt.setScaleY(ns);
+                // outgoing tucks slightly behind with parallax depth
+                cur.setTranslationY(-h * 0.35f * f);
+                cur.setAlpha(Math.max(0f, 1f - f * 1.15f));
+                float cs = 1f - 0.04f * f;
+                cur.setScaleX(cs);
+                cur.setScaleY(cs);
+            });
+        }
         a.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator an) {
@@ -3109,6 +3146,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     private static void resetLivePage(View p) {
         p.setTranslationY(0f);
+        p.setRotationX(0f);
         p.setAlpha(1f);
         p.setScaleX(1f);
         p.setScaleY(1f);
@@ -4755,10 +4793,55 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (dock == null) return;
         if (!dockOn || editMode) {
             dock.setVisibility(View.GONE);
+            if (dockFade != null) dockFade.setVisibility(View.GONE);
             return;
         }
         dock.setVisibility(View.VISIBLE);
+        if (dockFade != null) {
+            int fadeTo = NothingLook.getEnabled() && NothingLook.getLight() ? 0xD9E9E9E9 : 0xD9000000;
+            int fadeFrom = fadeTo & 0x00FFFFFF;
+            dockFade.setBackground(new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{fadeFrom, fadeTo}));
+            dockFade.setVisibility(View.VISIBLE);
+        }
         dock.removeAllViews();
+        final boolean classicDock = sp != null && "classic".equals(sp.getString("dockStyle", "pill"));
+        if (classicDock) {
+            FrameLayout.LayoutParams dlp = (FrameLayout.LayoutParams) dock.getLayoutParams();
+            if (dlp != null) {
+                dlp.height = dp(52);
+                dlp.setMargins(0, 0, 0, 0);
+                dock.setLayoutParams(dlp);
+            }
+            dock.setBackgroundColor(NothingLook.getEnabled() && NothingLook.getLight() ? 0xF2E9E9E9 : 0xF2000000);
+            frosted.remove(dock);
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(48), 1f);
+            FrameLayout leftWrap = new FrameLayout(this);
+            leftWrap.addView(dockShortcut("dockLeft", DOCK_LEFT_DEFAULT), new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER));
+            row.addView(leftWrap, lp);
+
+            FrameLayout midWrap = new FrameLayout(this);
+            Icon si = new Icon(this, Icon.SEARCH, 0.1f);
+            if (NothingLook.getEnabled() && NothingLook.getLight()) si.setColor(0xFF141414);
+            midWrap.addView(si, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+            midWrap.setOnClickListener(v -> webSearch());
+            row.addView(midWrap, new LinearLayout.LayoutParams(0, dp(48), 1f));
+
+            FrameLayout rightWrap = new FrameLayout(this);
+            rightWrap.addView(dockShortcut("dockRight", DOCK_RIGHT_DEFAULT), new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER));
+            row.addView(rightWrap, new LinearLayout.LayoutParams(0, dp(48), 1f));
+            dock.addView(row, match());
+            return;
+        }
+        FrameLayout.LayoutParams dlp = (FrameLayout.LayoutParams) dock.getLayoutParams();
+        if (dlp != null) {
+            dlp.height = dp(60);
+            dlp.setMargins(dp(12), 0, dp(12), dp(12));
+            dock.setLayoutParams(dlp);
+        }
         GradientDrawable bgd = new GradientDrawable();
         bgd.setCornerRadius(dp(24));
         bgd.setColor(0xE81C1C1C);

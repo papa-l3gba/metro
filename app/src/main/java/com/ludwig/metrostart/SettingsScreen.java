@@ -120,9 +120,11 @@ final class SettingsScreen {
         TextView title = new TextView(act);
         title.setText(settingsCat == null ? "settings" : settingsCat);
         title.setTextColor(Color.WHITE);
-        title.setTextSize(46);
-        title.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-        title.setPadding(0, 0, 0, act.dp(12));
+        title.setTextSize(50);
+        title.setLetterSpacing(-0.02f);
+        Typeface tfTitle = TileFont.light(title);
+        title.setTypeface(tfTitle != null ? tfTitle : Typeface.create("sans-serif-light", Typeface.NORMAL));
+        title.setPadding(0, 0, 0, act.dp(14));
         NothingChrome.settingsHeader(app, title); // nothing styles: dot-matrix title, mono line
         col.addView(title);
 
@@ -353,6 +355,63 @@ final class SettingsScreen {
             act.sp.edit().putBoolean("dock", act.dockOn).apply();
             act.rebuildStart();
             refresh.run();
+        });
+
+        final String[] dockKeys = {"pill", "classic"};
+        final String[] dockNames = {"floating glass pill (modern)", "classic flat bar (windows phone 8.1)"};
+        String dockCur = act.sp.getString("dockStyle", "pill");
+        int dockNow = "classic".equals(dockCur) ? 1 : 0;
+        settingsItem(col, "dock style", dockNames[dockNow], 0, () -> {
+            List<String> labels = new ArrayList<>();
+            List<Runnable> acts = new ArrayList<>();
+            for (int i = 0; i < dockKeys.length; i++) {
+                final String k = dockKeys[i];
+                labels.add(dockNames[i]);
+                acts.add(() -> {
+                    act.sp.edit().putString("dockStyle", k).apply();
+                    act.refreshDock();
+                    refresh.run();
+                });
+            }
+            act.showMenu("dock style", labels, acts, dockNow);
+        });
+
+        final String[] gapKeys = {"tight", "classic", "airy"};
+        final String[] gapNames = {"tight (2.5dp, dense wp8 mosaic)", "classic (4dp)", "airy (6dp)"};
+        String gapCur = act.sp.getString("gridGap", "classic");
+        int gapNow = "tight".equals(gapCur) ? 0 : "airy".equals(gapCur) ? 2 : 1;
+        settingsItem(col, "grid gap", gapNames[gapNow], 0, () -> {
+            List<String> labels = new ArrayList<>();
+            List<Runnable> acts = new ArrayList<>();
+            for (int i = 0; i < gapKeys.length; i++) {
+                final String k = gapKeys[i];
+                labels.add(gapNames[i]);
+                acts.add(() -> {
+                    act.sp.edit().putString("gridGap", k).apply();
+                    TileGrid.setGapPreset(k);
+                    act.rebuildStart();
+                    refresh.run();
+                });
+            }
+            act.showMenu("grid gap", labels, acts, gapNow);
+        });
+
+        final String[] animKeys = {"depth", "flip"};
+        final String[] animNames = {"depth slide + fade (modern)", "3d card flip (classic windows phone)"};
+        String animCur = act.sp.getString("slideAnim", "depth");
+        int animNow = "flip".equals(animCur) ? 1 : 0;
+        settingsItem(col, "live tile animation", animNames[animNow], 0, () -> {
+            List<String> labels = new ArrayList<>();
+            List<Runnable> acts = new ArrayList<>();
+            for (int i = 0; i < animKeys.length; i++) {
+                final String k = animKeys[i];
+                labels.add(animNames[i]);
+                acts.add(() -> {
+                    act.sp.edit().putString("slideAnim", k).apply();
+                    refresh.run();
+                });
+            }
+            act.showMenu("live tile animation", labels, acts, animNow);
         });
 
         settingsItem(col, "app list order", AppNews.sortLabel(act), 0, () -> AppNews.pickSort(act, refresh));
@@ -970,13 +1029,16 @@ final class SettingsScreen {
         TextView t = new TextView(act);
         t.setText(title);
         t.setTextColor(Color.WHITE);
-        t.setTextSize(22);
-        t.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        t.setTextSize(23);
+        Typeface tfRow = TileFont.light(t);
+        t.setTypeface(tfRow != null ? tfRow : Typeface.create("sans-serif-light", Typeface.NORMAL));
         text.addView(t);
         TextView v = new TextView(act);
         v.setText(value);
         v.setTextColor(action == null ? MainActivity.DIM_TEXT : NothingLook.textAccentOr(act.accent));
         v.setTextSize(14);
+        Typeface tfVal = TileFont.regular(v);
+        if (tfVal != null) v.setTypeface(tfVal);
         NothingChrome.settingsRow(t, v); // nothing styles: Space Mono
         text.addView(v);
         item.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
