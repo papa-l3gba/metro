@@ -2195,11 +2195,25 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         return w;
     }
 
+    /** The plain colour showing between tiles, or null when a picture/gradient shows there. */
+    Integer gridLineColor() {
+        try {
+            if (NothingLook.getEnabled()) return NothingLook.pageColor();
+            boolean system = "system".equals(wall), picture = "picture".equals(wall);
+            if (system) return null;
+            if (windowTiles) return Color.BLACK;
+            if (glass || picture || (wall != null && wallGradient(wall) != null)) return null;
+            return Color.BLACK;
+        } catch (Exception e) {
+            return null; // never break the music card over a line
+        }
+    }
+
     void buildMusicTile(FrameLayout t, Pin pin, int tw, int th) {
         boolean wide = isWide(pin);
-        // Wide card: the cover ends exactly on the grid's middle line on every phone and grid
-        // (Ludwig, Dec 20: on 6 columns a square cover stopped at a third and looked cut).
-        int artSize = wide ? Math.max(th, (tw - gap) / 2) : tw;
+        // Wide card: square cover on the left (Ludwig, Dec 20: keep this width, a half-card cover
+        // squeezed the song text). Video thumbnails lose their black bars (CoverBars).
+        int artSize = wide ? th : tw;
 
         FrameLayout tile = t;
         musicTile = tile;
@@ -2220,6 +2234,16 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             musicArt.setBackground(null);
         }
         t.addView(musicArt, new FrameLayout.LayoutParams(artSize, th, Gravity.START));
+        Integer lineColor = wide ? gridLineColor() : null;
+        if (wide && lineColor != null && gap > 0 && artSize + gap < tw) {
+            // The cover is cut exactly like a medium tile and the grid's black column line runs on
+            // straight down through the card (Ludwig, Dec 20). Still one card: one tap, one shape.
+            View line = new View(this);
+            line.setBackgroundColor(lineColor);
+            FrameLayout.LayoutParams llp = new FrameLayout.LayoutParams(gap, th, Gravity.START);
+            llp.leftMargin = artSize;
+            t.addView(line, llp);
+        }
 
         musicNote = new Icon(this, Icon.NOTE, 0f);
         int ng = (int) (Math.min(artSize, th) * (pin.size == 's' ? 0.5f : 0.4f));
