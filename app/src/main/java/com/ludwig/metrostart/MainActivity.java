@@ -2197,7 +2197,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     void buildMusicTile(FrameLayout t, Pin pin, int tw, int th) {
         boolean wide = isWide(pin);
-        int artSize = wide ? th : tw;
+        // Wide card: the cover ends exactly on the grid's middle line on every phone and grid
+        // (Ludwig, Dec 20: on 6 columns a square cover stopped at a third and looked cut).
+        int artSize = wide ? Math.max(th, (tw - gap) / 2) : tw;
 
         FrameLayout tile = t;
         musicTile = tile;
@@ -3440,6 +3442,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         boolean access = np.hasAccess();
         Bitmap art = access ? np.art() : null;
         if (isPlaceholderArt(art) || (art != null && isBlankArt(art))) art = null; // never a blank cover
+        art = CoverBars.trim(art); // video thumbnails: no baked-in black bars (Ludwig, Dec 20)
         boolean wasIdle = musicIdle;
         musicIdle = !np.hasSession() || np.title() == null;
         // The card always keeps the last song that played, with its cover, instead of an empty square
