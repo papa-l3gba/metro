@@ -160,8 +160,18 @@ class CalendarPage(private val act: MainActivity) : FrameLayout(act) {
         act.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
 
     /** Called when the page comes into view and when Fenêtres comes back: re-reads the calendars. */
-    /** Opening the page: its content rises in like every other card (CardMotion). */
-    fun arrive() = CardMotion.rise(col)
+    /** When the page last opened (PageMotion): cards drawn soon after turn in too. */
+    private var arrival = 0L
+
+    /** Opening the page: its cards turn in one after the other, like the Start tiles. */
+    fun arrive() {
+        arrival = PageMotion.newArrival()
+        turnInCards()
+    }
+
+    private fun turnInCards() {
+        if (PageMotion.arriving(arrival)) PageMotion.turnIn(this, PageMotion.cards(col, agenda), arrival)
+    }
 
     fun refresh() {
         val today = LocalDate.now()
@@ -266,6 +276,11 @@ class CalendarPage(private val act: MainActivity) : FrameLayout(act) {
     }
 
     private fun render() {
+        drawPage()
+        turnInCards()
+    }
+
+    private fun drawPage() {
         val lc = Locale.getDefault()
         val name = month.month.getDisplayName(TextStyle.FULL_STANDALONE, lc).lowercase(lc)
         title.text = if (month.year == LocalDate.now().year) name else "$name ${month.year}"

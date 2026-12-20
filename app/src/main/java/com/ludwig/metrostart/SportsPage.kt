@@ -354,8 +354,18 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     internal fun redraw() = render()
 
     /** Called when the page comes into view and when Fenêtres comes back. */
-    /** Opening the page: its content rises in like every other card (CardMotion). */
-    fun arrive() = CardMotion.rise(col)
+    /** When the page last opened (PageMotion): cards drawn soon after turn in too. */
+    private var arrival = 0L
+
+    /** Opening the page: its cards turn in one after the other, like the Start tiles. */
+    fun arrive() {
+        arrival = PageMotion.newArrival()
+        turnInCards()
+    }
+
+    private fun turnInCards() {
+        if (PageMotion.arriving(arrival)) PageMotion.turnIn(this, PageMotion.cards(col, list), arrival)
+    }
 
     fun refresh() {
         showPast = false
@@ -658,6 +668,11 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     // ------------------------------------------------------------------ drawing
 
     private fun render() {
+        drawPage()
+        turnInCards()
+    }
+
+    private fun drawPage() {
         // remember where today was, so rows added above it (earlier games, a refresh) don't move the list
         val oldAnchorY = anchor?.let { if (it.isAttachedToWindow) yIn(it) else null }
         val oldScroll = scroll.scrollY
