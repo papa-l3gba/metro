@@ -354,15 +354,6 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     internal fun redraw() = render()
 
     /** Called when the page comes into view and when Fenêtres comes back. */
-    /** While the page slides in or out, its rows glide like the app list ([fr] 0 away, 1 shown). */
-    private var followedAt = -1f
-
-    fun follow(fr: Float, w: Int) {
-        if (fr == followedAt) return // nothing moved (a swipe between Start and the app list)
-        followedAt = fr
-        runCatching { AppListMotion.followPage(this, PageMotion.cards(col, list), fr, w) }
-    }
-
     fun refresh() {
         showPast = false
         showTable = false

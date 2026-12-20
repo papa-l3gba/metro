@@ -81,32 +81,6 @@ object AppListMotion {
         }
     }
 
-    /**
-     * The sports page glides in the same way (Ludwig, Dec 20: "make it like app drawer"): [items]
-     * are the page's rows, [fr] is 0 away and 1 when the page is fully shown.
-     */
-    fun followPage(page: View, items: List<View>, fr: Float, w: Int) {
-        val f = fr.coerceIn(0f, 1f)
-        val left = 1f - f
-        val h = page.height
-        val rise = RISE_DP * page.resources.displayMetrics.density
-        var i = 0
-        for (row in items) {
-            var tx = 0f
-            var ty = 0f
-            if (left > 0f && row.visibility == View.VISIBLE) {
-                val y = PageMotion.posIn(row, page)?.second
-                if (y != null && y + row.height > 0 && y < h) {
-                    tx = left * w * (FIRST + STEP * i).coerceAtMost(MAX)
-                    ty = left * rise * (1f + RISE_STEP * i).coerceAtMost(RISE_MAX)
-                    i++
-                }
-            }
-            if (row.translationX != tx) row.translationX = tx
-            if (row.translationY != ty) row.translationY = ty
-        }
-    }
-
     @JvmStatic
     fun follow(list: ViewGroup?, scroll: ScrollView?, fr: Float, w: Int) = follow(list, scroll, fr, w, null)
 
