@@ -5990,6 +5990,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 if (sportPage != null) {
                     sportPage.setAlpha(0.5f + 0.5f * fs);
                     sportPage.setTranslationX(offset - 2 * w - (1f - fs) * w * 0.12f);
+                    sportPage.follow(fs, w); // rows glide in like the app list
                 }
             }
         }
@@ -6039,7 +6040,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             if (changed && p == -1 && calPage != null) calPage.refresh();
             if (changed && p == -1 && calPage != null) CrashGuard.safe("calRise", () -> calPage.arrive());
             if (changed && p == -2 && sportPage != null) sportPage.refresh();
-            if (changed && p == -2 && sportPage != null) CrashGuard.safe("sportRise", () -> sportPage.arrive());
             if (changed) applyPlayerTiles(); // bars only dance while Start is showing
             final float to = -p * (float) getWidth();
             if (anim != null) {
