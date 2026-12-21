@@ -2,14 +2,12 @@ package com.ludwig.metrostart
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
-import android.content.pm.LauncherApps
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
-import android.os.Process
 import androidx.palette.graphics.Palette
 
 /**
@@ -17,7 +15,7 @@ import androidx.palette.graphics.Palette
  *  - every app that came with the phone (Phone, Calculator, Calendar, Settings, preinstalled
  *    Google and Samsung apps...) uses your accent, even if it has a brand colour
  *  - apps you installed use their brand colour: a built-in list of well known brands first,
- *    then the colour of the app's real logo (never the icon pack glyph) with Android's Palette
+ *    then a vibrant colour picked from the app's icon with Android's Palette
  * You can still recolour any tile by hand; that always wins.
  */
 object TileColors {
@@ -108,113 +106,67 @@ object TileColors {
 
     /**
      * The colour a tile gets by default: null means "use the accent" (the phone's own apps),
-     * otherwise the app's brand colour (list, then logo). Results are cached per app version.
+     * otherwise the app's brand colour (list, then icon). Results are cached per app version.
      */
     private const val OLD_GREY = 0xFF3A3A3A.toInt()
 
-    /** Cached "this logo has no colour" marker (white, black or grey logos keep the accent). */
-    private const val NONE = 0
-
-    /**
-     * [icon] may be an icon pack glyph (white line icons like Linebit): the colour is always
-     * taken from the app's REAL logo, so a pack never turns every tile into the accent.
-     */
-    fun colorFor(ctx: Context, pkg: String, icon: Drawable?): Int? = try {
-        colorForUnsafe(ctx, pkg, icon)
-    } catch (e: Throwable) {
-        null // never crash a tile over its colour: it just keeps the accent
-    }
-
-    private fun colorForUnsafe(ctx: Context, pkg: String, icon: Drawable?): Int? {
+    fun colorFor(ctx: Context, pkg: String, icon: Drawable?): Int? {
         // anything that came with the phone (Samsung, Google, carrier apps) keeps the theme colour
         if (isSystemApp(ctx, pkg)) return null
         brand(pkg)?.let { return it }
-        if (YtSubs.isYouTube(pkg, null)) return YT_RED // Morphe, ReVanced...
         val stamp = try {
             ctx.packageManager.getPackageInfo(pkg, 0).lastUpdateTime
         } catch (e: Exception) {
             0L
         }
         val cache = ctx.getSharedPreferences(CACHE, Context.MODE_PRIVATE)
-        // v3: sampled from the real logo (v2 could sample an icon pack's white glyph and miss)
-        val key = "v3:$pkg@$stamp"
-        if (cache.contains(key)) {
-            val c = try { cache.getInt(key, NONE) } catch (e: Exception) { NONE }
-            return c.takeIf { it != NONE && it != OLD_GREY }
-        }
-        val found = fromIcon(realIcon(ctx, pkg) ?: icon)
-        cache.edit().putInt(key, found ?: NONE).apply()
+        val key = "v2:$pkg@$stamp"
+        // old builds stored dark grey or missed colours on white adaptive icons: v2 re-samples accurately
+        if (cache.contains(key)) return cache.getInt(key, 0).takeIf { it != OLD_GREY }
+        val found = fromIcon(icon) ?: return null
+        cache.edit().putInt(key, found).apply()
         return found
-    }
-
-    private const val YT_RED = 0xFFFF0000.toInt()
-
-    /** The app's own launcher logo, ignoring any icon pack. */
-    private fun realIcon(ctx: Context, pkg: String): Drawable? = try {
-        val la = ctx.getSystemService(LauncherApps::class.java)
-        la?.getActivityList(pkg, Process.myUserHandle())?.firstOrNull()?.getIcon(0)
-            ?: ctx.packageManager.getApplicationIcon(pkg)
-    } catch (e: Exception) {
-        try { ctx.packageManager.getApplicationIcon(pkg) } catch (e2: Exception) { null }
     }
 
     /**
      * Picks the true colour of an app's logo:
-     * 1) Adaptive icons: a coloured background (flat colour, gradient or shape) wins, since the
-     *    logo drawn on it is usually white (Plex, Telegram, Shazam...).
-     * 2) If the background is white/black/grey, sample the *foreground* logo
-     *    (blue logo on a white icon gives a blue tile).
-     * 3) Otherwise the full rendered icon, choosing the dominant usable swatch.
+     * 1) For adaptive icons, a solid coloured background wins immediately.
+     * 2) If the background is white/black/grey (very common), sample the *foreground* logo directly
+     *    so the tile matches the logo (e.g. blue logo on white icon -> blue tile).
+     * 3) Otherwise fall back to the full rendered icon, choosing the dominant usable swatch
+     *    (lightly weighted by saturation so muted/white borders never beat the real brand colour).
      */
     fun fromIcon(icon: Drawable?): Int? {
         if (icon == null) return null
-        return try {
-            pickLogo(icon)?.let { readable(it) }
-        } catch (e: Throwable) {
-            null
-        }
-    }
-
-    private fun pickLogo(icon: Drawable): Int? {
         if (icon is AdaptiveIconDrawable) {
             val bg = icon.background
             if (bg is ColorDrawable) {
                 val col = bg.color or 0xFF000000.toInt()
-                if (usable(col)) return col
-            } else if (bg != null) {
-                dominantOf(bg)?.let { return it }
+                if (usable(col)) return readable(col)
             }
-            icon.foreground?.let { fg -> pickFromDrawable(fg)?.let { return it } }
+            // Background is white/dark/transparent or complex: check the foreground logo first
+            val fg = icon.foreground
+            if (fg != null) {
+                pickFromDrawable(fg)?.let { return readable(it) }
+            }
+            if (bg != null && bg !is ColorDrawable) {
+                pickFromDrawable(bg)?.let { return readable(it) }
+            }
         }
-        return pickFromDrawable(icon)
-    }
-
-    /** The colour covering most of [d], when that colour is a real colour (not white/black/grey). */
-    private fun dominantOf(d: Drawable): Int? {
-        val bmp = render(d) ?: return null
-        val p = try {
-            Palette.from(bmp).maximumColorCount(16).generate()
-        } catch (e: Exception) {
-            null
-        }
-        bmp.recycle()
-        val dom = p?.dominantSwatch?.rgb ?: return null
-        return dom.takeIf { usable(it) }
-    }
-
-    private fun render(d: Drawable): Bitmap? = try {
-        val b = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
-        val oldBounds = android.graphics.Rect(d.bounds)
-        d.setBounds(0, 0, 96, 96)
-        d.draw(Canvas(b))
-        d.bounds = oldBounds
-        b
-    } catch (e: Exception) {
-        null
+        return pickFromDrawable(icon)?.let { readable(it) }
     }
 
     private fun pickFromDrawable(d: Drawable): Int? {
-        val bmp = render(d) ?: return null
+        val bmp = try {
+            val b = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+            val oldBounds = android.graphics.Rect(d.bounds)
+            d.setBounds(0, 0, 96, 96)
+            d.draw(Canvas(b))
+            d.bounds = oldBounds
+            b
+        } catch (e: Exception) {
+            return null
+        }
         val p = try {
             Palette.from(bmp).maximumColorCount(24).generate()
         } catch (e: Exception) {
