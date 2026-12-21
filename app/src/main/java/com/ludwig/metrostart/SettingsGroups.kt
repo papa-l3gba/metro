@@ -12,11 +12,10 @@ object SettingsGroups {
 
     @JvmField
     val GROUPS: List<Group> = listOf(
-        Group("theme", "accent colour, background, tile style, icons", setOf(
+        Group("theme", "accent colour, background, tile style, grid, dock, animations, icons", setOf(
             "colour from album cover", "material you accent", "accent colour", "background",
             "tile style", "tile corners", "app list tiles", "amoled black", "tile transparency", "tile colours",
-            "clear custom tile colours", "icons", "line icons", "icon pack", "thin tile font")),
-        Group("start", "tiles per row, grid gap, dock, animations, slide time", setOf(
+            "clear custom tile colours", "icons", "line icons", "icon pack", "thin tile font",
             "tiles per row", "grid gap", "dock", "dock style", "app list order",
             "live tile motion", "live tile animation", "tile turn animation",
             "background parallax", "slide time", "reset start screen")),
