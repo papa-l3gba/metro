@@ -120,15 +120,22 @@ object TileColors {
             0L
         }
         val cache = ctx.getSharedPreferences(CACHE, Context.MODE_PRIVATE)
-        val key = "$pkg@$stamp"
-        // old builds stored dark grey for colourless icons: those now take the accent
+        val key = "v2:$pkg@$stamp"
+        // old builds stored dark grey or missed colours on white adaptive icons: v2 re-samples accurately
         if (cache.contains(key)) return cache.getInt(key, 0).takeIf { it != OLD_GREY }
         val found = fromIcon(icon) ?: return null
         cache.edit().putInt(key, found).apply()
         return found
     }
 
-    /** A vibrant colour from the icon: the adaptive icon's flat background, else Palette. */
+    /**
+     * Picks the true colour of an app's logo:
+     * 1) For adaptive icons, a solid coloured background wins immediately.
+     * 2) If the background is white/black/grey (very common), sample the *foreground* logo directly
+     *    so the tile matches the logo (e.g. blue logo on white icon -> blue tile).
+     * 3) Otherwise fall back to the full rendered icon, choosing the dominant usable swatch
+     *    (lightly weighted by saturation so muted/white borders never beat the real brand colour).
+     */
     fun fromIcon(icon: Drawable?): Int? {
         if (icon == null) return null
         if (icon is AdaptiveIconDrawable) {
@@ -137,38 +144,70 @@ object TileColors {
                 val col = bg.color or 0xFF000000.toInt()
                 if (usable(col)) return readable(col)
             }
+            // Background is white/dark/transparent or complex: check the foreground logo first
+            val fg = icon.foreground
+            if (fg != null) {
+                pickFromDrawable(fg)?.let { return readable(it) }
+            }
+            if (bg != null && bg !is ColorDrawable) {
+                pickFromDrawable(bg)?.let { return readable(it) }
+            }
         }
+        return pickFromDrawable(icon)?.let { readable(it) }
+    }
+
+    private fun pickFromDrawable(d: Drawable): Int? {
         val bmp = try {
             val b = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
-            icon.setBounds(0, 0, 96, 96)
-            icon.draw(Canvas(b))
+            val oldBounds = android.graphics.Rect(d.bounds)
+            d.setBounds(0, 0, 96, 96)
+            d.draw(Canvas(b))
+            d.bounds = oldBounds
             b
         } catch (e: Exception) {
             return null
         }
         val p = try {
-            Palette.from(bmp).maximumColorCount(16).generate()
+            Palette.from(bmp).maximumColorCount(24).generate()
         } catch (e: Exception) {
             null
         }
         bmp.recycle()
         if (p == null) return null
+
+        val hsv = FloatArray(3)
+        var bestRgb: Int? = null
+        var bestScore = 0.0
+        for (s in p.swatches) {
+            val rgb = s.rgb
+            if (!usable(rgb)) continue
+            Color.colorToHSV(rgb, hsv)
+            // Dominant area * gentle saturation boost so a blue logo beats a tiny white/grey rim
+            val score = s.population.toDouble() * (0.35 + hsv[1])
+            if (score > bestScore) {
+                bestScore = score
+                bestRgb = rgb
+            }
+        }
+        if (bestRgb != null) return bestRgb
+
+        // Fallback to Palette's curated swatches if nothing scored above
         val swatches = listOfNotNull(
             p.vibrantSwatch, p.darkVibrantSwatch, p.lightVibrantSwatch,
             p.dominantSwatch, p.mutedSwatch, p.darkMutedSwatch
         )
         for (s in swatches) {
-            if (usable(s.rgb)) return readable(s.rgb)
+            if (usable(s.rgb)) return s.rgb
         }
-        // a black, white or grey icon: no colour of its own, so it takes your accent (Ludwig)
+        // a pure black, white or grey icon: no colour of its own, so it takes your accent
         return null
     }
 
-    /** Has enough colour to be a tile (not white, black or grey). */
+    /** Has enough colour to be a tile (keeps navy, teal, dark red, soft blue; rejects white/black/grey). */
     private fun usable(col: Int): Boolean {
         val hsv = FloatArray(3)
         Color.colorToHSV(col, hsv)
-        return hsv[1] > 0.3f && hsv[2] > 0.25f
+        return hsv[1] > 0.16f && hsv[2] > 0.16f
     }
 
     /** Keeps white glyphs readable: very light colours are darkened using relative luminance. */
