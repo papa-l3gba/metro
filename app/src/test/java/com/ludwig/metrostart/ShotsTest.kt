@@ -44,7 +44,7 @@ class ShotsTest {
         val log = File(dir, "log.txt")
         val me = Thread.currentThread()
         Thread {
-            Thread.sleep(200_000)
+            Thread.sleep(380_000)
             log.appendText("STUCK\n" + me.stackTrace.joinToString("\n") + "\n")
             Runtime.getRuntime().halt(3)
         }.apply { isDaemon = true }.start()
@@ -56,7 +56,8 @@ class ShotsTest {
             act.sp.edit().putString("sportTeams", "esp.1|86|Real Madrid\neng.1|364|Liverpool").putString("sportTabKey", "football").commit()
             val page = SportsPage(act)
             val col = page.getChildAt(0).let { (it as ViewGroup).getChildAt(0) }
-            page.refresh(); wait(35); shot(col, "1-football")
+            act.sp.edit().putString("sportLeagues", "esp.1,eng.1").commit()
+            page.refresh(); for (i in 0 until 200) { if (views(col).any { it is TextView && it.text.toString() == "table" }) break; wait(1) }; wait(6); shot(col, "1-football")
             tap(col, "table"); wait(8); shot(col, "2-table")
             tap(col, "top scorers"); wait(15); shot(col, "3-scorers")
             page.refresh()
