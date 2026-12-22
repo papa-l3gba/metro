@@ -1005,7 +1005,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         row.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             .apply { bottomMargin = dp(4) }
         // both clubs' colours fading into the black, stronger while they play
-        row.background = tint(m.home, m.away, if (m.state == "in") 0.95f else 0.5f)
+        row.background = tint(m.home, m.away, if (m.state == "in") 0.75f else 0.5f)
         row.clipToOutline = true
         val bar = View(act)
         if (fav) bar.setBackgroundColor(NothingLook.accentOr(act.accent))

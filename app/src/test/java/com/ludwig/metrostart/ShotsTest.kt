@@ -24,7 +24,7 @@ import java.io.File
 @Config(sdk = [34], qualifiers = "w384dp-h832dp-xhdpi")
 class ShotsTest {
     private val dir = File("/tmp/shots").apply { mkdirs() }
-    private fun wait(s: Int) = repeat(s * 5) { Thread.sleep(200); shadowOf(Looper.getMainLooper()).idle() }
+    private fun wait(s: Int) = repeat(s * 5) { Thread.sleep(200); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
     private fun shot(v: View, name: String, w: Int = 768) {
         views(v).forEach { if (it.alpha == 0f) { it.animate().cancel(); it.alpha = 1f; it.translationY = 0f } }
         v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
@@ -80,8 +80,10 @@ class ShotsTest {
         }
         for (slug in listOf("nba", "nhl", "nfl", "mlb")) step(slug) {
             val l = SportsPage.LEAGUES.first { it.slug == slug }
-            val u = "https://site.api.espn.com/apis/site/v3/sports/${l.sport}/$slug/leaders?limit=20"
-            log.appendText(slug + TeamData.boards(l.sport, org.json.JSONObject(Espn.get(act, u))).map { b -> b.title + b.leaders.size + b.leaders.first().let { it.name + it.value + it.team } } + "\n")
+            for (q in listOf("", "?limit=20", "?limit=10", "?limit=5")) {
+                val u = "https://site.api.espn.com/apis/site/v3/sports/${l.sport}/$slug/leaders$q"
+                log.appendText(slug + q + runCatching { TeamData.boards(l.sport, org.json.JSONObject(Espn.get(act, u))).map { b -> b.title + b.leaders.size + b.leaders.first().let { it.name + it.value + it.team } } } + "\n")
+            }
         }
         step("spurs") {
             TeamPage.show(act, page, SportsPage.LEAGUES.first { it.slug == "nba" }, SportsPage.Side("24", "Spurs", null, null, false))

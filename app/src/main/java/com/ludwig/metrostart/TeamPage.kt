@@ -168,7 +168,7 @@ object TeamPage {
                 top.text = own.name.uppercase(Locale.getDefault())
                 // the club's colour behind its name, like behind its matches
                 TeamTint.pair(color, null, null)?.let {
-                    head.background = TeamTint.drawable(it.first to Color.BLACK, Corners.inner(act), 0.95f, Color.BLACK)
+                    head.background = TeamTint.drawable(it.first to Color.BLACK, Corners.inner(act), 0.75f, Color.BLACK)
                 }
                 if (side.logo == null && logo != null) page.loadCrest(logo, crest, 2)
 

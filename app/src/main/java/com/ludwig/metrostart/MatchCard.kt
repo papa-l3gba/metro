@@ -149,7 +149,7 @@ object MatchCard {
         val awayScore = scoreLine(act, page, m.league, m.away, m.state)
         val scoreBox = LinearLayout(act)
         scoreBox.orientation = LinearLayout.VERTICAL
-        page.tint(m.home, m.away, 0.95f)?.let {
+        page.tint(m.home, m.away, 0.75f)?.let {
             scoreBox.background = it
             scoreBox.setPadding(dp(14), dp(8), dp(14), dp(8))
         }
