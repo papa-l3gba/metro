@@ -252,7 +252,7 @@ object TeamPicker {
                 })
             } else {
                 for (c in have) {
-                    val on = page.isFollowed(c.id)
+                    val on = page.isFollowed(lg, c.id)
                     val row = LinearLayout(act)
                     row.gravity = Gravity.CENTER_VERTICAL
                     row.setPadding(0, dp(9), 0, dp(9))

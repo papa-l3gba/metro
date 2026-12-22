@@ -21,7 +21,7 @@ import java.util.concurrent.Executors
  * The "table" pivot of the sports page: one standings table per chosen league, ESPN's public
  * standings (same source as the scores, no key). Coloured bars on the left are the league's own
  * zones (Champions League, relegation…), explained under each table. Followed teams are in the
- * accent; tap a team to follow it.
+ * accent; tap a team for its page, long press to follow it.
  */
 class Standings(private val act: MainActivity, private val page: SportsPage) {
 
@@ -128,7 +128,7 @@ class Standings(private val act: MainActivity, private val page: SportsPage) {
         }
     }
 
-    private fun parse(lg: SportsPage.League, root: JSONObject): List<Group> {
+    internal fun parse(lg: SportsPage.League, root: JSONObject): List<Group> {
         val out = ArrayList<Group>()
         collect(lg, root, out)
         return out
@@ -207,11 +207,12 @@ class Standings(private val act: MainActivity, private val page: SportsPage) {
         }
         into.addView(line(null, "#", null, "team", g.heads, null, head = true))
         for (r in g.rows) {
-            val fav = page.isFollowed(r.id)
+            val fav = page.isFollowed(lg, r.id)
             val v = line(r.noteColor, r.rank.toString(), r.logo, r.name, r.values, if (fav) NothingLook.accentOr(act.accent) else null, head = false)
             // my team's row stands out in a soft band of the accent, easy to find in a long table
             if (fav) v.setBackgroundColor((NothingLook.accentOr(act.accent) and 0x00FFFFFF) or 0x33000000)
-            v.setOnClickListener { teamMenu(lg, r) }
+            v.setOnClickListener { TeamPage.show(act, page, lg, SportsPage.Side(r.id, r.name, null, r.logo, false)) }
+            v.setOnLongClickListener { teamMenu(lg, r); true }
             into.addView(v)
         }
         // what the coloured bars mean
@@ -237,12 +238,12 @@ class Standings(private val act: MainActivity, private val page: SportsPage) {
         }
     }
 
-    private fun line(
+    internal fun line(
         bar: Int?, rank: String, logo: String?, name: String, values: List<String>, nameColor: Int?, head: Boolean,
     ): View {
         val row = LinearLayout(act)
         row.gravity = Gravity.CENTER_VERTICAL
-        row.setPadding(0, if (head) dp(6) else dp(5), 0, if (head) dp(4) else dp(5))
+        row.setPadding(0, if (head) dp(6) else dp(7), 0, if (head) dp(4) else dp(7))
         val b = View(act)
         b.setBackgroundColor(bar ?: if (head) Color.TRANSPARENT else 0xFF2A2A2A.toInt())
         row.addView(b, LinearLayout.LayoutParams(dp(4), if (head) dp(12) else dp(22)))
@@ -252,7 +253,7 @@ class Standings(private val act: MainActivity, private val page: SportsPage) {
 
         val crest = ImageView(act)
         crest.scaleType = ImageView.ScaleType.FIT_CENTER
-        row.addView(crest, LinearLayout.LayoutParams(dp(18), dp(18)).apply { rightMargin = dp(8) })
+        row.addView(crest, LinearLayout.LayoutParams(dp(22), dp(22)).apply { rightMargin = dp(8) })
         logo?.let { page.loadCrest(it, crest) }
 
         val nm = TextView(act)
@@ -291,7 +292,7 @@ class Standings(private val act: MainActivity, private val page: SportsPage) {
 
     private fun teamMenu(lg: SportsPage.League, r: Row) {
         val side = SportsPage.Side(r.id, r.name, null, r.logo, false)
-        val labels = listOf(if (page.isFollowed(r.id)) "stop following ${r.name}" else "follow ${r.name}")
+        val labels = listOf(if (page.isFollowed(lg, r.id)) "stop following ${r.name}" else "follow ${r.name}")
         val acts = listOf(Runnable { page.toggleFollow(lg, side) })
         act.showMenu(r.name, labels, acts, -1)
     }
