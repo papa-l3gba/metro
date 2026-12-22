@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.text.TextUtils
 import android.text.format.DateFormat
 import android.util.LruCache
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -157,6 +158,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         /** Clubs without a colour of their own: two greys that take white text. */
         private const val SILVER = 0xFF66727C.toInt()
         private const val SILVER_DARK = 0xFF3E474E.toInt()
+        private const val COBALT = 0xFF0047B8.toInt()
         /** Dark-background logos ESPN doesn't have; asked once. */
         private val noDark = HashSet<String>()
         private val crests = object : LruCache<String, Bitmap>(6 * 1024 * 1024) {
@@ -1095,7 +1097,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         name.textSize = if (big) 18f else 16f
         name.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
         name.setTextColor(ink)
-        name.setSingleLine(true)
+        name.maxLines = 1
         name.ellipsize = TextUtils.TruncateAt.END
 
         val score = TextView(act)
@@ -1117,7 +1119,10 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             val line = LinearLayout(act)
             line.gravity = Gravity.CENTER_VERTICAL
             line.addView(crest, LinearLayout.LayoutParams(side + pad + dp(8), ViewGroup.LayoutParams.MATCH_PARENT))
-            line.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            // "Golden Knights" beside a score: smaller letters rather than a cut name
+            name.gravity = Gravity.CENTER_VERTICAL
+            name.setAutoSizeTextTypeUniformWithConfiguration(10, 16, 1, TypedValue.COMPLEX_UNIT_SP)
+            line.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
             line.addView(score, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 .apply { leftMargin = dp(4); rightMargin = dp(10) })
             tile.addView(line, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -1135,6 +1140,8 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         val rgb = listOf(Color.red(c), Color.green(c), Color.blue(c))
         val top = rgb.max()
         if (top - rgb.min() < 24) return silver
+        // ESPN gives Everton and others the raw screen blue: Windows Phone's cobalt instead
+        if (rgb[0] < 0x20 && rgb[1] < 0x20 && rgb[2] > 0xA0) return COBALT
         if (top >= 0x60) return c
         val k = 0x60 / top.toFloat()
         return Color.rgb((rgb[0] * k).toInt(), (rgb[1] * k).toInt(), (rgb[2] * k).toInt())
