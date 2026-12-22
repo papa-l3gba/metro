@@ -1,0 +1,80 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.9/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :app:checkKotlinGradlePluginConfigurationErrors
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:generateDebugResValues
+> Task :app:checkDebugAarMetadata
+> Task :app:mapDebugSourceSetPaths
+> Task :app:generateDebugResources
+> Task :app:packageDebugResources
+> Task :app:mergeDebugResources
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug
+> Task :app:parseDebugLocalResources
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :app:preDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompileDebug
+> Task :app:javaPreCompileDebugUnitTest
+> Task :app:mergeDebugShaders
+> Task :app:compileDebugShaders NO-SOURCE
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :app:processDebugManifestForPackage
+> Task :app:mergeDebugAssets
+> Task :app:processDebugResources
+> Task :app:packageDebugUnitTestForUnitTest
+> Task :app:generateDebugUnitTestConfig
+> Task :app:compileDebugKotlin
+w: file:///home/runner/work/metro/metro/app/src/main/java/com/ludwig/metrostart/ArcadeTile.kt:31:50 Parameter 'size' is never used
+w: file:///home/runner/work/metro/metro/app/src/main/java/com/ludwig/metrostart/HaControls.kt:541:49 Parameter 'want' is never used
+w: file:///home/runner/work/metro/metro/app/src/main/java/com/ludwig/metrostart/HaFace.kt:24:28 Parameter 'doors' is never used
+w: file:///home/runner/work/metro/metro/app/src/main/java/com/ludwig/metrostart/MeTile.kt:275:78 'SOFT_INPUT_ADJUST_RESIZE: Int' is deprecated. Deprecated in Java
+w: file:///home/runner/work/metro/metro/app/src/main/java/com/ludwig/metrostart/MeTile.kt:579:77 'scaledDensity: Float' is deprecated. Deprecated in Java
+w: file:///home/runner/work/metro/metro/app/src/main/java/com/ludwig/metrostart/MeTile.kt:598:55 'scaledDensity: Float' is deprecated. Deprecated in Java
+w: file:///home/runner/work/metro/metro/app/src/main/java/com/ludwig/metrostart/MeTile.kt:1216:61 'SOFT_INPUT_ADJUST_RESIZE: Int' is deprecated. Deprecated in Java
+w: file:///home/runner/work/metro/metro/app/src/main/java/com/ludwig/metrostart/MeTile.kt:1245:78 'SOFT_INPUT_ADJUST_RESIZE: Int' is deprecated. Deprecated in Java
+w: file:///home/runner/work/metro/metro/app/src/main/java/com/ludwig/metrostart/MeTile.kt:1348:63 Parameter 'dlg' is never used
+w: file:///home/runner/work/metro/metro/app/src/main/java/com/ludwig/metrostart/MediaNotif.kt:72:49 'get(String!): Any?' is deprecated. Deprecated in Java
+w: file:///home/runner/work/metro/metro/app/src/main/java/com/ludwig/metrostart/MediaNotif.kt:73:40 'get(String!): Any?' is deprecated. Deprecated in Java
+w: file:///home/runner/work/metro/metro/app/src/main/java/com/ludwig/metrostart/MediaNotif.kt:73:57 'EXTRA_LARGE_ICON: String' is deprecated. Deprecated in Java
+w: file:///home/runner/work/metro/metro/app/src/main/java/com/ludwig/metrostart/MyTeam.kt:380:25 Unnecessary safe call on a non-null receiver of type JSONObject?
+w: file:///home/runner/work/metro/metro/app/src/main/java/com/ludwig/metrostart/NotifStore.kt:252:37 'getParcelableArray(String?): Array<(out) Parcelable!>?' is deprecated. Deprecated in Java
+w: file:///home/runner/work/metro/metro/app/src/main/java/com/ludwig/metrostart/NotifStore.kt:347:23 'getParcelableArray(String?): Array<(out) Parcelable!>?' is deprecated. Deprecated in Java
+w: file:///home/runner/work/metro/metro/app/src/main/java/com/ludwig/metrostart/NotifTile.kt:224:78 'scaledDensity: Float' is deprecated. Deprecated in Java
+w: file:///home/runner/work/metro/metro/app/src/main/java/com/ludwig/metrostart/PeopleTile.kt:73:95 'LAST_TIME_CONTACTED: String' is deprecated. Deprecated in Java
+w: file:///home/runner/work/metro/metro/app/src/main/java/com/ludwig/metrostart/PlayBars.kt:104:37 Parameter 'w' is never used
+w: file:///home/runner/work/metro/metro/app/src/main/java/com/ludwig/metrostart/TileColors.kt:183:44 Parameter 'icon' is never used
+w: file:///home/runner/work/metro/metro/app/src/main/java/com/ludwig/metrostart/TileIcons.kt:82:68 Parameter 'cls' is never used
+w: file:///home/runner/work/metro/metro/app/src/main/java/com/ludwig/metrostart/TileNames.kt:115:43 'SOFT_INPUT_ADJUST_RESIZE: Int' is deprecated. Deprecated in Java
+
+> Task :app:compileDebugJavaWithJavac
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+
+> Task :app:processDebugJavaRes
+> Task :app:bundleDebugClassesToRuntimeJar
+> Task :app:bundleDebugClassesToCompileJar
+> Task :app:compileDebugUnitTestKotlin
+> Task :app:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :app:processDebugUnitTestJavaRes
+> Task :app:testDebugUnitTest
+> Task :app:testDebugUnitTest FAILED
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run-1797946842463.json
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':app:testDebugUnitTest'.
+> Process 'Gradle Test Executor 1' finished with non-zero exit value 3
+  This problem might be caused by incorrect test process configuration.
+  For more on test execution, please refer to https://docs.gradle.org/8.9/userguide/java_testing.html#sec:test_execution in the Gradle documentation.
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 4m 39s
+28 actionable tasks: 28 executed
