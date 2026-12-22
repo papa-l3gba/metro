@@ -82,6 +82,10 @@ object Espn {
         }
     }
 
+    /** When ESPN really gave the answer [get] just returned for [url]: older than now if it was the saved copy. */
+    fun answeredAt(url: String): Long =
+        runCatching { file(url)?.lastModified() }.getOrNull()?.takeIf { it > 0L } ?: System.currentTimeMillis()
+
     /** True when an error means ESPN is refusing us, so asking again (day by day) only makes it worse. */
     fun refused(t: Throwable?): Boolean = t is HttpError && (t.code == 403 || t.code == 429)
 
