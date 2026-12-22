@@ -75,7 +75,7 @@ class ShotsTest {
         }
         step("match") {
             val ms = page.parse(lg, Espn.get(act, "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard"))
-            log.appendText("matches ${ms.size} colour ${ms.firstOrNull()?.home?.color}\n")
+            log.appendText("matches ${ms.size}\n")
             ms.firstOrNull()?.let { MatchCard.show(act, page, it); wait(8); shot(top(), "6-match") }
         }
         step("page") {
