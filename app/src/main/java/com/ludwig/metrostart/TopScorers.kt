@@ -121,7 +121,7 @@ class TopScorers(private val act: MainActivity, private val page: SportsPage) {
     }
 
     private fun row(lg: SportsPage.League, rank: Int, l: TeamData.Leader): View {
-        val fav = l.teamId.isNotBlank() && page.isFollowed(l.teamId)
+        val fav = l.teamId.isNotBlank() && page.isFollowed(lg, l.teamId)
         val row = LinearLayout(act)
         row.gravity = Gravity.CENTER_VERTICAL
         row.setPadding(0, dp(5), 0, dp(5))

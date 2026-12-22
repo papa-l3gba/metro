@@ -2,6 +2,7 @@ name: Shots
 on:
   push:
     branches: [claude/project-thread-bzn713]
+concurrency: { group: shots, cancel-in-progress: true }
 permissions:
   contents: write
 jobs:

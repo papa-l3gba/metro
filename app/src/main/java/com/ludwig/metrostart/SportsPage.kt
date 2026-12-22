@@ -188,6 +188,8 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     /** What went wrong on the last load, shown small under the status so problems can be reported. */
     @Volatile private var lastError: String? = null
     private var loadGen = 0
+    /** The saved favourites text and what it says: asked for every row, so read once per change. */
+    private var followedRead: Pair<String, List<Triple<String, String, String>>> = "" to emptyList()
 
     private val scroll = ScrollView(act)
     private val col = LinearLayout(act)
@@ -393,18 +395,30 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     }
 
     /** (league slug, team id, team name) of every followed team. */
-    internal fun followed(): List<Triple<String, String, String>> =
-        (act.sp.getString(PREF_TEAMS, "") ?: "").split("\n").mapNotNull { line ->
+    internal fun followed(): List<Triple<String, String, String>> {
+        val raw = act.sp.getString(PREF_TEAMS, "") ?: ""
+        val (from, have) = followedRead
+        if (from == raw) return have
+        val teams = raw.split("\n").mapNotNull { line ->
             val p = line.split("|")
             if (p.size >= 3 && p[1].isNotEmpty()) Triple(p[0], p[1], p.drop(2).joinToString("|")) else null
         }
+        followedRead = raw to teams
+        return teams
+    }
 
-    internal fun isFollowed(teamId: String) = followed().any { it.second == teamId }
+    /** ESPN gives a hockey and a basketball team the same id, so the sport has to match too. */
+    private fun same(t: Triple<String, String, String>, league: League, teamId: String) =
+        t.second == teamId && (t.first == league.slug || LEAGUES.any { it.slug == t.first && it.sport == league.sport })
+
+    internal fun isFollowed(league: League, teamId: String) = followed().any { same(it, league, teamId) }
+
+    private fun ours(m: Match) = isFollowed(m.league, m.home.id) || isFollowed(m.league, m.away.id)
 
     internal fun toggleFollow(league: League, side: Side) {
         val now = followed()
-        val next = if (now.any { it.second == side.id }) {
-            now.filter { it.second != side.id }
+        val next = if (now.any { same(it, league, side.id) }) {
+            now.filter { !same(it, league, side.id) }
         } else {
             now + Triple(league.slug, side.id, side.name)
         }
@@ -544,14 +558,13 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
      */
     private fun warmFaces() {
         val today = LocalDate.now()
-        val mine = followed().map { it.second }.toSet()
         val teams = LinkedHashSet<Pair<String, String>>()
         for ((slug, id, _) in followed()) if (LEAGUES.any { it.slug == slug && it.sport == "soccer" }) teams.add(slug to id)
         for (m in matches) {
             if (m.league.sport != "soccer") continue
             val soon = m.state == "in" || starting(m) || day(m) == today
-            val ours = m.home.id in mine || m.away.id in mine
-            if (ours && (soon || m.state == "post" && !day(m).isBefore(today.minusDays(1))) || m.state == "in") {
+            val mine = ours(m)
+            if (mine && (soon || m.state == "post" && !day(m).isBefore(today.minusDays(1))) || m.state == "in") {
                 teams.add(m.league.slug to m.home.id)
                 teams.add(m.league.slug to m.away.id)
             }
@@ -659,7 +672,9 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             out.add(
                 Match(
                     e.optString("id"), leagueOf(e), start,
-                    type?.optString("state").orEmpty().ifBlank { "pre" },
+                    // a postponed game comes back as finished, 0-0: it hasn't been played
+                    if (type?.optString("name").orEmpty().let { it.contains("POSTPONED") || it.contains("CANCELED") }) "pre"
+                    else type?.optString("state").orEmpty().ifBlank { "pre" },
                     type?.optString("shortDetail").orEmpty(),
                     st?.optString("displayClock").orEmpty(),
                     h, a, link, e.optBoolean("timeValid", true),
@@ -754,10 +769,10 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         }
         val football = t == TAB_FOOTBALL
         val shown = when {
-            mine -> all.filter { it.home.id in teams || it.away.id in teams }
+            mine -> all.filter { ours(it) }
             football -> {
                 // every game of every competition loaded; club friendlies only for favourites (too many otherwise)
-                all.filter { it.league.sport == "soccer" && (it.league.slug != "club.friendly" || it.home.id in teams || it.away.id in teams) }
+                all.filter { it.league.sport == "soccer" && (it.league.slug != "club.friendly" || ours(it)) }
             }
             else -> all.filter { it.league.slug == t }
         }
@@ -790,7 +805,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         }
         // one list for every tab: matches, plus favourite fighters' nights on the favorites tab.
         // My team's games come first in every block (Ludwig).
-        val fav: (Match) -> Boolean = { it.home.id in teams || it.away.id in teams }
+        val fav: (Match) -> Boolean = { ours(it) }
         class Item(val start: Long, val day: LocalDate, val live: Boolean, val done: Boolean, val pre: Boolean, val first: Boolean, val view: () -> View)
         val items = ArrayList<Item>()
         for (m in shown) {
@@ -984,7 +999,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
      * both teams with their crest and score, the league in small dim text under them.
      */
     private fun row(m: Match): View {
-        val fav = isFollowed(m.home.id) || isFollowed(m.away.id)
+        val fav = ours(m)
         val row = LinearLayout(act)
         row.setPadding(0, dp(9), dp(12), dp(9))
         row.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -1104,7 +1119,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         name.setSingleLine(true)
         name.ellipsize = TextUtils.TruncateAt.END
         line.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        if (isFollowed(s.id)) {
+        if (isFollowed(m.league, s.id)) {
             val star = TextView(act)
             star.text = "★"
             star.setTextColor(NothingLook.textAccentOr(act.accent))
@@ -1163,13 +1178,13 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         val labels = ArrayList<String>()
         val acts = ArrayList<Runnable>()
         for (s in listOf(m.home, m.away)) {
-            labels.add(if (isFollowed(s.id)) "stop following ${s.name}" else "follow ${s.name}")
+            labels.add(if (isFollowed(m.league, s.id)) "stop following ${s.name}" else "follow ${s.name}")
             acts.add(Runnable { toggleFollow(m.league, s) })
         }
         for (s in listOf(m.home, m.away)) {
             labels.add("add ${s.name} to the start tile")
             acts.add(Runnable {
-                if (!isFollowed(s.id)) toggleFollow(m.league, s)
+                if (!isFollowed(m.league, s.id)) toggleFollow(m.league, s)
                 act.pinSpecial(SportTile.ALL, 'w')
                 act.pager.setPage(0, true)
             })

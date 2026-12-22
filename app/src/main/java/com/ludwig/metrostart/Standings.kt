@@ -207,7 +207,7 @@ class Standings(private val act: MainActivity, private val page: SportsPage) {
         }
         into.addView(line(null, "#", null, "team", g.heads, null, head = true))
         for (r in g.rows) {
-            val fav = page.isFollowed(r.id)
+            val fav = page.isFollowed(lg, r.id)
             val v = line(r.noteColor, r.rank.toString(), r.logo, r.name, r.values, if (fav) NothingLook.accentOr(act.accent) else null, head = false)
             // my team's row stands out in a soft band of the accent, easy to find in a long table
             if (fav) v.setBackgroundColor((NothingLook.accentOr(act.accent) and 0x00FFFFFF) or 0x33000000)
@@ -292,7 +292,7 @@ class Standings(private val act: MainActivity, private val page: SportsPage) {
 
     private fun teamMenu(lg: SportsPage.League, r: Row) {
         val side = SportsPage.Side(r.id, r.name, null, r.logo, false)
-        val labels = listOf(if (page.isFollowed(r.id)) "stop following ${r.name}" else "follow ${r.name}")
+        val labels = listOf(if (page.isFollowed(lg, r.id)) "stop following ${r.name}" else "follow ${r.name}")
         val acts = listOf(Runnable { page.toggleFollow(lg, side) })
         act.showMenu(r.name, labels, acts, -1)
     }

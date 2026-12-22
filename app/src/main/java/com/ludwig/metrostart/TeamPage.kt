@@ -78,7 +78,7 @@ object TeamPage {
         follow.setTextColor(NothingLook.textAccentOr(act.accent))
         follow.setPadding(0, dp(8), dp(24), dp(8))
         fun followText() {
-            follow.text = if (page.isFollowed(side.id)) "★ in your favorites" else "+ add to favorites"
+            follow.text = if (page.isFollowed(league, side.id)) "★ in your favorites" else "+ add to favorites"
         }
         followText()
         follow.setOnClickListener {
