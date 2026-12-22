@@ -1,0 +1,79 @@
+raw 403 class sun.net.www.protocol.https.HttpsURLConnectionImpl
+raw took 51
+4-team 6821
+5-team-more 8328
+team took 22622
+matches 1 colour C8142F
+6-match 6416
+match took 8480
+nbaSuccess([points per game10Luka Doncic36.5Lakers, assists per game10Trae Young8.9Wizards, rebounds per game10Karl-Anthony Towns13.4Knicks])
+nba?limit=20Failure(com.ludwig.metrostart.Espn$HttpError: http 500)
+nba?limit=10Success([points per game10Luka Doncic36.5Lakers, assists per game10Trae Young8.9Wizards, rebounds per game10Karl-Anthony Towns13.4Knicks])
+nba?limit=5Success([points per game5Luka Doncic36.5Lakers, assists per game5Trae Young8.9Wizards, rebounds per game5Karl-Anthony Towns13.4Knicks])
+nba took 1081
+nhlSuccess([goals10Leon Draisaitl32Oilers, assists10Connor McDavid56Oilers, points10Connor McDavid82Oilers])
+nhl?limit=20Failure(com.ludwig.metrostart.Espn$HttpError: http 500)
+nhl?limit=10Success([goals10Leon Draisaitl32Oilers, assists10Connor McDavid56Oilers, points10Connor McDavid82Oilers])
+nhl?limit=5Success([goals5Leon Draisaitl32Oilers, assists5Connor McDavid56Oilers, points5Connor McDavid82Oilers])
+nhl took 682
+nflSuccess([passing yards10Joe Burrow4016Bengals, rushing yards10Jahmyr Gibbs1470Lions, receiving yards10Jaxon Smith-Njigba1613Seahawks])
+nfl?limit=20Success([passing yards20Joe Burrow4016Bengals, rushing yards20Jahmyr Gibbs1470Lions, receiving yards20Jaxon Smith-Njigba1613Seahawks])
+nfl?limit=10Success([passing yards10Joe Burrow4016Bengals, rushing yards10Jahmyr Gibbs1470Lions, receiving yards10Jaxon Smith-Njigba1613Seahawks])
+nfl?limit=5Success([passing yards5Joe Burrow4016Bengals, rushing yards5Jahmyr Gibbs1470Lions, receiving yards5Jaxon Smith-Njigba1613Seahawks])
+nfl took 860
+mlbSuccess([home runs10Kyle Schwarber45Phillies, runs batted in10Alec Burleson116Cardinals, batting average10Yordan Alvarez.316Astros])
+mlb?limit=20Failure(com.ludwig.metrostart.Espn$HttpError: http 500)
+mlb?limit=10Success([home runs10Kyle Schwarber45Phillies, runs batted in10Alec Burleson116Cardinals, batting average10Yordan Alvarez.316Astros])
+mlb?limit=5Success([home runs5Kyle Schwarber45Phillies, runs batted in5Alec Burleson116Cardinals, batting average5Yordan Alvarez.316Astros])
+mlb took 732
+7-spurs 4547
+spurs took 10317
+8-habs 5420
+habs took 10321
+3-scorers 1831
+scorers took 20142
+player-faces
+  java.base@17.0.21.1/java.lang.Thread.sleep(Native Method)
+  com.ludwig.metrostart.PlayerPhotos.sportsDb(PlayerPhotos.kt:273)
+  com.ludwig.metrostart.PlayerPhotos.upgrade(PlayerPhotos.kt:234)
+  com.ludwig.metrostart.PlayerPhotos.worker$lambda$18(PlayerPhotos.kt:205)
+  com.ludwig.metrostart.PlayerPhotos$$Lambda$489/0x00007f7bccc1ab48.run(Unknown Source)
+  java.base@17.0.21.1/java.lang.Thread.run(Thread.java:840)
+SDK 34 Main Thread
+  java.base@17.0.21.1/java.lang.Thread.dumpThreads(Native Method)
+  java.base@17.0.21.1/java.lang.Thread.getAllStackTraces(Thread.java:1671)
+  com.ludwig.metrostart.ShotsTest.shots$stacks(ShotsTest.kt:51)
+  com.ludwig.metrostart.ShotsTest.access$shots$stacks(ShotsTest.kt:22)
+  com.ludwig.metrostart.ShotsTest$shots$11.invoke(ShotsTest.kt:105)
+  com.ludwig.metrostart.ShotsTest$shots$11.invoke(ShotsTest.kt:102)
+  com.ludwig.metrostart.ShotsTest.step(ShotsTest.kt:45)
+  com.ludwig.metrostart.ShotsTest.shots(ShotsTest.kt:102)
+  java.base@17.0.21.1/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+  java.base@17.0.21.1/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+  java.base@17.0.21.1/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+  java.base@17.0.21.1/java.lang.reflect.Method.invoke(Method.java:569)
+  app//org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+  app//org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+pool-24-thread-1
+  java.base@17.0.21.1/sun.nio.ch.Net.poll(Native Method)
+  java.base@17.0.21.1/sun.nio.ch.NioSocketImpl.park(NioSocketImpl.java:186)
+  java.base@17.0.21.1/sun.nio.ch.NioSocketImpl.timedRead(NioSocketImpl.java:290)
+  java.base@17.0.21.1/sun.nio.ch.NioSocketImpl.implRead(NioSocketImpl.java:314)
+  java.base@17.0.21.1/sun.nio.ch.NioSocketImpl.read(NioSocketImpl.java:355)
+  java.base@17.0.21.1/sun.nio.ch.NioSocketImpl$1.read(NioSocketImpl.java:808)
+  java.base@17.0.21.1/java.net.Socket$SocketInputStream.read(Socket.java:966)
+  java.base@17.0.21.1/sun.security.ssl.SSLSocketInputRecord.read(SSLSocketInputRecord.java:484)
+  java.base@17.0.21.1/sun.security.ssl.SSLSocketInputRecord.readHeader(SSLSocketInputRecord.java:478)
+  java.base@17.0.21.1/sun.security.ssl.SSLSocketInputRecord.bytesInCompletePacket(SSLSocketInputRecord.java:70)
+  java.base@17.0.21.1/sun.security.ssl.SSLSocketImpl.readApplicationRecord(SSLSocketImpl.java:1464)
+  java.base@17.0.21.1/sun.security.ssl.SSLSocketImpl$AppInputStream.read(SSLSocketImpl.java:1069)
+  java.base@17.0.21.1/java.io.BufferedInputStream.fill(BufferedInputStream.java:244)
+  java.base@17.0.21.1/java.io.BufferedInputStream.read1(BufferedInputStream.java:284)
+Thread-4
+  java.base@17.0.21.1/java.lang.Thread.sleep(Native Method)
+  com.ludwig.metrostart.ShotsTest.shots$lambda$13(ShotsTest.kt:54)
+  com.ludwig.metrostart.ShotsTest$$Lambda$264/0x00007f7bcc598448.run(Unknown Source)
+  java.base@17.0.21.1/java.lang.Thread.run(Thread.java:840)
+1-football 3466
+2-table 4081
+page took 15424
