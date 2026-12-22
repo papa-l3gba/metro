@@ -54,7 +54,7 @@ class WxIcon(ctx: Context, kind: Int = Icon.PARTLY) : View(ctx) {
         c.scale(s / 24f, s / 24f)
         when (kind) {
             Icon.SUN -> sun(c, 12f, 12f, 5f, true)
-            Icon.MOON -> moon(c, 12f, 12f, 7f)
+            Icon.MOON -> moon(c, 12f, 12f, 9f)
             Icon.PARTLY -> {
                 sun(c, 8.5f, 8f, 3.9f, true)
                 cloud(c, 1.8f, 3.2f, 0.82f, false)
@@ -111,9 +111,7 @@ class WxIcon(ctx: Context, kind: Int = Icon.PARTLY) : View(ctx) {
         tmp.addCircle(cx, cy, r, Path.Direction.CW)
         val cut = Path().apply { addCircle(cx + r * 0.62f, cy - r * 0.5f, r * 0.86f, Path.Direction.CW) }
         tmp.op(cut, Path.Op.DIFFERENCE)
-        paint.alpha = 255
-        paint.shader = RadialGradient(cx, cy, r * 1.9f, intArrayOf(0x44FFF1B8, 0x00FFF1B8), null, Shader.TileMode.CLAMP)
-        c.drawCircle(cx, cy, r * 1.9f, paint)
+        // no glow: it was wider than the icon and got cut into a faint square (Ludwig)
         paint.alpha = 255
         paint.shader = LinearGradient(cx - r, cy - r, cx + r, cy + r,
             Color.rgb(255, 246, 204), Color.rgb(240, 208, 112), Shader.TileMode.CLAMP)

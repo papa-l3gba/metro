@@ -28,8 +28,8 @@ import kotlin.math.sin
 
 /**
  * The clock tile's face, Windows Phone style (Ludwig's picture): the big thin time top left, the
- * full date in lighter text bottom right, and on the right the weather (always there) with
- * sunrise and sunset as one quiet line under it. It stays put: no flipping to
+ * full date bottom left, and on the right the weather (always there) with the next sunrise or
+ * sunset, over a background that follows the sky (SkyColors). It stays put: no flipping to
  * other pages, so the time is always on the tile.
  */
 object ClockFace {
@@ -118,8 +118,8 @@ object ClockFace {
         private val icon = Icon(act, Icon.PARTLY, 0f)
         private val wxIcon = WxIcon(act)
         private val sunLine = text(true)
-        private val range = text(true) // high and low
         private var tall = false
+        private var skyShown: IntArray? = null
         // the next hours as small columns, bottom right, only when the tile has room for them
         private val strip = LinearLayout(act)
         private val stripDivider = View(act)
@@ -254,7 +254,7 @@ object ClockFace {
                 tlp.setMargins(side, edge, side, 0)
                 addView(time, tlp)
                 px(date, 0.085f)
-                date.alpha = 0.78f
+                date.alpha = 0.92f
                 date.gravity = Gravity.END
                 val dlp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.END)
                 dlp.setMargins(side, 0, side, edge)
@@ -262,7 +262,7 @@ object ClockFace {
                 watchDate(date)
                 val row = LinearLayout(act)
                 row.gravity = Gravity.CENTER_VERTICAL
-                val g = (th * 0.19f).toInt()
+                val g = (th * 0.23f).toInt()
                 row.addView(wxIcon, LinearLayout.LayoutParams(g, g))
                 px(temp, 0.155f)
                 temp.setPadding(dp(4f), 0, 0, 0)
@@ -296,7 +296,7 @@ object ClockFace {
                 tlp.setMargins(pad - dp(2f), padV, 0, 0)
                 addView(time, tlp)
 
-                date.alpha = 0.82f
+                date.alpha = 0.95f
                 date.typeface = TileFont.regular(date) ?: Typeface.create("sans-serif", Typeface.NORMAL)
                 // the whole date always shows: it shrinks a little rather than being cut
                 // (autosized text ignores the tile's later text scaling, so no / k here)
@@ -313,29 +313,25 @@ object ClockFace {
                 col.gravity = Gravity.END
                 val row = LinearLayout(act)
                 row.gravity = Gravity.CENTER_VERTICAL
-                val g = (base * 0.27f).toInt()
+                val g = (base * 0.38f).toInt()
                 row.addView(wxIcon, LinearLayout.LayoutParams(g, g))
                 bx(temp, if (full) 0.31f else 0.27f)
                 temp.setPadding(dp(4f), 0, 0, 0)
                 row.addView(temp)
                 col.addView(row, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
-                // what it is, then high and low on their own line, so neither is ever cut
+                // one line: what it is, high / low (Ludwig: less text)
                 val wMax = (base * (if (full) 0.13f else 0.12f)).toInt().coerceAtLeast(2)
-                desc.alpha = 0.9f
+                desc.alpha = 1f
                 desc.gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 fitOneLine(desc, wMax, 0.55f)
                 col.addView(desc, LinearLayout.LayoutParams(sunW, (wMax * LINE).toInt()).also { it.topMargin = dp(2f) })
                 val sMax = (base * (if (full) 0.11f else 0.10f)).toInt().coerceAtLeast(2)
-                sunLine.alpha = 0.75f
+                sunLine.alpha = 0.92f
                 fitOneLine(sunLine, sMax, 0.55f)
                 if (tall) {
                     sunLine.gravity = Gravity.END or Gravity.CENTER_VERTICAL
                     col.addView(sunLine, LinearLayout.LayoutParams(sunW, (sMax * LINE).toInt()))
                 } else {
-                    range.alpha = 0.75f
-                    range.gravity = Gravity.END or Gravity.CENTER_VERTICAL
-                    fitOneLine(range, wMax, 0.55f)
-                    col.addView(range, LinearLayout.LayoutParams(sunW, (wMax * LINE).toInt()))
                     sunLine.gravity = Gravity.BOTTOM or Gravity.END
                     val sulp = FrameLayout.LayoutParams(sunW, (sMax * LINE).toInt(), Gravity.BOTTOM or Gravity.END)
                     sulp.setMargins(0, 0, pad, padV)
@@ -437,7 +433,6 @@ object ClockFace {
                     wxIcon.invalidate()
                     temp.text = ""
                     desc.text = if (nothing) "set city" else "tap to set your city"
-                    range.text = ""
                 }
                 !w.hasReading() -> {
                     icon.setType(Icon.CLOUD)
@@ -445,7 +440,6 @@ object ClockFace {
                     wxIcon.invalidate()
                     temp.text = "--°"
                     desc.text = act.shortCity()
-                    range.text = ""
                 }
                 else -> {
                     val kind = Weather.icon(w.code(), w.isDay())
@@ -454,20 +448,38 @@ object ClockFace {
                     wxIcon.invalidate()
                     temp.text = if (nothing) NothingAccent.temp("${w.temp()}°") else "${w.temp()}°"
                     desc.text = if (nothing) NothingAccent.weather(Weather.describe(w.code()), "${w.high()}°", "${w.low()}°")
-                    else if (tall) "${Weather.describe(w.code())} · ${w.high()}° / ${w.low()}°"
-                    else Weather.describe(w.code())
-                    range.text = "high ${w.high()}° · low ${w.low()}°"
+                    else "${Weather.describe(w.code())} ${w.high()}° / ${w.low()}°"
                 }
             }
+            val lat = act.sp.getFloat("wxLat", 0f).toDouble()
+            val lon = act.sp.getFloat("wxLon", 0f).toDouble()
+            val sun = if (w.hasPlace()) sunTimes(lat, lon, LocalDate.now()) else null
+            if (!nothing) paintSky(now.time, sun, w)
             if (medium) return
-            val sun = if (w.hasPlace()) {
-                sunTimes(act.sp.getFloat("wxLat", 0f).toDouble(), act.sp.getFloat("wxLon", 0f).toDouble(), LocalDate.now())
-            } else null
             sunLine.visibility = if (sun == null) View.GONE else View.VISIBLE
             // plain and quiet, in the same light type as the line above (Ludwig: no sun icons)
             if (sun != null && nothing) sunLine.text = NothingAccent.sun(clock.format(Date(sun.first)), clock.format(Date(sun.second)))
-            else if (sun != null) sunLine.text = "sunrise ${clock.format(Date(sun.first))} · sunset ${clock.format(Date(sun.second))}"
+            else if (sun != null) {
+                // only the next one: sunset during the day, else the coming sunrise
+                sunLine.text = when {
+                    now.time < sun.first -> "sunrise ${clock.format(Date(sun.first))}"
+                    now.time < sun.second -> "sunset ${clock.format(Date(sun.second))}"
+                    else -> {
+                        val next = sunTimes(lat, lon, LocalDate.now().plusDays(1)) ?: sun
+                        "sunrise ${clock.format(Date(next.first))}"
+                    }
+                }
+            }
             fillStrip(if (w.hasPlace()) HourlyWx.next(act.sp, stripCols) else emptyList())
+        }
+
+        /** The sky behind the clock. Glass and picture tiles keep their own see-through look. */
+        private fun paintSky(now: Long, sun: Pair<Long, Long>?, w: Weather) {
+            val show = w.hasPlace() && w.hasReading() && !act.glass && !act.wallInTile(MainActivity.CLOCK)
+            val colors = if (show) SkyColors.at(now, sun, w.isDay(), w.code()) else null
+            if (colors.contentEquals(skyShown)) return
+            skyShown = colors
+            background = if (colors == null) null else TileCorners.gradient(colors, Corners.tile(act))
         }
 
         private fun fillStrip(hours: List<HourlyWx.Hour>) {
