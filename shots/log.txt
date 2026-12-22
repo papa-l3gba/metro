@@ -1,0 +1,103 @@
+raw 403 class sun.net.www.protocol.https.HttpsURLConnectionImpl
+raw took 77
+4-team 1164
+team FAILED java.util.NoSuchElementException: Collection contains no element matching the predicate.
+	at com.ludwig.metrostart.ShotsTest.tap(ShotsTest.kt:131)
+	at com.ludwig.metrostart.ShotsTest.access$tap(ShotsTest.kt:22)
+	at com.ludwig.metrostart.ShotsTest$shots$5.invoke(ShotsTest.kt:74)
+	at com.ludwig.metrostart.ShotsTest$shots$5.invoke(ShotsTest.kt:72)
+	at com.ludwig.metrostart.ShotsTest.step(ShotsTest.kt:45)
+	at com.ludwig.metrostart.ShotsTest.shots(ShotsTest.kt:72)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodA
+team took 18294
+matches 1 colour C8142F
+6-match 742
+match took 8121
+nba FAILED com.ludwig.metrostart.Espn$HttpError: http 500
+	at com.ludwig.metrostart.Espn.net(Espn.kt:102)
+	at com.ludwig.metrostart.Espn.get(Espn.kt:63)
+	at com.ludwig.metrostart.Espn.get$default(Espn.kt:50)
+	at com.ludwig.metrostart.ShotsTest$shots$7.invoke(ShotsTest.kt:84)
+	at com.ludwig.metrostart.ShotsTest$shots$7.invoke(ShotsTest.kt:81)
+	at com.ludwig.metrostart.ShotsTest.step(ShotsTest.kt:45)
+	at com.ludwig.metrostart.ShotsTest.shots(ShotsTest.kt:81)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.in
+nba took 139
+nhl FAILED com.ludwig.metrostart.Espn$HttpError: http 500
+	at com.ludwig.metrostart.Espn.net(Espn.kt:102)
+	at com.ludwig.metrostart.Espn.get(Espn.kt:63)
+	at com.ludwig.metrostart.Espn.get$default(Espn.kt:50)
+	at com.ludwig.metrostart.ShotsTest$shots$7.invoke(ShotsTest.kt:84)
+	at com.ludwig.metrostart.ShotsTest$shots$7.invoke(ShotsTest.kt:81)
+	at com.ludwig.metrostart.ShotsTest.step(ShotsTest.kt:45)
+	at com.ludwig.metrostart.ShotsTest.shots(ShotsTest.kt:81)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.in
+nhl took 97
+nfl FAILED com.ludwig.metrostart.Espn$HttpError: http 500
+	at com.ludwig.metrostart.Espn.net(Espn.kt:102)
+	at com.ludwig.metrostart.Espn.get(Espn.kt:63)
+	at com.ludwig.metrostart.Espn.get$default(Espn.kt:50)
+	at com.ludwig.metrostart.ShotsTest$shots$7.invoke(ShotsTest.kt:84)
+	at com.ludwig.metrostart.ShotsTest$shots$7.invoke(ShotsTest.kt:81)
+	at com.ludwig.metrostart.ShotsTest.step(ShotsTest.kt:45)
+	at com.ludwig.metrostart.ShotsTest.shots(ShotsTest.kt:81)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.in
+nfl took 122
+mlb FAILED com.ludwig.metrostart.Espn$HttpError: http 500
+	at com.ludwig.metrostart.Espn.net(Espn.kt:102)
+	at com.ludwig.metrostart.Espn.get(Espn.kt:63)
+	at com.ludwig.metrostart.Espn.get$default(Espn.kt:50)
+	at com.ludwig.metrostart.ShotsTest$shots$7.invoke(ShotsTest.kt:84)
+	at com.ludwig.metrostart.ShotsTest$shots$7.invoke(ShotsTest.kt:81)
+	at com.ludwig.metrostart.ShotsTest.step(ShotsTest.kt:45)
+	at com.ludwig.metrostart.ShotsTest.shots(ShotsTest.kt:81)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.in
+mlb took 265
+7-spurs 1163
+spurs took 10078
+8-habs 1163
+habs took 10066
+3-scorers 522
+scorers took 20052
+SDK 34 Main Thread
+  java.base@17.0.21.1/java.lang.Thread.dumpThreads(Native Method)
+  java.base@17.0.21.1/java.lang.Thread.getAllStackTraces(Thread.java:1671)
+  com.ludwig.metrostart.ShotsTest.shots$stacks(ShotsTest.kt:51)
+  com.ludwig.metrostart.ShotsTest.access$shots$stacks(ShotsTest.kt:22)
+  com.ludwig.metrostart.ShotsTest$shots$11.invoke(ShotsTest.kt:103)
+  com.ludwig.metrostart.ShotsTest$shots$11.invoke(ShotsTest.kt:100)
+  com.ludwig.metrostart.ShotsTest.step(ShotsTest.kt:45)
+  com.ludwig.metrostart.ShotsTest.shots(ShotsTest.kt:100)
+  java.base@17.0.21.1/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+  java.base@17.0.21.1/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+  java.base@17.0.21.1/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+  java.base@17.0.21.1/java.lang.reflect.Method.invoke(Method.java:569)
+  app//org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+  app//org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+Thread-4
+  java.base@17.0.21.1/java.lang.Thread.sleep(Native Method)
+  com.ludwig.metrostart.ShotsTest.shots$lambda$13(ShotsTest.kt:54)
+  com.ludwig.metrostart.ShotsTest$$Lambda$268/0x00007efdb059e210.run(Unknown Source)
+  java.base@17.0.21.1/java.lang.Thread.run(Thread.java:840)
+1-football 402
+page FAILED java.util.NoSuchElementException: Collection contains no element matching the predicate.
+	at com.ludwig.metrostart.ShotsTest.tap(ShotsTest.kt:131)
+	at com.ludwig.metrostart.ShotsTest.access$tap(ShotsTest.kt:22)
+	at com.ludwig.metrostart.ShotsTest$shots$11.invoke(ShotsTest.kt:105)
+	at com.ludwig.metrostart.ShotsTest$shots$11.invoke(ShotsTest.kt:100)
+	at com.ludwig.metrostart.ShotsTest.step(ShotsTest.kt:45)
+	at com.ludwig.metrostart.ShotsTest.shots(ShotsTest.kt:100)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMe
+page took 95099
