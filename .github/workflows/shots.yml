@@ -8,6 +8,7 @@ permissions:
 jobs:
   shots:
     if: github.actor != 'github-actions[bot]'
+    timeout-minutes: 9
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,7 +19,7 @@ jobs:
       - run: |
           sed -i "s#testImplementation 'junit:junit:4.13.2'#testImplementation 'junit:junit:4.13.2'\n    testImplementation 'org.robolectric:robolectric:4.13'#; s#unitTests.returnDefaultValues = true#unitTests.returnDefaultValues = true\n        unitTests.includeAndroidResources = true#" app/build.gradle
           mkdir -p /tmp/shots
-          gradle testDebugUnitTest --no-daemon > /tmp/shots/gradle.txt 2>&1 || true
+          timeout 420 gradle testDebugUnitTest --no-daemon > /tmp/shots/gradle.txt 2>&1 || true
           tail -c 6000 /tmp/shots/gradle.txt
       - run: |
           mkdir -p shots && cp /tmp/shots/* shots/

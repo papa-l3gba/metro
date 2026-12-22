@@ -26,6 +26,7 @@ class ShotsTest {
     private val dir = File("/tmp/shots").apply { mkdirs() }
     private fun wait(s: Int) = repeat(s * 5) { Thread.sleep(200); shadowOf(Looper.getMainLooper()).idle() }
     private fun shot(v: View, name: String, w: Int = 768) {
+        views(v).forEach { if (it.alpha == 0f) { it.animate().cancel(); it.alpha = 1f; it.translationY = 0f } }
         v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         v.layout(0, 0, w, v.measuredHeight)
         val h = v.measuredHeight.coerceIn(1, 5200)
@@ -41,12 +42,20 @@ class ShotsTest {
     @Test
     fun shots() {
         val log = File(dir, "log.txt")
+        val me = Thread.currentThread()
+        Thread {
+            Thread.sleep(200_000)
+            log.appendText("STUCK\n" + me.stackTrace.joinToString("\n") + "\n")
+            Runtime.getRuntime().halt(3)
+        }.apply { isDaemon = true }.start()
+        org.robolectric.shadows.ShadowChoreographer.setPaused(true)
+        org.robolectric.shadows.ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(16))
         try {
             val act = Robolectric.buildActivity(MainActivity::class.java).setup().get()
             act.sp.edit().putString("sportTeams", "esp.1|86|Real Madrid\neng.1|364|Liverpool").putString("sportTabKey", "football").commit()
             val page = SportsPage(act)
             val col = page.getChildAt(0).let { (it as ViewGroup).getChildAt(0) }
-            page.refresh(); wait(45); shot(col, "1-football")
+            page.refresh(); wait(35); shot(col, "1-football")
             tap(col, "table"); wait(8); shot(col, "2-table")
             tap(col, "top scorers"); wait(15); shot(col, "3-scorers")
             page.refresh()
