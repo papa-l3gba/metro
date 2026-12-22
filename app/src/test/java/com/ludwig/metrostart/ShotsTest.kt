@@ -69,25 +69,23 @@ class ShotsTest {
         val col = (page.getChildAt(0) as ViewGroup).getChildAt(0)
         val lg = SportsPage.LEAGUES.first()
         fun top() = dialog(ShadowDialog.getLatestDialog())
-        step("team") {
-            TeamPage.show(act, page, lg, SportsPage.Side("86", "Real Madrid", null, "https://a.espncdn.com/i/teamlogos/soccer/500/86.png", false))
-            wait(18); shot(top(), "4-team"); tap(top(), "show more"); wait(3); shot(top(), "5-team-more")
-        }
-        step("match") {
-            val ms = page.parse(lg, Espn.get(act, "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard"))
-            log.appendText("matches ${ms.size} colour ${ms.firstOrNull()?.home?.color}\n")
-            ms.firstOrNull()?.let { MatchCard.show(act, page, it); wait(8); shot(top(), "6-match") }
-        }
         step("page") {
             val dl = Dialog(act, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
             dl.setContentView(page); dl.show()
             page.refresh()
             for (i in 0 until 90) { if (views(col).any { it is TextView && it.text.toString() == "table" }) break; wait(1) }
             wait(5); shot(col, "1-football")
-            tap(col, "table"); wait(6); shot(col, "2-table")
-            tap(col, "top scorers"); wait(12); shot(col, "3-scorers")
-            tap(col, "nhl"); wait(3); shot(col, "9-nhl"); tap(col, "top scorers"); wait(6); shot(col, "10-nhl-scorers")
-            tap(col, "favorites"); wait(3); shot(col, "11-favorites")
+            val row = views(col).first { r -> r.isClickable && r is android.widget.LinearLayout && views(r).any { it is TextView && it.text.toString() == "Hull" } } as ViewGroup
+            val mid = row.getChildAt(2)
+            fun press(x: Float, y: Float) {
+                val now = android.os.SystemClock.uptimeMillis()
+                for (a in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                    val e = android.view.MotionEvent.obtain(now, now + 50, a, x, y, 0); row.dispatchTouchEvent(e)
+                }
+                wait(4)
+                log.appendText("at $x,$y: " + views(top()).filterIsInstance<TextView>().take(4).map { it.text } + "\n")
+            }
+            press(mid.left + 20f, mid.top + 20f); press(mid.left + 20f, mid.top + 90f); press(mid.left + 200f, mid.top + 20f); press(20f, 50f)
         }
     }
 }
