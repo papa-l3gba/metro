@@ -50,6 +50,10 @@ object TileCorners {
         return Fitted(maxR, intArrayOf(top, color, bot))
     }
 
+    /** A top-to-bottom gradient tile background whose corner follows its own size. */
+    @JvmStatic
+    fun gradient(colors: IntArray, maxR: Float): GradientDrawable = Fitted(maxR, colors)
+
     private fun lift(c: Int, amount: Float): Int = android.graphics.Color.argb(
         android.graphics.Color.alpha(c),
         (android.graphics.Color.red(c) + (255 - android.graphics.Color.red(c)) * amount).toInt().coerceIn(0, 255),
