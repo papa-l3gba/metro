@@ -164,6 +164,27 @@ object PinRepository {
         }
     }
 
+    /**
+     * Android can keep two copies of the home screen open (one from the app icon, one from the
+     * home button). They share the saved spots, but each has its own list of tiles in memory: the
+     * older one placed tiles with their old sizes and scattered the layout for both (Dec 22).
+     * Takes over the saved tiles when [pins] has other tiles or sizes. Every edit is saved before
+     * Start is rebuilt, so the saved list is always the newest. Returns true when it changed.
+     */
+    @JvmStatic
+    fun syncPins(sp: SharedPreferences, pins: MutableList<MainActivity.Pin>): Boolean {
+        val raw = runCatching { sp.getString("pins", null) }.getOrNull() ?: return false
+        val saved = parsePins(raw)
+        if (saved.isEmpty() && raw.isNotEmpty()) return false // unreadable: never drop the tiles on screen
+        // the order alone doesn't matter: every tile has its own spot
+        val same = saved.size == pins.size &&
+            saved.map { it.key to it.size }.toSet() == pins.map { it.key to it.size }.toSet()
+        if (same) return false
+        pins.clear()
+        pins.addAll(saved)
+        return true
+    }
+
     @JvmStatic
     fun savePins(act: MainActivity) {
         act.sp.edit().putString("pins", formatPins(act.pins)).apply()
