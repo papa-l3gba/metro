@@ -427,12 +427,13 @@ final class SettingsScreen {
                 act.sp.edit().putBoolean("mixed", false).apply();
                 act.customColors.clear();
                 act.saveCustomColors();
+                AutoAccent.clear(act.sp);
                 act.autoColors.clear();
                 act.rebuildStart();
                 act.rebuildAll();
                 refresh.run();
             });
-            labels.add("windows phone: accent for built-in apps, brand colour for the rest");
+            labels.add("original: every app in its logo colour");
             acts.add(() -> {
                 act.mixed = true;
                 act.sp.edit().putBoolean("mixed", true).apply();
@@ -450,6 +451,7 @@ final class SettingsScreen {
                             + " its own colour", 0, () -> {
                         act.customColors.clear();
                         act.saveCustomColors();
+                        AutoAccent.clear(act.sp);
                         act.rebuildStart();
                         act.rebuildAll();
                         refresh.run();
