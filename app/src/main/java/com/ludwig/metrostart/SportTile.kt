@@ -91,10 +91,57 @@ object SportTile {
         val homeId: String = "",
         val awayId: String = "",
         val link: String? = null,
+        /** ESPN's own name for the state, "STATUS_HALFTIME", "STATUS_POSTPONED"… */
+        val type: String = "",
+        val homeShort: String = "",
+        val awayShort: String = "",
+        val homeColor: Int? = null,
+        val awayColor: Int? = null,
+        val awayAlt: Int? = null,
+        val goals: List<SportFacts.Goal> = emptyList(),
+        /** Penalty shoot-out, "4–3", or empty. */
+        val pens: String = "",
+        /** False when the day is set but the kick-off time isn't yet. */
+        val timed: Boolean = true,
+        /** From a league's scoreboard (goals, colours), not from a team's own page. */
+        val board: Boolean = false,
     ) {
-        /** When this answer was fetched: the live minute moves on from there between fetches. */
+        /** When ESPN gave this answer: the live minute moves on from there between fetches. */
         var at = 0L
+
+        /** "postponed", "cancelled"… or null. */
+        val off: String? get() = SportFacts.calledOff(type, detail)
+
+        /** Its time has come but ESPN still says "not started". */
+        fun starting(now: Long): Boolean =
+            state == "pre" && timed && off == null && !SportFacts.delayed(type) && start <= now && now - start < 3 * 3_600_000L
+
+        /** Being played or about to: worth asking ESPN about often. */
+        fun hot(now: Long): Boolean = state == "in" || starting(now)
+
+        fun soon(now: Long): Boolean = state == "pre" && start > now && start - now < 20 * 60_000L
+
+        /** One game, whichever answer it came from. */
+        val gameKey: String
+            get() = if (eventId.isNotBlank()) "$sport:$eventId"
+            else "$homeName|$awayName|${Instant.ofEpochMilli(start).atZone(ZoneId.systemDefault()).toLocalDate()}"
     }
+
+    /** Scoreboards already read, by league: (time of the answer, its games). Main thread only. */
+    private val boards = HashMap<String, Pair<Long, List<Next>>>()
+
+    /** When each address was last asked, so a refusal or a second tile never asks twice in a row. */
+    private val asked = HashMap<String, Long>()
+
+    /** Team colours seen so far, "sport:team id" to (first, second). */
+    private val kits = java.util.concurrent.ConcurrentHashMap<String, Pair<Int?, Int?>>()
+
+    /** Colours taken from a crest, for a team ESPN gave no colour for. */
+    private val crestColors = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    private const val LIVE_MS = 30_000L
+    private const val SOON_MS = 60_000L
+    private const val IDLE_MS = 20 * 60_000L
 
 
     /** The sport of a favourite fighter's bout on the tile (no score, "vs" in the middle). */
@@ -107,7 +154,7 @@ object SportTile {
     private var fightCache: List<Fights.Event> = emptyList()
     private var fightAt = 0L
 
-    private val io = Executors.newSingleThreadExecutor()
+    private val io = Executors.newFixedThreadPool(3)
     private val main = Handler(Looper.getMainLooper())
     private val crests = object : LruCache<String, Bitmap>(3 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount.coerceAtLeast(1)
@@ -161,7 +208,10 @@ object SportTile {
 
 
     fun build(act: MainActivity, t: FrameLayout, key: String, size: Char, tw: Int, th: Int) {
-        val v = TeamView(act, key, size, tw, th)
+        // the team colours stay still behind the faces while those flip
+        val back = View(act)
+        t.addView(back, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val v = TeamView(act, key, size, tw, th, back)
         t.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
@@ -177,6 +227,7 @@ object SportTile {
         val size: Char,
         val tw: Int,
         val th: Int,
+        private val back: View,
     ) : FrameLayout(act) {
         private val d = act.density
         private val wide = size == 'w' || size == 'f'
@@ -195,6 +246,13 @@ object SportTile {
         private val awayName = TextView(act)
         private val center = TextView(act)
         private val under = TextView(act)
+        /** Who scored, each side under its own team. */
+        private val goalRow = LinearLayout(act)
+        private val homeGoals = TextView(act)
+        private val awayGoals = TextView(act)
+        private var backColors: Pair<Int, Int>? = null
+        /** Everything the tile knows about, shown or not: decides what to ask ESPN and how often. */
+        private var known: List<Next> = emptyList()
 
         // face 2: where
         private val placeFace = LinearLayout(act)
@@ -230,9 +288,9 @@ object SportTile {
             )
         }
         private var pulse: android.animation.ObjectAnimator? = null
-        private val again = Runnable { update(true) }
+        private val again = Runnable { update() }
         /** Back on Start after a while away: fetch only what got old meanwhile. */
-        private val catchUp = Runnable { update(false) }
+        private val catchUp = Runnable { update() }
         private val flip = Runnable { flipNow() }
 
         private fun dp(v: Int) = (v * d).toInt()
@@ -249,23 +307,28 @@ object SportTile {
         // declared above init: init's rebuild() reads them, and Kotlin sets fields in order
         // (fightCache below init was still null there, so the tile broke for anyone with a favourite fighter)
         private var liveNow = false
+        private val middle = LinearLayout(act)
+        private val tiny = TextView(act)
+        /** Lines for the scorers: wide 3, large 4. On a medium tile only the last goal fits. */
+        private val goalLines = if (wide) 3 else 4
+        private val medium = size == 'm'
+        private var centerFace: Typeface? = null
 
         init {
             cameraDistance = 8000 * d
             val pad = dp(if (small) 6 else 10)
             val h = th.toFloat()
             val crestSize = when {
-                small -> (minOf(tw, th) * 0.42f).toInt()
-                wide -> (h * 0.40f).toInt()
+                small -> (minOf(tw, th) * 0.36f).toInt()
+                wide -> (h * 0.36f).toInt()
                 else -> (h * 0.30f).toInt()
             }
 
             // ---- match face
             league.style(if (wide) h * 0.075f else h * 0.065f, false, 0xDD)
-            league.setPadding(pad, pad - dp(2), dp(70), 0)
-            matchFace.addView(league, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
-
+            // league left, minute right: a long league name makes room for the minute
             val stateRow = LinearLayout(act)
+            stateRow.addView(league, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) })
             stateRow.gravity = Gravity.CENTER_VERTICAL
             val ds = dp(7)
             dot.background = android.graphics.drawable.GradientDrawable().apply {
@@ -276,8 +339,8 @@ object SportTile {
             state.style(if (wide) h * 0.075f else h * 0.065f, false)
             state.typeface = Typeface.DEFAULT_BOLD
             stateRow.addView(state)
-            matchFace.addView(stateRow, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
-                setMargins(0, pad - dp(1), pad, 0)
+            matchFace.addView(stateRow, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply {
+                setMargins(pad, pad - dp(2), pad, 0)
             })
 
             // crest  centre  crest, with the names under the crests
@@ -288,26 +351,47 @@ object SportTile {
                 c.orientation = LinearLayout.VERTICAL
                 c.gravity = Gravity.CENTER_HORIZONTAL
                 crest.scaleType = ImageView.ScaleType.FIT_CENTER
-                c.addView(crest, LinearLayout.LayoutParams(crestSize, crestSize))
+                // as wide as its column: a long score makes the crest smaller, never cuts it
+                c.addView(crest, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, crestSize))
                 name.style(if (wide) h * 0.08f else h * 0.068f, true)
                 name.gravity = Gravity.CENTER
                 name.setPadding(0, dp(4), 0, 0)
                 if (!small) c.addView(name, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 return c
             }
-            row.addView(side(homeCrest, homeName), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            center.style(if (small) h * 0.16f else if (wide) h * 0.2f else h * 0.14f, true)
+            center.style(h * 0.2f, true)
             center.gravity = Gravity.CENTER
-            row.addView(center, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            row.addView(side(homeCrest, homeName), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (!small) row.addView(center, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             row.addView(side(awayCrest, awayName), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            matchFace.addView(row, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply {
-                setMargins(pad, if (small) 0 else dp(6), pad, if (small) 0 else dp(10))
+            // the crests, then (small tile only) the score and the minute under them
+            middle.orientation = LinearLayout.VERTICAL
+            middle.gravity = Gravity.CENTER_HORIZONTAL
+            middle.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            if (small) {
+                middle.addView(center, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) })
+                tiny.style(h * 0.125f, false, 0xEE)
+                tiny.gravity = Gravity.CENTER
+                middle.addView(tiny, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
+            matchFace.addView(middle, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply {
+                setMargins(pad, 0, pad, 0)
             })
 
             under.style(if (wide) h * 0.075f else h * 0.065f, true, 0xDD)
             under.gravity = Gravity.CENTER
             under.setPadding(pad, 0, pad, pad - dp(2))
             matchFace.addView(under, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+            for (g in listOf(homeGoals, awayGoals)) {
+                g.style(if (wide) h * 0.07f else h * 0.045f, false, 0xEE)
+                g.setSingleLine(false)
+                g.maxLines = goalLines
+                g.gravity = Gravity.CENTER_HORIZONTAL
+                goalRow.addView(g, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            }
+            goalRow.setPadding(pad, 0, pad, pad - dp(2))
+            goalRow.visibility = GONE
+            matchFace.addView(goalRow, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
             if (small) {
                 league.visibility = GONE
                 stateRow.visibility = GONE
@@ -340,7 +424,7 @@ object SportTile {
 
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
-            update(false)
+            update()
             scheduleFlip()
         }
 
@@ -395,69 +479,95 @@ object SportTile {
                 }.start()
         }
 
-        /** Reads every followed team: the last saved answer at once, a fresh one when it is due. */
-        private fun update(force: Boolean) {
+        /**
+         * Shows the saved answers at once, then asks ESPN for what is due. Only a league with a game
+         * on (or about to start) is asked every half minute; everything else every 20 minutes.
+         * Asking for all leagues and cups each time made ESPN refuse the phone, and the score stood still.
+         */
+        private fun update() {
             main.removeCallbacks(again)
             val st = store(act)
             Espn.init(act)
             val teams = followedTeams(act)
             rebuild()
-            var anyLive = pages.any { it.first.state == "in" }
-            var anySoon = false
-            for ((slug, id, _) in teams) {
-                val k = "$slug:$id"
-                if (st.getBoolean("live_$k", false)) anyLive = true
-                if (st.getLong("start_$k", 0L).let { it > 0 && it - System.currentTimeMillis() < 20 * 60_000L }) anySoon = true
-            }
-            // a game live on today's scoreboard counts too, so the minute keeps moving (Ludwig)
-            if (liveNow) anyLive = true
-            val wait = if (anyLive) 30_000L else if (anySoon) 60_000L else 20 * 60_000L
-            for ((slug, id, _) in teams) {
-                val k = "$slug:$id"
-                val lg = league(slug) ?: continue
-                val age = System.currentTimeMillis() - st.getLong("at_$k", 0L)
-                if (!force && age <= wait) continue
-                if (!act.resumed) continue // screen off or another app open: no network, it catches up on return
-                io.execute {
-                    val body = runCatching {
-                        get("https://site.api.espn.com/apis/site/v2/sports/${lg.sport}/$slug/teams/$id")
-                    }.getOrNull()
-                    main.post {
-                        if (body != null) {
-                            st.edit().putString("json_$k", body).putLong("at_$k", System.currentTimeMillis()).apply()
-                            if (isAttachedToWindow) rebuild()
-                        }
-                    }
-                }
-            }
-            // today's games of every followed league, so a game that just ended stays on the card today
+            val now = System.currentTimeMillis()
             val today = LocalDate.now().format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
-            for (slug in boardSlugs()) {
-                val lg = league(slug) ?: continue
-                val age = System.currentTimeMillis() - st.getLong("sbat_$slug", 0L)
-                val stale = st.getString("sbday_$slug", null) != today
-                if (!force && !stale && age <= wait) continue
-                if (!act.resumed) continue
+            val slugs = boardSlugs()
+            var planned = IDLE_MS
+            /** Looks again in [ms] when that is earlier than planned (an answer brought a live game). */
+            fun sooner(ms: Long) {
+                if (ms >= planned || !isAttachedToWindow || !act.resumed) return
+                planned = ms
+                main.removeCallbacks(again)
+                main.postDelayed(again, ms)
+            }
+            /** Old enough, and not asked a moment ago. */
+            fun due(name: String, at: Long, wait: Long): Boolean {
+                val since = minOf(now - at, now - (asked[name] ?: 0L))
+                return since < 0L || since >= wait * 9 / 10
+            }
+            fun ask(name: String, url: String, wait: Long, save: (String, Long) -> Unit) {
+                asked[name] = now
                 io.execute {
-                    val body = runCatching {
-                        get("https://site.api.espn.com/apis/site/v2/sports/${lg.sport}/$slug/scoreboard")
-                    }.getOrNull()
+                    val body = runCatching { get(url) }.getOrNull()
+                    // when ESPN refuses, this is an older saved answer: keep its own time, not now
+                    val at = if (body == null) 0L else Espn.answeredAt(url)
                     main.post {
                         if (body != null) {
-                            st.edit().putString("sb_$slug", body).putString("sbday_$slug", today)
-                                .putLong("sbat_$slug", System.currentTimeMillis()).apply()
+                            save(body, at)
                             if (isAttachedToWindow) rebuild()
+                            sooner(waitFor(known))
+                        }
+                        if (System.currentTimeMillis() - at > SOON_MS) {
+                            // no connection, or only the saved copy: try again in a minute, not in twenty
+                            asked[name] = System.currentTimeMillis() - wait + minOf(wait, SOON_MS)
+                            sooner(minOf(wait, SOON_MS))
                         }
                     }
                 }
             }
+            if (act.resumed) { // screen off or another app open: no network, it catches up on return
+                // the games of your teams on every league's scoreboard: score, minute, goals, colours
+                for (slug in slugs) {
+                    val lg = league(slug) ?: continue
+                    val games = known.filter { it.slug == slug }
+                    val wait = waitFor(games)
+                    val at = if (st.getString("sbday_$slug", null) == today) st.getLong("sbat_$slug", 0L) else 0L
+                    val name = "sb_$slug"
+                    if (!due(name, at, wait)) continue
+                    // ESPN's plain scoreboard can still be on another day: then ask for the game's own day
+                    val on = boards[slug]?.second.orEmpty().map { it.eventId }.toSet()
+                    val missing = games.firstOrNull { (it.hot(now) || it.soon(now)) && it.eventId !in on }
+                    val day = missing?.let {
+                        "?dates=" + Instant.ofEpochMilli(it.start).atZone(ZoneId.of("America/New_York")).toLocalDate()
+                            .format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
+                    }.orEmpty()
+                    ask(name, "https://site.api.espn.com/apis/site/v2/sports/${lg.sport}/$slug/scoreboard$day", wait) { body, t ->
+                        st.edit().putString("sb_$slug", body).putString("sbday_$slug", today).putLong("sbat_$slug", t).apply()
+                    }
+                }
+                // each team's own next game (days away, or in a competition with no scoreboard here)
+                for ((slug, id, _) in teams) {
+                    val lg = league(slug) ?: continue
+                    val k = "$slug:$id"
+                    // a game a scoreboard already follows doesn't need the team page as well
+                    val alone = known.filter { !it.board && it.sport == lg.sport && (it.homeId == id || it.awayId == id) }
+                    val wait = waitFor(alone)
+                    if (!due("json_$k", st.getLong("at_$k", 0L), wait)) continue
+                    ask("json_$k", "https://site.api.espn.com/apis/site/v2/sports/${lg.sport}/$slug/teams/$id", wait) { body, t ->
+                        st.edit().putString("json_$k", body).putLong("at_$k", t).apply()
+                    }
+                }
+            }
+            val wait = waitFor(known).let { if (liveNow) minOf(it, LIVE_MS) else it }
+            planned = wait
             // favourite fighters: the UFC cards and boxing nights, kept like the teams' answers
             // fights: your fighters' bouts, or today's big night for everyone (boxing and UFC)
             if (act.resumed) {
                 val fightLive = pages.any { it.first.sport == FIGHT && it.first.state == "in" }
                 val fightWait = if (fightLive) 60_000L else 30 * 60_000L
                 val age = System.currentTimeMillis() - fightAt
-                if (force || age > fightWait || fightCache.isEmpty() && age > 60_000L) {
+                if (age > fightWait || fightCache.isEmpty() && age > 60_000L) {
                     fightAt = System.currentTimeMillis()
                     io.execute {
                         val ufc = runCatching { Fights.fetchUfc { u -> get(u) } }.getOrNull()
@@ -527,48 +637,74 @@ object SportTile {
             }
         }
 
+        /** How long an answer with these games stays good. */
+        private fun waitFor(games: List<Next>): Long {
+            val now = System.currentTimeMillis()
+            return when {
+                games.any { it.hot(now) } -> LIVE_MS
+                games.any { it.soon(now) } -> SOON_MS
+                else -> IDLE_MS
+            }
+        }
+
+        /** A league's saved scoreboard, read once per answer (reading them all again and again was slow). */
+        private fun board(slug: String): List<Next> {
+            val st = store(act)
+            val at = st.getLong("sbat_$slug", 0L)
+            boards[slug]?.let { if (it.first == at) return it.second }
+            val evs = runCatching { JSONObject(st.getString("sb_$slug", null) ?: "{}").optJSONArray("events") }.getOrNull()
+            val out = ArrayList<Next>()
+            for (i in 0 until (evs?.length() ?: 0)) {
+                val ev = evs?.optJSONObject(i) ?: continue
+                runCatching { event(ev, league(slug)?.name.orEmpty(), slug, true) }.getOrNull()?.let {
+                    it.at = at
+                    out.add(it)
+                }
+            }
+            boards[slug] = at to out
+            return out
+        }
+
         private fun rebuild() {
             val st = store(act)
+            val now = System.currentTimeMillis()
             val all = ArrayList<Next>()
             for ((slug, id, _) in followedTeams(act)) {
                 val k = "$slug:$id"
                 val body = st.getString("json_$k", null) ?: continue
                 val team = runCatching { JSONObject(body).optJSONObject("team") }.getOrNull() ?: continue
-                val n = next(team, league(slug)?.name.orEmpty(), slug) ?: continue
+                league(slug)?.let { learn(it.sport, id, team) }
+                val n = runCatching { next(team, league(slug)?.name.orEmpty(), slug) }.getOrNull() ?: continue
                 n.at = st.getLong("at_$k", 0L)
-                st.edit().putBoolean("live_$k", n.state == "in").putLong("start_$k", n.start).apply()
                 all.add(n)
             }
             // today's games of your teams, finished or not, from the leagues' scoreboards
             val todayStr = LocalDate.now().format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
-            val ids = followedTeams(act).map { it.second }.toSet()
+            // a team's number is only unique inside its sport (10 is a hockey club and a basketball club)
+            val ids = followedTeams(act).map { (league(it.first)?.sport ?: "soccer") + ":" + it.second }.toSet()
             val todays = ArrayList<Next>()
             val generic = noFavorites()
             for (slug in boardSlugs()) {
                 if (st.getString("sbday_$slug", null) != todayStr) continue
-                val evs = runCatching { JSONObject(st.getString("sb_$slug", null) ?: "{}").optJSONArray("events") }.getOrNull() ?: continue
-                for (i in 0 until evs.length()) {
-                    val ev = evs.optJSONObject(i) ?: continue
-                    // no favourites yet: every game of your leagues today, so the tile is never empty
-                    if (!generic && teamIds(ev).none { it in ids }) continue
-                    event(ev, league(slug)?.name.orEmpty(), slug)?.let {
-                        it.at = st.getLong("sbat_$slug", 0L)
-                        todays.add(it)
-                    }
-                }
+                // no favourites yet: every game of your leagues today, so the tile is never empty
+                todays += board(slug).filter { generic || "${it.sport}:${it.homeId}" in ids || "${it.sport}:${it.awayId}" in ids }
             }
             val today = LocalDate.now()
             fun dayOf(n: Next) = Instant.ofEpochMilli(n.start).atZone(ZoneId.systemDefault()).toLocalDate()
-            fun key(n: Next) = "${n.homeName}|${n.awayName}|${dayOf(n)}"
             // a game in both answers: keep the most advanced state
             fun rank(n: Next) = when (n.state) { "post" -> 2; "in" -> 1; else -> 0 }
-            // same state in both: the newer answer wins (the minute and score move on)
-            val merged = (todays + all + fightPages()).groupBy { key(it) }.values
-                .map { same -> same.maxWithOrNull(compareBy<Next>({ rank(it) }, { it.at })) ?: same.first() }
-                .sortedBy { it.start }
+            // same state in both: the newer answer wins (the minute and score move on), but the
+            // scoreboard, which has the goals, wins over a team page only a moment newer
+            fun age(n: Next) = n.at + if (n.board) 2 * 60_000L else 0L
+            known = (todays + all).groupBy { it.gameKey }.values
+                .map { same -> same.maxWithOrNull(compareBy<Next>({ rank(it) }, { age(it) })) ?: same.first() }
+                // an old saved "live" game that ended long ago, never updated since
+                .filterNot { it.state == "in" && now - it.start > 8 * 3_600_000L && now - it.at > SportFacts.OLD_MS }
+            val merged = (known + fightPages()).sortedBy { it.start }
             val live = merged.filter { it.state == "in" }
             liveNow = live.isNotEmpty()
-            val ofToday = merged.filter { dayOf(it) == today }
+            // a late game that ended after midnight still counts as today's for a few hours
+            val ofToday = merged.filter { dayOf(it) == today || (it.state == "post" && it.start <= now && now - it.start < 6 * 3_600_000L) }
             val upcoming = merged.filter { it.state == "pre" && !dayOf(it).isBefore(today) }
             val soon = upcoming.filter { !dayOf(it).isAfter(today.plusDays(2)) }
             // live games first; else today's games (done or not); else the next two days; else only the very next one
@@ -585,19 +721,26 @@ object SportTile {
                 newPages.add(m to false)
                 if (!small && m.state != "in" && m.venue.isNotBlank()) newPages.add(m to true)
             }
-            val oldScores = pages.filter { !it.second }.associate { "${it.first.homeName}|${it.first.awayName}" to "${it.first.homeScore}-${it.first.awayScore}" }
+            val oldScores = pages.filter { !it.second }.associate { it.first.gameKey to "${it.first.homeScore}-${it.first.awayScore}" }
             val cur = pages.getOrNull(idx)
             pages = newPages
             // stay on the same match if it is still there
-            idx = cur?.let { c -> pages.indexOfFirst { it.first.homeName == c.first.homeName && it.first.awayName == c.first.awayName && it.second == c.second } }
+            idx = cur?.let { c -> pages.indexOfFirst { it.first.gameKey == c.first.gameKey && it.second == c.second } }
                 ?.takeIf { it >= 0 } ?: 0
             fill()
             // a goal: flip to that game
             val goal = pages.indexOfFirst { p ->
                 !p.second && p.first.state == "in" &&
-                    oldScores["${p.first.homeName}|${p.first.awayName}"]?.let { it != "${p.first.homeScore}-${p.first.awayScore}" } == true
+                    oldScores[p.first.gameKey]?.let { it != "${p.first.homeScore}-${p.first.awayScore}" } == true
             }
             if (goal >= 0 && goal != idx && isAttachedToWindow) flipNow(goal)
+            else if (goal >= 0 && act.resumed && act.motion) {
+                // a goal in the game on the tile: the score gives one small jump
+                center.animate().cancel()
+                center.scaleX = 1.35f
+                center.scaleY = 1.35f
+                center.animate().scaleX(1f).scaleY(1f).setDuration(450).setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start()
+            }
             if (pages.size > 1 && isAttachedToWindow) scheduleFlip()
         }
 
@@ -612,11 +755,17 @@ object SportTile {
                 stopPulse()
                 homeCrest.setImageDrawable(null)
                 awayCrest.setImageDrawable(null)
+                homeCrest.tag = null
+                awayCrest.tag = null
                 homeName.text = ""
                 awayName.text = ""
+                tiny.text = ""
+                goalRow.visibility = GONE
+                under.visibility = if (small) GONE else VISIBLE
+                paintBack(null)
                 val none = noFavorites()
                 val fetched = boardSlugs().any { store(act).getLong("sbat_$it", 0L) > 0 } || pages.isNotEmpty()
-                center.text = "…"
+                centerText("…", 1f, light)
                 under.text = when {
                     !fetched && act.resumed -> "loading games…"
                     none -> "no games today · pick favorites on the sports page"
@@ -627,6 +776,7 @@ object SportTile {
             val (n, place) = page
             matchFace.visibility = if (place) GONE else VISIBLE
             placeFace.visibility = if (place) VISIBLE else GONE
+            paintBack(n)
             if (place) {
                 placeHead.text = (if (n.state == "post") "played at · " else "where · ") + "${n.homeName} vs ${n.awayName}"
                 stadium.text = n.venue
@@ -636,58 +786,137 @@ object SportTile {
             }
             val lc = Locale.getDefault()
             league.text = n.league.lowercase(lc)
-            homeName.text = n.homeName
-            awayName.text = n.awayName
-            homeCrest.setImageDrawable(null)
-            awayCrest.setImageDrawable(null)
-            n.homeLogo?.let { crest(it, homeCrest) }
-            n.awayLogo?.let { crest(it, awayCrest) }
-            when (n.state) {
-                "in" -> {
-                    val det = n.detail.lowercase(lc)
-                    state.text = when {
-                        n.sport == FIGHT -> n.clock.ifBlank { "live" }
-                        det.contains("half") || det == "ht" -> "half time"
-                        n.clock.isNotBlank() -> minuteNow(n)
-                        else -> "live"
-                    }
-                    dot.visibility = VISIBLE
-                    startPulse()
-                    center.text = if (n.sport == FIGHT) "vs" else "${n.homeScore ?: "0"} – ${n.awayScore ?: "0"}"
-                    center.typeface = Typeface.DEFAULT
-                    under.text = n.venue
-                }
-                "post" -> {
-                    state.text = "final"
-                    dot.visibility = GONE
-                    stopPulse()
-                    center.text = if (n.sport == FIGHT) "vs" else "${n.homeScore ?: ""} – ${n.awayScore ?: ""}"
-                    center.typeface = light
+            homeName.text = if (medium) n.homeShort.ifBlank { n.homeName } else n.homeName
+            awayName.text = if (medium) n.awayShort.ifBlank { n.awayName } else n.awayName
+            showCrest(n.homeLogo, homeCrest)
+            showCrest(n.awayLogo, awayCrest)
+            val now = System.currentTimeMillis()
+            val fight = n.sport == FIGHT
+            val off = if (fight) null else n.off
+            // no number from ESPN is no number here, never a made-up 0
+            val score = if (n.homeScore != null && n.awayScore != null) "${n.homeScore} – ${n.awayScore}" else "vs"
+            val kickOff = when {
+                fight && small -> "vs"
+                n.timed -> DateFormat.getTimeFormat(act).format(Date(n.start))
+                else -> "vs"
+            }
+            var pulsing = false
+            when {
+                off != null -> {
+                    state.text = off
+                    // a game stopped halfway keeps its score, one never played has none
+                    centerText(if (off == "suspended" || off == "abandoned") score else "vs", 1f, light)
                     under.text = dayText(n.start)
                 }
+                n.state == "in" -> {
+                    val old = !fight && n.at > 0L && now - n.at > SportFacts.OLD_MS
+                    state.text = when {
+                        fight -> n.clock.ifBlank { "live" }
+                        old -> "as of " + DateFormat.getTimeFormat(act).format(Date(n.at))
+                        else -> SportFacts.live(n.sport, n.type, n.detail, n.clock, n.at, now)
+                    }
+                    pulsing = !old
+                    centerText(if (fight) "vs" else score, 1.4f, Typeface.DEFAULT)
+                    under.text = n.venue
+                }
+                n.state == "post" -> {
+                    state.text = if (n.pens.isNotBlank()) "final · ${n.pens} pens" else SportFacts.finished(n.detail)
+                    centerText(if (fight) "vs" else score, 1.4f, light)
+                    under.text = dayText(n.start)
+                }
+                n.starting(now) -> {
+                    state.text = "starting"
+                    pulsing = true
+                    centerText(kickOff, 1f, light)
+                    under.text = n.venue
+                }
                 else -> {
-                    state.text = ""
-                    dot.visibility = GONE
-                    stopPulse()
-                    center.text = if (small) "vs" else DateFormat.getTimeFormat(act).format(Date(n.start))
-                    center.typeface = light
+                    state.text = if (SportFacts.delayed(n.type)) "delayed" else if (!n.timed) "time not set" else ""
+                    centerText(kickOff, 1f, light)
                     under.text = dayText(n.start)
                 }
             }
+            dot.visibility = if (pulsing) VISIBLE else GONE
+            if (pulsing && !small) startPulse() else stopPulse()
+            tiny.text = if (n.state == "pre" && off == null && !pulsing) shortDay(n.start) else state.text
+            showGoals(n)
+        }
+
+        /** The middle text: [k] times the normal size, smaller when it is long ("112 – 108"). */
+        private fun centerText(s: String, k: Float, face: Typeface) {
+            val base = if (small) 0.17f else if (wide) 0.2f else 0.105f
+            val long = when {
+                s.length <= 5 -> 1f
+                s.length <= 7 -> 0.8f
+                else -> 0.6f
+            }
+            // a wide tile has the room for a kick-off time at full size
+            val fit = if (wide && k == 1f) 1f else long
+            if (centerFace !== face) {
+                // only on a change: the tile styles swap in their own font after this
+                centerFace = face
+                center.typeface = face
+            }
+            center.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, th * base * k * fit)
+            center.text = s
+        }
+
+        /** The scorers at the bottom, home left and away right; they take the place of the stadium line. */
+        private fun showGoals(n: Next) {
+            val (h, a) = if (n.goals.isEmpty() || n.off != null) emptyList<SportFacts.Goal>() to emptyList()
+            else SportFacts.sides(n.goals, n.homeId, n.awayId, n.homeScore?.toIntOrNull())
+            val any = !small && (h.isNotEmpty() || a.isNotEmpty())
+            if (any && medium) {
+                n.goals.lastOrNull()?.let { under.text = SportFacts.scorers(listOf(it), 1) }
+            } else if (any) {
+                homeGoals.text = SportFacts.scorers(h, goalLines)
+                awayGoals.text = SportFacts.scorers(a, goalLines)
+            }
+            val rows = any && !medium
+            goalRow.visibility = if (rows) VISIBLE else GONE
+            under.visibility = if (small || rows) GONE else VISIBLE
+            // the crests and score sit in the middle of what the bottom lines leave free
+            val lp = middle.layoutParams as? LayoutParams ?: return
+            val lines = if (rows) maxOf(homeGoals.text.count { it == '\n' }, awayGoals.text.count { it == '\n' }) + 1 else 1
+            val bottom = if (small || lines < 2) 0 else ((lines - 1) * homeGoals.textSize * 1.2f).toInt()
+            if (lp.bottomMargin != bottom) {
+                lp.bottomMargin = bottom
+                middle.layoutParams = lp
+            }
+        }
+
+        private fun shortDay(at: Long): String {
+            val lc = Locale.getDefault()
+            val day = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()
+            return if (day == LocalDate.now()) "today"
+            else day.dayOfWeek.getDisplayName(TextStyle.SHORT, lc).lowercase(lc).trimEnd('.') + " " + day.dayOfMonth
         }
 
         /**
-         * The minute as ESPN gave it, moved on by the time since that answer ("61'" fetched two
-         * minutes ago shows 63'), so it keeps running between fetches. Stoppage time ("45'+2'")
-         * and anything odd is shown as given.
+         * Both teams' colours behind the match, home left and away right, meeting in a dark middle.
+         * A fight, or a game with no known colour, keeps the tile's own colour.
          */
-        private fun minuteNow(n: Next): String {
-            val m = Regex("^(\\d+)'?$").find(n.clock.trim()) ?: return n.clock
-            val base = m.groupValues[1].toIntOrNull() ?: return n.clock
-            if (n.at <= 0) return n.clock
-            val more = ((System.currentTimeMillis() - n.at) / 60_000L).toInt().coerceIn(0, 10)
-            val cap = if (base <= 45) 45 else if (base <= 90) 90 else 120
-            return "${minOf(base + more, cap)}'"
+        private fun paintBack(n: Next?) {
+            val pair = if (n == null || n.sport == FIGHT) null else {
+                val hk = kits["${n.sport}:${n.homeId}"]
+                val ak = kits["${n.sport}:${n.awayId}"]
+                TeamTint.pair(
+                    n.homeColor ?: hk?.first ?: n.homeLogo?.let { crestColors[it] },
+                    n.awayColor ?: ak?.first ?: n.awayLogo?.let { crestColors[it] },
+                    n.awayAlt ?: ak?.second,
+                )
+            }
+            if (pair == backColors && (pair == null) == (back.background == null)) return
+            backColors = pair
+            // white writing on the team colours, also in the light nothing style
+            setTag(R.id.metro_tint, if (pair == null) null else NothingColors.INK_LIGHT)
+            if (pair == null) {
+                back.background = null
+                return
+            }
+            // frosted glass still shows through
+            val alpha = if (act.glass && !NothingLook.enabled) 0xB0 else 0xFF
+            back.background = TeamTint.drawable(pair, alpha = alpha)
         }
 
         private fun startPulse() {
@@ -720,7 +949,8 @@ object SportTile {
         }
 
         private fun countdownText(n: Next): String {
-            if (n.state == "post") return dayText(n.start)
+            n.off?.let { return it }
+            if (n.state == "post" || !n.timed) return dayText(n.start)
             val mins = (n.start - System.currentTimeMillis()) / 60_000L
             return when {
                 mins <= 0 -> "kick-off now"
@@ -728,6 +958,14 @@ object SportTile {
                 mins < 24 * 60 -> "kick-off in ${mins / 60} h ${mins % 60} min"
                 else -> "kick-off in ${mins / (24 * 60)} d ${(mins / 60) % 24} h"
             }
+        }
+
+        /** Clears the crest only when another one comes in, so a refresh never blinks. */
+        private fun showCrest(url: String?, into: ImageView) {
+            if (url != null && into.tag == url && into.drawable != null) return
+            into.setImageDrawable(null)
+            into.tag = null
+            if (url != null) crest(url, into)
         }
 
         private fun crest(url: String, into: ImageView) {
@@ -749,9 +987,14 @@ object SportTile {
                         c.disconnect()
                     }
                 }.getOrNull() ?: return@execute
+                val tone = runCatching { TileColors.fromIcon(android.graphics.drawable.BitmapDrawable(act.resources, bmp)) }.getOrNull()
                 main.post {
                     crests.put(url, bmp)
-                    if (into.tag == url) into.setImageBitmap(bmp)
+                    if (tone != null) crestColors[url] = tone
+                    if (into.tag == url) {
+                        into.setImageBitmap(bmp)
+                        paintBack(pages.getOrNull(idx)?.first)
+                    }
                 }
             }
         }
@@ -762,13 +1005,13 @@ object SportTile {
         return event(ev, ourLeague, slug)
     }
 
-    /** Ids of both teams in a scoreboard event. */
-    private fun teamIds(ev: JSONObject): Set<String> {
-        val cs = ev.optJSONArray("competitions")?.optJSONObject(0)?.optJSONArray("competitors") ?: return emptySet()
-        return (0 until cs.length()).mapNotNull { cs.optJSONObject(it)?.optJSONObject("team")?.optString("id") }.toSet()
+    /** Remembers a team's colours from any answer that has them. */
+    private fun learn(sport: String, id: String, team: JSONObject) {
+        val first = TeamTint.hex(team.optString("color")) ?: return
+        kits["$sport:$id"] = first to TeamTint.hex(team.optString("alternateColor"))
     }
 
-    private fun event(ev: JSONObject, ourLeague: String, slug: String): Next? {
+    private fun event(ev: JSONObject, ourLeague: String, slug: String, board: Boolean = false): Next? {
         val comp = ev.optJSONArray("competitions")?.optJSONObject(0) ?: return null
         val cs = comp.optJSONArray("competitors") ?: return null
         var home: JSONObject? = null
@@ -800,6 +1043,13 @@ object SportTile {
             return t.optJSONArray("logos")?.optJSONObject(0)?.optString("href")?.takeIf { it.startsWith("http") }
                 ?: t.optString("logo").takeIf { it.startsWith("http") }
         }
+        val sport = league(slug)?.sport ?: "soccer"
+        for (c in listOf(h, a)) c.optJSONObject("team")?.let { learn(sport, it.optString("id"), it) }
+        fun short(c: JSONObject) = c.optJSONObject("team")?.optString("abbreviation").orEmpty()
+        fun color(c: JSONObject, k: String) = TeamTint.hex(c.optJSONObject("team")?.optString(k))
+        fun pens(c: JSONObject) = c.optString("shootoutScore").takeIf { it.isNotBlank() }
+        val hp = pens(h)
+        val ap = pens(a)
         return Next(
             type?.optString("state").orEmpty().ifBlank { "pre" },
             start,
@@ -813,10 +1063,21 @@ object SportTile {
             // a team's next game can be in another competition (Champions League for a LaLiga team)
             (ev.optJSONObject("league") ?: comp.optJSONObject("league"))?.optString("slug")
                 ?.takeIf { s -> SportsPage.LEAGUES.any { it.slug == s } } ?: slug,
-            league(slug)?.sport ?: "soccer",
+            sport,
             h.optJSONObject("team")?.optString("id").orEmpty(),
             a.optJSONObject("team")?.optString("id").orEmpty(),
             ev.optJSONArray("links")?.optJSONObject(0)?.optString("href")?.takeIf { it.startsWith("http") },
+            type = type?.optString("name").orEmpty(),
+            homeShort = short(h),
+            awayShort = short(a),
+            homeColor = color(h, "color"),
+            awayColor = color(a, "color"),
+            awayAlt = color(a, "alternateColor"),
+            goals = if (sport == "soccer") SportFacts.goals(comp) else emptyList(),
+            // only a real shoot-out: some answers carry 0 and 0 on every game
+            pens = if (hp != null && ap != null && hp != ap) "$hp–$ap" else "",
+            timed = comp.optBoolean("timeValid", ev.optBoolean("timeValid", true)),
+            board = board,
         )
     }
 
