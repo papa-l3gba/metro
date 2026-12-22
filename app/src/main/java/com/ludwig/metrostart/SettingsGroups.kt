@@ -21,7 +21,7 @@ object SettingsGroups {
             "background parallax", "slide time", "reset start screen")),
         Group("tiles", "photos, people, weather, teams, clock, widgets", setOf(
             "photos tile", "photos folder", "arcade tile", "dot battery tile", "steps tile", "people tile", "weather tile", "my teams tile",
-            "clock tile", "battery & volume tile", "widget tile", "home assistant", "immich")),
+            "clock tile", "clock background", "battery & volume tile", "widget tile", "home assistant", "immich")),
         Group("music", "now playing tile, buttons, album covers, glance", setOf(
             "now playing tile", "music buttons", "album covers", "glance screen")),
         Group("notifications", "notifications tile, on tiles, counts", setOf(

@@ -741,6 +741,8 @@ final class SettingsScreen {
             act.rebuildStart();
             refresh.run();
         });
+        // the nothing styles have their own clock, without a sky
+        if (!NothingLook.getEnabled()) settingsItem(col, "clock background", ClockSky.label(act), 0, () -> ClockSky.pick(act, refresh));
         settingsItem(col, "my teams tile", "all your teams: next matches and live scores. tap to pin", 0,
                 () -> SportTile.INSTANCE.pinMenu(act));
         settingsItem(col, "weather tile", act.isPinned(WeatherTile.KEY)

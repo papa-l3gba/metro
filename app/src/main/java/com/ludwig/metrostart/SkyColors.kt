@@ -21,6 +21,14 @@ object SkyColors {
     private val STORM_GREY = intArrayOf(0xFF2F3843.toInt(), 0xFF3B4551.toInt(), 0xFF4A5561.toInt())
 
     /**
+     * Whether the tile style leaves room for a sky: not on frosted glass or on tiles that show
+     * the background picture. (MainActivity.wallInTile alone doesn't tell: it is true for the
+     * clock in every style, which kept the sky away.)
+     */
+    fun shows(glass: Boolean, windowTiles: Boolean, wall: String?): Boolean =
+        !glass && !(windowTiles && wall != "system")
+
+    /**
      * Top, middle and bottom colour of the sky at [now]. [sun] is today's sunrise and sunset, or
      * null when the sun doesn't rise or set (then [isDay] decides). [code] is the WMO weather code.
      */

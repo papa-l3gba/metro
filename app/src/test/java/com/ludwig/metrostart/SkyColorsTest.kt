@@ -29,6 +29,15 @@ class SkyColorsTest {
     }
 
     @Test
+    fun `the sky shows on normal tiles and stays off glass and picture tiles`() {
+        assertTrue(SkyColors.shows(false, false, "black"))
+        assertTrue(SkyColors.shows(false, false, null))
+        assertTrue(SkyColors.shows(false, true, "system"))
+        assertFalse(SkyColors.shows(true, false, "black"))
+        assertFalse(SkyColors.shows(false, true, "black"))
+    }
+
+    @Test
     fun `without sunrise or sunset the day flag decides`() {
         assertArrayEquals(SkyColors.at(12 * h, sun, true, 0), SkyColors.at(0, null, true, 0))
         assertArrayEquals(SkyColors.at(2 * h, sun, false, 0), SkyColors.at(0, null, false, 0))

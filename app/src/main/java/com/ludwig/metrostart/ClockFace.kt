@@ -475,7 +475,7 @@ object ClockFace {
 
         /** The sky behind the clock. Glass and picture tiles keep their own see-through look. */
         private fun paintSky(now: Long, sun: Pair<Long, Long>?, w: Weather) {
-            val show = w.hasPlace() && w.hasReading() && !act.glass && !act.wallInTile(MainActivity.CLOCK)
+            val show = ClockSky.on(act.sp) && w.hasPlace() && w.hasReading() && SkyColors.shows(act.glass, act.windowTiles, act.wall)
             val colors = if (show) SkyColors.at(now, sun, w.isDay(), w.code()) else null
             if (colors.contentEquals(skyShown)) return
             skyShown = colors
