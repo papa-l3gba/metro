@@ -11,7 +11,6 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
-import android.widget.AbsListView
 import android.widget.BaseAdapter
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -50,16 +49,6 @@ class AppDrawerController(private val act: MainActivity) {
     private val letterPositions = HashMap<Char, Int>()
     private val adapter = DrawerAdapter()
 
-    private var stickyChar: Char = 0.toChar()
-
-    private val stickyBox: TextView = TextView(act).apply {
-        textSize = 28f
-        gravity = Gravity.BOTTOM or Gravity.START
-        setPadding(act.dp(6f), 0, 0, act.dp(2f))
-        visibility = View.GONE
-        setOnClickListener { showJumpGrid() }
-    }
-
     val listView: ListView = ListView(act).apply {
         divider = null
         dividerHeight = 0
@@ -71,69 +60,6 @@ class AppDrawerController(private val act: MainActivity) {
         setPadding(act.dp(16f), act.dp(2f), act.dp(16f), act.dp(40f))
         Squish.attach(this, true)
         this.adapter = this@AppDrawerController.adapter
-        setOnScrollListener(object : AbsListView.OnScrollListener {
-            override fun onScrollStateChanged(view: AbsListView?, scrollState: Int) {}
-            override fun onScroll(view: AbsListView?, firstVisibleItem: Int, visibleItemCount: Int, totalItemCount: Int) {
-                updateSticky(firstVisibleItem)
-            }
-        })
-    }
-
-    /** Wrapper containing the ListView plus the classic Windows Phone sticky A-Z letter box. */
-    val container: FrameLayout = FrameLayout(act).apply {
-        addView(listView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        val slp = FrameLayout.LayoutParams(act.dp(50f), act.dp(50f), Gravity.TOP or Gravity.START).apply {
-            leftMargin = act.dp(16f)
-            topMargin = act.dp(6f)
-        }
-        addView(stickyBox, slp)
-    }
-
-    private fun updateSticky(firstVisible: Int) {
-        if (act.query().isNotEmpty() || items.isEmpty() || firstVisible <= 0) {
-            if (stickyBox.visibility != View.GONE) stickyBox.visibility = View.GONE
-            stickyChar = 0.toChar()
-            return
-        }
-        val item = items.getOrNull(firstVisible)
-        if (item is RowItem.Letter) {
-            // The actual letter row is sitting at the very top: let it show cleanly
-            if (stickyBox.visibility != View.GONE) stickyBox.visibility = View.GONE
-            return
-        }
-        var ch = 0.toChar()
-        for (i in firstVisible downTo 0) {
-            val it = items[i]
-            if (it is RowItem.Letter) {
-                ch = it.ch
-                break
-            }
-        }
-        if (ch == 0.toChar()) {
-            stickyBox.visibility = View.GONE
-            return
-        }
-        if (ch != stickyChar || stickyBox.visibility != View.VISIBLE) {
-            stickyChar = ch
-            stickyBox.text = ch.toString().lowercase(Locale.ROOT)
-            styleStickyBox()
-            stickyBox.visibility = View.VISIBLE
-        }
-    }
-
-    private fun styleStickyBox() {
-        if (NothingLook.enabled) {
-            act.nothingLetter(stickyBox)
-        } else {
-            stickyBox.setTextColor(AccentText.readable(act.accent))
-            stickyBox.typeface = TileFont.light(stickyBox) ?: Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            val r = Corners.inner(act.density)
-            stickyBox.background = GradientDrawable().apply {
-                setColor(0xE6000000.toInt())
-                setStroke(act.dp(3f), AccentText.readable(act.accent))
-                if (r > 0f) cornerRadius = r
-            }
-        }
     }
 
     fun matches(q: String): List<MainActivity.AppEntry> {
@@ -217,7 +143,6 @@ class AppDrawerController(private val act: MainActivity) {
     /** Recolours visible rows in place when the live theme/album accent changes. */
     fun repaint() {
         adapter.notifyDataSetChanged()
-        if (stickyBox.visibility == View.VISIBLE) styleStickyBox()
     }
 
     fun resetScroll() {
