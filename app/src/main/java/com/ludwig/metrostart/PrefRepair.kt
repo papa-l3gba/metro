@@ -41,7 +41,7 @@ object PrefRepair {
         // authentic Windows Phone look options
         "tileCorners" to T.STRING, "drawerAccentSquares" to T.BOOLEAN,
         "dockStyle" to T.STRING, "slideAnim" to T.STRING, "gridGap" to T.STRING,
-        "clockClassic" to T.BOOLEAN, "clockNotifSeeded" to T.BOOLEAN, "clockNotifSeeded2" to T.BOOLEAN,
+        "clockClassic" to T.BOOLEAN, "clockSky" to T.BOOLEAN, "clockNotifSeeded" to T.BOOLEAN, "clockNotifSeeded2" to T.BOOLEAN,
     )
 
     private fun typeOf(v: Any?): T? = when (v) {

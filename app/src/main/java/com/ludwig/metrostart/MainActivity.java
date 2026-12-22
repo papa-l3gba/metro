@@ -4336,11 +4336,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (c == null) customColors.remove(pin.key);
         else customColors.put(pin.key, c);
         saveCustomColors();
+        ClockSky.colorPicked(sp, pin.key, c);
         View t = tileViews.get(pin);
         if (t != null && pin.key.equals(MUSIC) && isWide(pin)) {
             rebuildStart(); // the wide player paints its two halves itself
         } else if (t != null) {
             paintTile(t, colorFor(pin.key), pin.key);
+            if (pin.key.equals(CLOCK)) ClockFace.refresh(); // its sky gives way to the picked colour
             t.setScaleX(0.97f);
             t.setScaleY(0.97f);
             t.animate().scaleX(1.04f).scaleY(1.04f).setDuration(160).start();
@@ -5514,6 +5516,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             if (c == null) customColors.remove(key);
             else customColors.put(key, c);
             saveCustomColors();
+            ClockSky.colorPicked(sp, key, c);
             rebuildStart();
             rebuildAll();
         });
