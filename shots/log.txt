@@ -1,0 +1,15 @@
+raw 403 class sun.net.www.protocol.https.HttpsURLConnectionImpl
+raw took 180
+4-team 6821
+5-team-more 8328
+team took 22652
+matches 1 colour C8142F
+6-match 6416
+match took 8502
+1-football 3466
+2-table 4081
+3-scorers 3444
+9-nhl 9324
+10-nhl-scorers 2646
+11-favorites 890
+page took 43584
