@@ -145,7 +145,7 @@ object MatchCard {
         col.addView(text(act, m.league.name.uppercase(Locale.getDefault()), 14f, false).also { it.alpha = 0.7f })
 
         // the score as two flat club tiles, the minute or time under them
-        val (tiles, scores) = page.sideTiles(m, true)
+        val (tiles, scores) = page.sideTiles(m)
         val (homeScore, awayScore) = scores
         col.addView(tiles, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         val state = text(act, stateText(act, m.state, m.detail, m.clock, m.start), 18f, false)
