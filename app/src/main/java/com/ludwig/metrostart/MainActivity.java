@@ -4336,6 +4336,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (c == null) customColors.remove(pin.key);
         else customColors.put(pin.key, c);
         saveCustomColors();
+        AutoAccent.set(sp, pin.key, c == null);
         ClockSky.colorPicked(sp, pin.key, c);
         View t = tileViews.get(pin);
         if (t != null && pin.key.equals(MUSIC) && isWide(pin)) {
@@ -4429,6 +4430,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     int colorFor(String key) {
         Integer c = customColors.get(key);
         if (c != null) return c;
+        if (AutoAccent.has(sp, key)) return accent; // "auto" picked: the accent, like before
         if (key.equals(CLOCK) || key.equals(MUSIC) || key.equals(WEATHER) || key.equals(WeatherTile.KEY) || key.equals(PHOTOS)
                 || key.equals(SYSTEM) || key.equals(PEOPLE) || key.equals(ME) || SportTile.INSTANCE.isTeam(key)
                 || WidgetTiles.isWidget(key) || isFolder(key) || key.equals(ArcadeTile.KEY) || DotWidgets.isDotWidget(key)) {
@@ -5516,6 +5518,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             if (c == null) customColors.remove(key);
             else customColors.put(key, c);
             saveCustomColors();
+            AutoAccent.set(sp, key, c == null);
             ClockSky.colorPicked(sp, key, c);
             rebuildStart();
             rebuildAll();

@@ -14,7 +14,7 @@ object PrefRepair {
 
     private val TYPES: Map<String, T> = mapOf(
         "accent" to T.INT, "albumAccent" to T.BOOLEAN, "askedAudio" to T.BOOLEAN, "askedCal" to T.BOOLEAN,
-        "badges" to T.BOOLEAN, "colors" to T.STRING, "cols" to T.INT, "covers" to T.BOOLEAN,
+        "badges" to T.BOOLEAN, "colors" to T.STRING, "accentTiles" to T.STRING, "cols" to T.INT, "covers" to T.BOOLEAN,
         "dock" to T.BOOLEAN, "glance" to T.BOOLEAN, "glass" to T.BOOLEAN, "gridVersion" to T.INT,
         "iconPack" to T.STRING, "lastArtist" to T.STRING, "lastKey" to T.STRING, "lastPlayer" to T.STRING,
         "lastTitle" to T.STRING, "liveSpeed" to T.INT, "meDaySeeded" to T.BOOLEAN, "meQuote" to T.STRING,
