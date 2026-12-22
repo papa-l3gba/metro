@@ -930,7 +930,6 @@ final class SettingsScreen {
                 act.recreate();
             });
         }
-        settingsItem(col, "tile colour check", "test version: where each app tile's colour comes from", 0, () -> ColorCheck.show(act));
         final String lastError = CrashGuard.lastError(act);
         if (lastError != null) {
             String firstLines = lastError.length() > 160 ? lastError.substring(0, 160) + "…" : lastError;

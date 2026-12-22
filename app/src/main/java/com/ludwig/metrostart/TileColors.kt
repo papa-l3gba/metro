@@ -162,7 +162,7 @@ object TileColors {
         null
     }
 
-    /** One line saying where an app tile's colour comes from (Settings > tile colour check). */
+    /** One line saying where an app tile's colour comes from (kept for debugging). */
     fun explain(ctx: Context, pkg: String, icon: Drawable?): Pair<String, Int?> = try {
         when {
             brand(pkg) != null -> "brand list" to brand(pkg)
