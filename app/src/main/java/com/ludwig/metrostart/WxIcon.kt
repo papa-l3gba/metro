@@ -94,10 +94,12 @@ class WxIcon(ctx: Context, kind: Int = Icon.PARTLY) : View(ctx) {
     }
 
     private fun sun(c: Canvas, cx: Float, cy: Float, r: Float, glow: Boolean) {
+        paint.alpha = 255
         if (glow) {
             paint.shader = RadialGradient(cx, cy, r * 2.1f, intArrayOf(0x66FFC83D, 0x00FFC83D), null, Shader.TileMode.CLAMP)
             c.drawCircle(cx, cy, r * 2.1f, paint)
         }
+        paint.alpha = 255
         paint.shader = LinearGradient(cx - r, cy - r, cx + r, cy + r,
             Color.rgb(255, 224, 102), Color.rgb(255, 152, 28), Shader.TileMode.CLAMP)
         c.drawCircle(cx, cy, r, paint)
@@ -109,8 +111,10 @@ class WxIcon(ctx: Context, kind: Int = Icon.PARTLY) : View(ctx) {
         tmp.addCircle(cx, cy, r, Path.Direction.CW)
         val cut = Path().apply { addCircle(cx + r * 0.62f, cy - r * 0.5f, r * 0.86f, Path.Direction.CW) }
         tmp.op(cut, Path.Op.DIFFERENCE)
+        paint.alpha = 255
         paint.shader = RadialGradient(cx, cy, r * 1.9f, intArrayOf(0x44FFF1B8, 0x00FFF1B8), null, Shader.TileMode.CLAMP)
         c.drawCircle(cx, cy, r * 1.9f, paint)
+        paint.alpha = 255
         paint.shader = LinearGradient(cx - r, cy - r, cx + r, cy + r,
             Color.rgb(255, 246, 204), Color.rgb(240, 208, 112), Shader.TileMode.CLAMP)
         c.drawPath(tmp, paint)
@@ -121,20 +125,21 @@ class WxIcon(ctx: Context, kind: Int = Icon.PARTLY) : View(ctx) {
         c.save()
         c.translate(dx, dy)
         c.scale(scale, scale, 12f, 12f)
-        // soft shadow under the cloud so it lifts off any tile colour
+        // subtle lift under the cloud (resets alpha right after so the cloud stays pure bright white!)
         c.save()
-        c.translate(0f, 0.9f)
+        c.translate(0f, 0.7f)
         paint.shader = null
-        paint.color = 0x26000000
+        paint.color = 0x1A000000
         c.drawPath(cloudShape, paint)
         c.restore()
         val top: Int
         val bottom: Int
         when {
-            dark -> { top = Color.rgb(196, 206, 222); bottom = Color.rgb(132, 146, 168) }
-            back -> { top = 0xCCFFFFFF.toInt(); bottom = 0xB3DCE6F2.toInt() }
-            else -> { top = Color.WHITE; bottom = Color.rgb(214, 225, 240) }
+            dark -> { top = Color.rgb(232, 238, 246); bottom = Color.rgb(186, 198, 214) }
+            back -> { top = 0xE6FFFFFF.toInt(); bottom = 0xCCE8EEF6.toInt() }
+            else -> { top = Color.WHITE; bottom = Color.rgb(236, 242, 250) }
         }
+        paint.alpha = 255
         paint.shader = LinearGradient(0f, 5f, 0f, 19f, top, bottom, Shader.TileMode.CLAMP)
         c.drawPath(cloudShape, paint)
         paint.shader = null
@@ -148,6 +153,7 @@ class WxIcon(ctx: Context, kind: Int = Icon.PARTLY) : View(ctx) {
         tmp.arcTo(x - 1.25f, y - 0.65f, x + 1.25f, y + 1.85f, 0f, 180f, false)
         tmp.quadTo(x - 1.6f, y - 0.2f, x, y - 2.6f)
         tmp.close()
+        paint.alpha = 255
         paint.shader = LinearGradient(x, y - 2.6f, x, y + 1.9f,
             Color.rgb(150, 220, 255), Color.rgb(58, 160, 255), Shader.TileMode.CLAMP)
         c.drawPath(tmp, paint)
@@ -176,6 +182,7 @@ class WxIcon(ctx: Context, kind: Int = Icon.PARTLY) : View(ctx) {
         tmp.lineTo(15.2f, 17.6f)
         tmp.lineTo(12.6f, 17.6f)
         tmp.close()
+        paint.alpha = 255
         paint.shader = LinearGradient(12f, 14f, 12f, 23.4f,
             Color.rgb(255, 230, 110), Color.rgb(255, 170, 20), Shader.TileMode.CLAMP)
         c.drawPath(tmp, paint)

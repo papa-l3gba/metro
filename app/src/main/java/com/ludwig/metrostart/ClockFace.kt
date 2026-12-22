@@ -3,7 +3,6 @@ package com.ludwig.metrostart
 import android.annotation.SuppressLint
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
@@ -118,7 +117,6 @@ object ClockFace {
         private val desc = text(true)
         private val icon = Icon(act, Icon.PARTLY, 0f)
         private val wxIcon = WxIcon(act)
-        private val wxBg = View(act)
         private val sunLine = text(true)
         // the next hours as small columns, bottom right, only when the tile has room for them
         private val strip = LinearLayout(act)
@@ -239,9 +237,6 @@ object ClockFace {
             fun px(v: TextView, f: Float) = v.setTextSize(TypedValue.COMPLEX_UNIT_PX, th * f / k)
             val side = dp(if (medium) 10f else 14f)
             val edge = (th * if (medium) 0.08f else 0.07f).toInt()
-
-            // subtle weather-reactive atmospheric tint behind the Windows clock face
-            addView(wxBg, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
             time.fontFeatureSettings = "tnum"
             temp.fontFeatureSettings = "tnum"
@@ -421,7 +416,6 @@ object ClockFace {
                     wxIcon.invalidate()
                     temp.text = ""
                     desc.text = if (nothing) "set city" else "tap to set your city"
-                    if (!nothing) wxBg.background = null
                 }
                 !w.hasReading() -> {
                     icon.setType(Icon.CLOUD)
@@ -429,7 +423,6 @@ object ClockFace {
                     wxIcon.invalidate()
                     temp.text = "--°"
                     desc.text = act.shortCity()
-                    if (!nothing) wxBg.background = weatherTint(Icon.CLOUD, true)
                 }
                 else -> {
                     val kind = Weather.icon(w.code(), w.isDay())
@@ -439,7 +432,6 @@ object ClockFace {
                     temp.text = if (nothing) NothingAccent.temp("${w.temp()}°") else "${w.temp()}°"
                     desc.text = if (nothing) NothingAccent.weather(Weather.describe(w.code()), "${w.high()}°", "${w.low()}°")
                     else "${Weather.describe(w.code())} · ${w.high()}° / ${w.low()}°"
-                    if (!nothing) wxBg.background = weatherTint(kind, w.isDay())
                 }
             }
             if (medium) return
@@ -486,17 +478,6 @@ object ClockFace {
                 strip.addView(cell, LinearLayout.LayoutParams(0, WRAP, 1f))
             }
             requestLayout()
-        }
-
-        private fun weatherTint(kind: Int, day: Boolean): GradientDrawable {
-            val colors = when {
-                !day -> intArrayOf(0x280D1B3E, 0x38050A18)
-                kind == Icon.SUN -> intArrayOf(0x28FFB347, 0x24000000)
-                kind == Icon.PARTLY -> intArrayOf(0x1E87CEFA, 0x24000000)
-                kind == Icon.RAIN || kind == Icon.STORM -> intArrayOf(0x2A1E3A5F, 0x3A0A1424)
-                else -> intArrayOf(0x1C3B4F66, 0x28000000)
-            }
-            return GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors)
         }
 
         companion object {

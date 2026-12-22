@@ -3,7 +3,6 @@ package com.ludwig.metrostart
 import android.annotation.SuppressLint
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.text.format.DateFormat
 import android.util.TypedValue
@@ -49,7 +48,6 @@ class WeatherFace(private val act: MainActivity, private val size: Char, private
     private val large = size == 'l'
     private val wide = size == 'w' || size == 'f'
 
-    private val bgFade = View(act)
     private val icon = WxIcon(act)
     private val temp = text(true).apply {
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -87,8 +85,6 @@ class WeatherFace(private val act: MainActivity, private val size: Char, private
     }
 
     private fun build() {
-        // soft weather-reactive atmospheric tint gradient (updated in update())
-        addView(bgFade, LayoutParams(match, match))
         desc.alpha = 0.95f
         hiLo.alpha = 0.85f
         city.alpha = 0.7f
@@ -240,7 +236,6 @@ class WeatherFace(private val act: MainActivity, private val size: Char, private
                 desc.text = if (medium) "${Weather.describe(w.code())} · ${w.high()}°/${w.low()}°" else Weather.describe(w.code())
                 hiLo.text = "↑ ${w.high()}°   ↓ ${w.low()}°"
                 city.text = runCatching { act.shortCity() }.getOrDefault("")
-                bgFade.background = weatherTint(icon.kind, w.isDay())
             }
         }
         icon.invalidate()
@@ -255,17 +250,6 @@ class WeatherFace(private val act: MainActivity, private val size: Char, private
             else "sunrise ${clock.format(Date(st.first))} · sunset ${clock.format(Date(st.second))}"
         }
         if (large) fillDays(w.hasPlace())
-    }
-
-    private fun weatherTint(kind: Int, day: Boolean): GradientDrawable {
-        val colors = when {
-            !day -> intArrayOf(0x280D1B3E, 0x42050A18)
-            kind == Icon.SUN -> intArrayOf(0x28FFB347, 0x26000000)
-            kind == Icon.PARTLY -> intArrayOf(0x1E87CEFA, 0x28000000)
-            kind == Icon.RAIN || kind == Icon.STORM -> intArrayOf(0x2A1E3A5F, 0x400A1424)
-            else -> intArrayOf(0x1C3B4F66, 0x2E000000)
-        }
-        return GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors)
     }
 
     private class Cell(val label: String, val kind: Int, val hi: Int, val lo: Int?)
