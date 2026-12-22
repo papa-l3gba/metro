@@ -14,8 +14,8 @@ import android.os.SystemClock
 import android.text.TextUtils
 import android.text.format.DateFormat
 import android.util.LruCache
+import android.util.TypedValue
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -155,6 +155,12 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         private const val JUMP_PAST = 2
         private const val LIVE_REFRESH_MS = 45_000L
         private const val IDLE_REFRESH_MS = 10 * 60_000L
+        /** Clubs without a colour of their own: two greys that take white text. */
+        private const val SILVER = 0xFF66727C.toInt()
+        private const val SILVER_DARK = 0xFF3E474E.toInt()
+        private const val COBALT = 0xFF0047B8.toInt()
+        /** Dark-background logos ESPN doesn't have; asked once. */
+        private val noDark = HashSet<String>()
         private val crests = object : LruCache<String, Bitmap>(6 * 1024 * 1024) {
             override fun sizeOf(key: String, value: Bitmap) = value.byteCount.coerceAtLeast(1)
         }
@@ -874,7 +880,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     private fun topButtons(withTable: Boolean): View {
         val row = LinearLayout(act)
         row.gravity = Gravity.CENTER_VERTICAL
-        if (!withTable || !showTable && !showScorers) row.addView(earlierButton().apply { setPadding(0, dp(20), dp(28), dp(20)) })
+        if (!withTable || !showTable && !showScorers) row.addView(earlierButton().apply { setPadding(0, dp(12), dp(28), dp(10)) })
         if (withTable) {
             row.addView(viewButton("table", showTable) { showTable = !showTable; showScorers = false })
             val people = if (tab() == "nfl" || tab() == "mlb") "top players" else "top scorers"
@@ -889,7 +895,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         setTextColor(if (on) NothingLook.textAccentOr(act.accent) else MainActivity.DIM_TEXT)
         textSize = 18f
         typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-        setPadding(0, dp(20), dp(28), dp(20))
+        setPadding(0, dp(12), dp(28), dp(10))
         setOnClickListener {
             switch()
             jump = JUMP_TOP
@@ -908,7 +914,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         setTextColor(if (olderLoading) NothingLook.textAccentOr(act.accent) else MainActivity.DIM_TEXT)
         textSize = 18f
         typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-        setPadding(0, dp(20), 0, dp(20))
+        setPadding(0, dp(12), 0, dp(10))
         setOnClickListener {
             if (!showPast) {
                 showPast = true
@@ -996,26 +1002,18 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     }
 
     /**
-     * One match on its clubs' colours: a thin accent bar for a team you follow, the time or live minute on the left,
-     * both teams with their crest and score, the league in small dim text under them.
+     * One match: the time or live minute and the league, then both clubs as flat tiles.
      */
     private fun row(m: Match): View {
-        val fav = ours(m)
         val row = LinearLayout(act)
-        row.setPadding(0, dp(9), dp(12), dp(9))
-        row.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            .apply { bottomMargin = dp(4) }
-        // both clubs' colours fading into the black, stronger while they play
-        row.background = tint(m.home, m.away, if (m.state == "in") 0.75f else 0.4f)
-        row.clipToOutline = true
-        val bar = View(act)
-        if (fav) bar.setBackgroundColor(NothingLook.accentOr(act.accent))
-        row.addView(bar, LinearLayout.LayoutParams(dp(4), ViewGroup.LayoutParams.MATCH_PARENT))
+        row.orientation = LinearLayout.VERTICAL
+        row.setPadding(0, 0, 0, dp(12))
+        val top = LinearLayout(act)
+        top.gravity = Gravity.CENTER_VERTICAL
+        top.setPadding(0, 0, 0, dp(4))
 
         val left = TextView(act)
         left.textSize = 15f
-        left.gravity = Gravity.CENTER_VERTICAL
-        left.setPadding(dp(12), 0, 0, 0)
         when (m.state) {
             "in" -> {
                 left.text = liveText(m)
@@ -1038,53 +1036,115 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             }
         }
         left.setSingleLine(true)
-        row.addView(left, LinearLayout.LayoutParams(dp(84), ViewGroup.LayoutParams.MATCH_PARENT))
-
-        val mid = LinearLayout(act)
-        mid.orientation = LinearLayout.VERTICAL
-        val homeLine = teamLine(m, m.home)
-        mid.addView(homeLine)
-        mid.addView(teamLine(m, m.away))
+        top.addView(left)
         val lg = TextView(act)
         lg.text = m.league.name.lowercase(Locale.getDefault())
         lg.setTextColor(MainActivity.DIM_TEXT)
-        lg.textSize = 12f
-        lg.setPadding(dp(36), dp(2), 0, 0)
-        mid.addView(lg)
-        row.addView(mid, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        lg.textSize = 13f
+        lg.setSingleLine(true)
+        lg.setPadding(dp(10), 0, 0, 0)
+        top.addView(lg)
+        row.addView(top)
+        row.addView(sideTiles(m, false).first)
 
-        // the crests are small, so the whole strip around them (46dp wide) opens the club's page
-        var downX = -1f
-        var downY = 0f
-        row.setOnTouchListener { _, ev ->
-            if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
-                downX = ev.x
-                downY = ev.y
-            }
-            false
-        }
-        row.setOnClickListener {
-            val crest = downX >= mid.left - dp(10) && downX < mid.left + dp(36)
-            val side = if (downY < mid.top + homeLine.bottom) m.home else m.away
-            if (crest && side.id.isNotBlank()) TeamPage.show(act, this, m.league, side) else MatchCard.show(act, this, m)
-        }
+        row.setOnClickListener { MatchCard.show(act, this, m) }
         row.setOnLongClickListener { matchMenu(m); true }
         return row
     }
 
     /**
-     * The Start tile's two club colours, here fading into the page's black. A white or black kit
-     * stays black instead of making a grey box (Ludwig wants none on this page).
+     * Both clubs as two flat tiles side by side, Windows Phone style: solid club colour, logo on
+     * the left, score on the right. The logo opens the club's page. [big] is for the match card.
+     * Returns the row and the two score views, home first.
      */
-    internal fun tint(home: Side, away: Side, strength: Float) =
-        tint(TeamTint.pair(TeamTint.hex(home.color ?: home.alt), TeamTint.hex(away.color ?: away.alt), TeamTint.hex(away.alt)), strength)
-
-    internal fun tint(pair: Pair<Int, Int>?, strength: Float): GradientDrawable? {
-        fun clean(c: Int): Int {
-            val rgb = listOf(Color.red(c), Color.green(c), Color.blue(c))
-            return if (rgb.max() - rgb.min() < 24) Color.BLACK else c
+    internal fun sideTiles(m: Match, big: Boolean): Pair<View, List<TextView>> {
+        val colors = TeamTint.pair(
+            TeamTint.hex(m.home.color ?: m.home.alt), TeamTint.hex(m.away.color ?: m.away.alt), TeamTint.hex(m.away.alt),
+        )
+        val first = flat(colors?.first, false)
+        // two clubs without a colour of their own (Nets, Spurs) get two different greys
+        val second = flat(colors?.second, first == SILVER)
+        val pair = LinearLayout(act)
+        val scores = ArrayList<TextView>()
+        for ((s, c) in listOf(m.home to first, m.away to second)) {
+            val (tile, score) = sideTile(m, s, c, big)
+            scores.add(score)
+            pair.addView(tile, LinearLayout.LayoutParams(0, dp(if (big) 112 else 60), 1f).apply { if (s === m.away) leftMargin = dp(4) })
         }
-        return pair?.let { TeamTint.drawable(clean(it.first) to clean(it.second), Corners.inner(act), strength, Color.BLACK) }
+        return pair to scores
+    }
+
+    private fun sideTile(m: Match, s: Side, color: Int, big: Boolean): Pair<View, TextView> {
+        val light = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        val tile = FrameLayout(act)
+        tile.background = GradientDrawable().apply { setColor(color); cornerRadius = Corners.inner(act) }
+
+        val lost = m.state == "post" && !s.winner && (if (s === m.home) m.away.winner else m.home.winner)
+        val ink = if (lost) 0xB3FFFFFF.toInt() else Color.WHITE
+
+        val crest = ImageView(act)
+        crest.scaleType = ImageView.ScaleType.FIT_CENTER
+        val side = dp(if (big) 44 else 30)
+        val pad = dp(10)
+        // the touch area is the logo with its margins, not only the picture
+        crest.setPadding(pad, pad, dp(8), pad)
+        crest.setOnClickListener { if (s.id.isNotBlank()) TeamPage.show(act, this, m.league, s) }
+        if (!big) crest.setOnLongClickListener { matchMenu(m); true }
+        s.logo?.let { loadLogo(it, crest) }
+
+        val name = TextView(act)
+        name.text = if (isFollowed(m.league, s.id)) "${s.name} ★" else s.name
+        name.textSize = if (big) 18f else 16f
+        name.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        name.setTextColor(ink)
+        name.maxLines = 1
+        name.ellipsize = TextUtils.TruncateAt.END
+
+        val score = TextView(act)
+        score.text = if (m.state == "pre") "" else s.score.orEmpty()
+        score.textSize = if (big) 46f else 28f
+        score.typeface = light
+        score.setTextColor(ink)
+        score.includeFontPadding = false
+        score.setSingleLine(true)
+
+        if (big) {
+            // logo and score on top, the name in the bottom left corner like a tile's label
+            tile.addView(crest, LayoutParams(side + pad + dp(8), side + 2 * pad, Gravity.TOP or Gravity.START))
+            tile.addView(score, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END)
+                .apply { topMargin = dp(8); rightMargin = dp(12) })
+            tile.addView(name, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
+                .apply { leftMargin = pad; rightMargin = pad; bottomMargin = dp(8) })
+        } else {
+            val line = LinearLayout(act)
+            line.gravity = Gravity.CENTER_VERTICAL
+            line.addView(crest, LinearLayout.LayoutParams(side + pad + dp(8), ViewGroup.LayoutParams.MATCH_PARENT))
+            // "Golden Knights" beside a score: smaller letters rather than a cut name
+            name.gravity = Gravity.CENTER_VERTICAL
+            name.setAutoSizeTextTypeUniformWithConfiguration(10, 16, 1, TypedValue.COMPLEX_UNIT_SP)
+            line.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            line.addView(score, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { leftMargin = dp(4); rightMargin = dp(10) })
+            tile.addView(line, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        return tile to score
+    }
+
+    /**
+     * A club colour as a flat tile: black, white and grey kits become silver, and a navy so dark
+     * that it looks black is lifted until it reads as blue. White text stays readable on all.
+     */
+    internal fun flat(c: Int?, other: Boolean = false): Int {
+        val silver = if (other) SILVER_DARK else SILVER
+        if (c == null) return silver
+        val rgb = listOf(Color.red(c), Color.green(c), Color.blue(c))
+        val top = rgb.max()
+        if (top - rgb.min() < 24) return silver
+        // ESPN gives Everton and others the raw screen blue: Windows Phone's cobalt instead
+        if (rgb[0] < 0x20 && rgb[1] < 0x20 && rgb[2] > 0xA0) return COBALT
+        if (top >= 0x60) return c
+        val k = 0x60 / top.toFloat()
+        return Color.rgb((rgb[0] * k).toInt(), (rgb[1] * k).toInt(), (rgb[2] * k).toInt())
     }
 
     private fun rank(state: String) = when (state) {
@@ -1111,49 +1171,18 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         }
     }
 
-    private fun teamLine(m: Match, s: Side): View {
-        val line = LinearLayout(act)
-        line.gravity = Gravity.CENTER_VERTICAL
-        line.setPadding(0, dp(2), 0, dp(2))
-        val crest = ImageView(act)
-        crest.scaleType = ImageView.ScaleType.FIT_CENTER
-        line.addView(crest, LinearLayout.LayoutParams(dp(26), dp(26)).apply { rightMargin = dp(10) })
-        s.logo?.let { loadCrest(it, crest) }
-
-        val done = m.state == "post"
-        val lost = done && !s.winner && (if (s === m.home) m.away.winner else m.home.winner)
-        val name = TextView(act)
-        name.text = s.name
-        name.textSize = 19f
-        name.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-        name.setTextColor(if (lost) 0xFF9A9A9A.toInt() else Color.WHITE)
-        name.setSingleLine(true)
-        name.ellipsize = TextUtils.TruncateAt.END
-        line.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        if (isFollowed(m.league, s.id)) {
-            val star = TextView(act)
-            star.text = "★"
-            star.setTextColor(NothingLook.textAccentOr(act.accent))
-            star.textSize = 13f
-            star.setPadding(dp(6), 0, dp(6), 0)
-            line.addView(star)
-        }
-
-        if (m.state != "pre") {
-            val sc = TextView(act)
-            sc.text = s.score ?: ""
-            sc.textSize = 22f
-            sc.typeface = if (lost) Typeface.create("sans-serif-light", Typeface.NORMAL) else Typeface.DEFAULT
-            sc.setTextColor(if (lost) 0xFF9A9A9A.toInt() else if (m.state == "in") NothingLook.textAccentOr(act.accent) else Color.WHITE)
-            sc.gravity = Gravity.END
-            sc.minWidth = dp(28)
-            line.addView(sc)
-        }
-        return line
+    /** ESPN's logo made for dark backgrounds (Liverpool's red bird on red would vanish), else the usual one. */
+    internal fun loadLogo(url: String, into: ImageView) {
+        val dark = url.replace("/500/", "/500-dark/")
+        if (dark == url || dark in noDark) return loadCrest(url, into)
+        loadCrest(dark, into, missing = {
+            noDark.add(dark)
+            if (into.tag == dark) loadCrest(url, into)
+        })
     }
 
     /** [sample] 4 for small crests and flags, 1 for big pictures (fighters, posters). */
-    internal fun loadCrest(url: String, into: ImageView, sample: Int = 4, shown: () -> Unit = {}) {
+    internal fun loadCrest(url: String, into: ImageView, sample: Int = 4, missing: () -> Unit = {}, shown: () -> Unit = {}) {
         val key = if (sample == 4) url else "$url#$sample"
         val have = crests.get(key)
         if (have != null) {
@@ -1174,8 +1203,12 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
                 } finally {
                     c.disconnect()
                 }
-            }.getOrNull() ?: return@execute
+            }.getOrNull()
             main.post {
+                if (bmp == null) {
+                    missing()
+                    return@post
+                }
                 crests.put(key, bmp)
                 if (into.tag == url) {
                     into.setImageBitmap(bmp)

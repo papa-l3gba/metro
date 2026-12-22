@@ -167,8 +167,12 @@ object TeamPage {
                 home = own
                 top.text = own.name.uppercase(Locale.getDefault())
                 // the club's colour behind its name, like behind its matches
-                head.background = page.tint(TeamTint.pair(color, null, null)?.let { it.first to Color.BLACK }, 0.75f)
-                if (side.logo == null && logo != null) page.loadCrest(logo, crest, 2)
+                head.background = GradientDrawable().apply {
+                    setColor(page.flat(TeamTint.pair(color, null, null)?.first))
+                    cornerRadius = Corners.inner(act)
+                }
+                place.setTextColor(0xCCFFFFFF.toInt())
+                (side.logo ?: logo)?.let { page.loadLogo(it, crest) }
 
                 fill(tableBox, {
                     page.standings.parse(own, JSONObject(Espn.get(act, "https://site.api.espn.com/apis/v2/sports/${own.sport}/${own.slug}/standings", 10 * MINUTE)))
