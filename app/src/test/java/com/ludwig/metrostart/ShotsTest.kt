@@ -48,6 +48,7 @@ class ShotsTest {
             log.appendText("STUCK\n" + me.stackTrace.joinToString("\n") + "\n")
             Runtime.getRuntime().halt(3)
         }.apply { isDaemon = true }.start()
+        CrashGuard::class.java.getDeclaredField("installed").apply { isAccessible = true }.setBoolean(null, true)
         org.robolectric.shadows.ShadowChoreographer.setPaused(true)
         org.robolectric.shadows.ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(16))
         try {
