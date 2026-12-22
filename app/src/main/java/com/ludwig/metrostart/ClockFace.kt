@@ -277,14 +277,22 @@ object ClockFace {
                 // bottom left, weather top right, sunrise/sunset bottom right in line with the date.
                 val pad = dp(18f)
                 val padV = (th * 0.1f).toInt()
-                val leftW = (tw * 0.56f).toInt() - pad
-                // the sun line may reach further left than the weather, so it stays big (Ludwig: too small)
-                val sunW = (tw * 0.56f).toInt() - pad
+                val divX = (tw * 0.52f).toInt()
+                val leftW = divX - pad - dp(10f)
+                // weather side sits cleanly to the right of the vertical hairline divider
+                val sunW = tw - divX - pad - dp(12f)
 
-                bx(time, if (full) 0.54f else 0.5f)
-                // modern: a solid regular-weight time, not hairline thin
-                time.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-                time.letterSpacing = -0.02f
+                // subtle vertical hairline divider between Clock+Date and Weather
+                val vDiv = View(act)
+                vDiv.setBackgroundColor(0x26FFFFFF)
+                val vdlp = FrameLayout.LayoutParams(maxOf(1, (d * 0.8f).toInt()), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START)
+                vdlp.setMargins(divX, padV, 0, padV)
+                addView(vDiv, vdlp)
+
+                bx(time, if (full) 0.58f else 0.53f)
+                // crisp modern medium weight, tight tracking, tabular digits
+                time.typeface = TileFont.regular(time) ?: Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                time.letterSpacing = -0.025f
                 time.setPadding(0, 0, 0, 0)
                 time.setSingleLine(true)
                 time.includeFontPadding = false
@@ -292,12 +300,10 @@ object ClockFace {
                 tlp.setMargins(pad - dp(2f), padV, 0, 0)
                 addView(time, tlp)
 
-                date.alpha = 0.85f
-                date.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                date.alpha = 0.82f
+                date.typeface = TileFont.regular(date) ?: Typeface.create("sans-serif", Typeface.NORMAL)
                 date.setSingleLine(true)
-                // the whole date always shows: it shrinks a little rather than being cut
-                // (autosized text ignores the tile's later text scaling, so no / k here)
-                val dMax = (base * (if (full) 0.13f else 0.12f)).toInt().coerceAtLeast(2)
+                val dMax = (base * (if (full) 0.135f else 0.125f)).toInt().coerceAtLeast(2)
                 date.setAutoSizeTextTypeUniformWithConfiguration((dMax * 0.55f).toInt().coerceAtLeast(1), dMax, 1, TypedValue.COMPLEX_UNIT_PX)
                 date.gravity = Gravity.BOTTOM or Gravity.START
                 val dlp = FrameLayout.LayoutParams(leftW, (dMax * 1.3f).toInt(), Gravity.BOTTOM or Gravity.START)
@@ -310,44 +316,42 @@ object ClockFace {
                 col.gravity = Gravity.END
                 val row = LinearLayout(act)
                 row.gravity = Gravity.CENTER_VERTICAL
-                val g = (base * 0.25f).toInt()
+                val g = (base * 0.27f).toInt()
                 row.addView(wxIcon, LinearLayout.LayoutParams(g, g))
-                bx(temp, if (full) 0.3f else 0.25f)
+                bx(temp, if (full) 0.31f else 0.27f)
                 temp.setPadding(dp(4f), 0, 0, 0)
                 row.addView(temp)
                 col.addView(row, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
-                bx(desc, if (full) 0.135f else 0.125f) // bigger (Ludwig: weather too small)
-                desc.alpha = 0.9f
+                bx(desc, if (full) 0.13f else 0.12f)
+                desc.alpha = 0.88f
                 desc.gravity = Gravity.END
                 desc.setSingleLine(true)
                 desc.ellipsize = android.text.TextUtils.TruncateAt.END
                 desc.maxWidth = sunW
-                desc.setPadding(0, dp(6f), 0, 0)
+                desc.setPadding(0, dp(4f), 0, 0)
                 col.addView(desc, LinearLayout.LayoutParams(WRAP, WRAP).also { it.gravity = Gravity.END })
-                // sunrise and sunset right under the weather line, as Ludwig had it, never cut:
-                // the whole line always shows, a little smaller if it has to
-                val sMax = (base * (if (full) 0.12f else 0.11f)).toInt().coerceAtLeast(2)
-                sunLine.alpha = 0.8f
+                val sMax = (base * (if (full) 0.11f else 0.10f)).toInt().coerceAtLeast(2)
+                sunLine.alpha = 0.68f
                 sunLine.gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 sunLine.setSingleLine(true)
                 sunLine.setAutoSizeTextTypeUniformWithConfiguration((sMax * 0.6f).toInt().coerceAtLeast(1), sMax, 1, TypedValue.COMPLEX_UNIT_PX)
                 sunLine.setPadding(0, 0, 0, 0)
                 col.addView(sunLine, LinearLayout.LayoutParams(sunW, (sMax * 1.35f).toInt()).also {
                     it.gravity = Gravity.END
-                    it.topMargin = dp(4f)
+                    it.topMargin = dp(2f)
                 })
                 val clp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.END)
                 clp.setMargins(0, padV, pad, 0)
                 addView(col, clp)
                 watchWeather(col)
 
-                // hourly strip in the free bottom-right corner, in line with the date
+                // hourly strip in the bottom-right, aligned cleanly to the right of the vertical divider
                 stripBase = base / k
                 strip.orientation = LinearLayout.HORIZONTAL
                 strip.gravity = Gravity.END or Gravity.BOTTOM
-                val stripW = (tw * 0.42f).toInt() - pad
-                stripCols = (stripW / (base * 0.2f)).toInt().coerceIn(3, 6)
-                stripDivider.setBackgroundColor(0x2EFFFFFF)
+                val stripW = sunW
+                stripCols = (stripW / (base * 0.21f)).toInt().coerceIn(3, 5)
+                stripDivider.setBackgroundColor(0x26FFFFFF)
                 stripDivider.visibility = View.INVISIBLE
                 val dvlp = FrameLayout.LayoutParams(stripW, maxOf(1, (d * 0.8f).toInt()), Gravity.BOTTOM or Gravity.END)
                 dvlp.setMargins(0, 0, pad, padV + dp(46f))
@@ -431,7 +435,7 @@ object ClockFace {
                     wxIcon.invalidate()
                     temp.text = if (nothing) NothingAccent.temp("${w.temp()}°") else "${w.temp()}°"
                     desc.text = if (nothing) NothingAccent.weather(Weather.describe(w.code()), "${w.high()}°", "${w.low()}°")
-                    else "${Weather.describe(w.code())} · ${w.high()}° / ${w.low()}°"
+                    else "${Weather.describe(w.code())} · H ${w.high()}°  L ${w.low()}°"
                 }
             }
             if (medium) return
@@ -461,19 +465,29 @@ object ClockFace {
                 cell.orientation = LinearLayout.VERTICAL
                 cell.gravity = Gravity.CENTER_HORIZONTAL
                 val label = text(false)
-                label.text = if (h24) "${hh}h" else "${if (hh % 12 == 0) 12 else hh % 12}${if (hh < 12) "am" else "pm"}"
-                label.setTextSize(TypedValue.COMPLEX_UNIT_PX, b * 0.072f)
-                label.alpha = 0.7f
+                label.text = if (h24) "${hh}h" else "${if (hh % 12 == 0) 12 else hh % 12}${if (hh < 12) "a" else "p"}"
+                label.setTextSize(TypedValue.COMPLEX_UNIT_PX, b * 0.070f)
+                label.alpha = 0.65f
                 cell.addView(label)
-                val ic = Icon(act, Weather.icon(hr.code, hr.day), 0f)
-                val g = (b * 0.1f).toInt()
-                cell.addView(ic, LinearLayout.LayoutParams(g, g).also {
-                    it.topMargin = dp(2f)
-                    it.bottomMargin = dp(1f)
-                })
+                val g = (b * 0.13f).toInt()
+                if (nothing) {
+                    val ic = Icon(act, Weather.icon(hr.code, hr.day), 0f)
+                    cell.addView(ic, LinearLayout.LayoutParams(g, g).also {
+                        it.topMargin = dp(2f)
+                        it.bottomMargin = dp(1f)
+                    })
+                } else {
+                    val ic = WxIcon(act, Weather.icon(hr.code, hr.day))
+                    cell.addView(ic, LinearLayout.LayoutParams(g, g).also {
+                        it.topMargin = dp(2f)
+                        it.bottomMargin = dp(1f)
+                    })
+                }
                 val t = text(false)
                 t.text = "${hr.temp}°"
-                t.setTextSize(TypedValue.COMPLEX_UNIT_PX, b * 0.085f)
+                t.fontFeatureSettings = "tnum"
+                t.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                t.setTextSize(TypedValue.COMPLEX_UNIT_PX, b * 0.088f)
                 cell.addView(t)
                 strip.addView(cell, LinearLayout.LayoutParams(0, WRAP, 1f))
             }
