@@ -309,8 +309,8 @@ object SportTile {
         private var liveNow = false
         private val middle = LinearLayout(act)
         private val tiny = TextView(act)
-        /** Lines for the scorers: wide 2, large 4. On a medium tile only the last goal fits. */
-        private val goalLines = if (wide) 2 else 4
+        /** Lines for the scorers: wide 3, large 4. On a medium tile only the last goal fits. */
+        private val goalLines = if (wide) 3 else 4
         private val medium = size == 'm'
         private var centerFace: Typeface? = null
 
@@ -326,10 +326,9 @@ object SportTile {
 
             // ---- match face
             league.style(if (wide) h * 0.075f else h * 0.065f, false, 0xDD)
-            league.setPadding(pad, pad - dp(2), dp(70), 0)
-            matchFace.addView(league, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
-
+            // league left, minute right: a long league name makes room for the minute
             val stateRow = LinearLayout(act)
+            stateRow.addView(league, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) })
             stateRow.gravity = Gravity.CENTER_VERTICAL
             val ds = dp(7)
             dot.background = android.graphics.drawable.GradientDrawable().apply {
@@ -340,8 +339,8 @@ object SportTile {
             state.style(if (wide) h * 0.075f else h * 0.065f, false)
             state.typeface = Typeface.DEFAULT_BOLD
             stateRow.addView(state)
-            matchFace.addView(stateRow, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
-                setMargins(0, pad - dp(1), pad, 0)
+            matchFace.addView(stateRow, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply {
+                setMargins(pad, pad - dp(2), pad, 0)
             })
 
             // crest  centre  crest, with the names under the crests
@@ -494,10 +493,13 @@ object SportTile {
             val now = System.currentTimeMillis()
             val today = LocalDate.now().format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
             val slugs = boardSlugs()
-            fun waitFor(games: List<Next>): Long = when {
-                games.any { it.hot(now) } -> LIVE_MS
-                games.any { it.soon(now) } -> SOON_MS
-                else -> IDLE_MS
+            var planned = IDLE_MS
+            /** Looks again in [ms] when that is earlier than planned (an answer brought a live game). */
+            fun sooner(ms: Long) {
+                if (ms >= planned || !isAttachedToWindow || !act.resumed) return
+                planned = ms
+                main.removeCallbacks(again)
+                main.postDelayed(again, ms)
             }
             /** Old enough, and not asked a moment ago. */
             fun due(name: String, at: Long, wait: Long): Boolean {
@@ -514,13 +516,12 @@ object SportTile {
                         if (body != null) {
                             save(body, at)
                             if (isAttachedToWindow) rebuild()
-                        } else {
-                            // no connection: try again in a minute, not in twenty
+                            sooner(waitFor(known))
+                        }
+                        if (System.currentTimeMillis() - at > SOON_MS) {
+                            // no connection, or only the saved copy: try again in a minute, not in twenty
                             asked[name] = System.currentTimeMillis() - wait + minOf(wait, SOON_MS)
-                            if (isAttachedToWindow && act.resumed) {
-                                main.removeCallbacks(again)
-                                main.postDelayed(again, minOf(wait, SOON_MS))
-                            }
+                            sooner(minOf(wait, SOON_MS))
                         }
                     }
                 }
@@ -559,6 +560,7 @@ object SportTile {
                 }
             }
             val wait = waitFor(known).let { if (liveNow) minOf(it, LIVE_MS) else it }
+            planned = wait
             // favourite fighters: the UFC cards and boxing nights, kept like the teams' answers
             // fights: your fighters' bouts, or today's big night for everyone (boxing and UFC)
             if (act.resumed) {
@@ -632,6 +634,16 @@ object SportTile {
                     e.venue, "", if (e.kind == "UFC") "ufc" else "boxing",
                     sport = FIGHT,
                 ).also { it.at = now }
+            }
+        }
+
+        /** How long an answer with these games stays good. */
+        private fun waitFor(games: List<Next>): Long {
+            val now = System.currentTimeMillis()
+            return when {
+                games.any { it.hot(now) } -> LIVE_MS
+                games.any { it.soon(now) } -> SOON_MS
+                else -> IDLE_MS
             }
         }
 
@@ -792,7 +804,8 @@ object SportTile {
             when {
                 off != null -> {
                     state.text = off
-                    centerText("vs", 1f, light)
+                    // a game stopped halfway keeps its score, one never played has none
+                    centerText(if (off == "suspended" || off == "abandoned") score else "vs", 1f, light)
                     under.text = dayText(n.start)
                 }
                 n.state == "in" -> {
@@ -831,7 +844,7 @@ object SportTile {
 
         /** The middle text: [k] times the normal size, smaller when it is long ("112 – 108"). */
         private fun centerText(s: String, k: Float, face: Typeface) {
-            val base = if (small) 0.17f else if (wide) 0.2f else 0.125f
+            val base = if (small) 0.17f else if (wide) 0.2f else 0.105f
             val long = when {
                 s.length <= 5 -> 1f
                 s.length <= 7 -> 0.8f
@@ -936,7 +949,8 @@ object SportTile {
         }
 
         private fun countdownText(n: Next): String {
-            if (n.state == "post") return dayText(n.start)
+            n.off?.let { return it }
+            if (n.state == "post" || !n.timed) return dayText(n.start)
             val mins = (n.start - System.currentTimeMillis()) / 60_000L
             return when {
                 mins <= 0 -> "kick-off now"
