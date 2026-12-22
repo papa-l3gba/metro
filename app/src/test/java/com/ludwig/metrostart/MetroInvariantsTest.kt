@@ -187,6 +187,41 @@ class MetroInvariantsTest {
         assertNoOverlapAndAligned(spans, afterResize, cols)
     }
 
+    @Test
+    fun `an older copy of Start takes over the saved sizes and leaves every tile on its spot`() {
+        // Ludwig's Start, Dec 22: claude, gmail and home assistant were made smaller in the other copy
+        val keys = listOf("spotify", "photos", "gpt", "gemini", "firefox", "deepseek", "reddit", "claude", "gmail", "ha", "radio", "whatsapp")
+        val spots = listOf(0 to 0, 0 to 1, 0 to 2, 0 to 3, 0 to 4, 1 to 0, 1 to 1, 1 to 2, 1 to 3, 2 to 0, 2 to 2, 2 to 4)
+        fun pinsOf(sizes: String) = keys.indices.map { MainActivity.Pin(keys[it], sizes[it]) }.toMutableList()
+        fun layout(sp: SharedPreferences, pins: List<MainActivity.Pin>) = FreeGrid.layout(
+            sp, pins.map { it.key }, pins.map { intArrayOf(TileGrid.spanW(it.size, 6), TileGrid.spanH(it.size)) }, 6,
+        ).map { it[0] to it[1] }
+
+        val sp = FakeSharedPreferences()
+        val newest = pinsOf("ssssmssssmmm")
+        sp.edit().putString("pins", PinRepository.formatPins(newest))
+            .putString("tilePos", "6#" + keys.indices.joinToString("") { "${keys[it]}|${spots[it].first}|${spots[it].second};" }).apply()
+        assertEquals(spots, layout(sp, newest))
+
+        val older = pinsOf("ssssmssmmwmm")
+        assertTrue(PinRepository.syncPins(sp, older))
+        assertEquals(PinRepository.formatPins(newest), PinRepository.formatPins(older))
+        assertEquals(spots, layout(sp, older))
+        assertEquals(spots, layout(sp, newest))
+    }
+
+    @Test
+    fun `syncPins never drops tiles and ignores a different order`() {
+        val sp = FakeSharedPreferences()
+        val pins = mutableListOf(MainActivity.Pin("a", 's'), MainActivity.Pin("b", 'm'))
+        assertFalse(PinRepository.syncPins(sp, pins)) // nothing saved yet
+        sp.edit().putString("pins", "broken").apply()
+        assertFalse(PinRepository.syncPins(sp, pins))
+        sp.edit().putString("pins", "b|m;a|s;").apply()
+        assertFalse(PinRepository.syncPins(sp, pins))
+        assertEquals(listOf("a", "b"), pins.map { it.key })
+    }
+
     private fun assertNoOverlapAndAligned(spans: List<IntArray>, pos: List<IntArray>, cols: Int) {
         val maxRow = pos.indices.maxOf { i -> pos[i][0] + spans[i][1] }
         val grid = Array(maxRow) { IntArray(cols) { -1 } }

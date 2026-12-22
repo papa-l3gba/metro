@@ -546,6 +546,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     void resumeStart() {
         PeopleTile.setActive(true);
         WidgetTiles.INSTANCE.startListening(this);
+        if (syncPins()) rebuildStart();
         if (pager != null) pager.snapToRest();
         endLaunchTransition(); // back from an app: collapse the surface, restore the home screen
         // back from the lock screen or anywhere else: the tiles swing in, Windows Phone style
@@ -1276,6 +1277,13 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         PinRepository.savePins(this);
     }
 
+    /** Another open copy of Start changed the tiles: take over the saved ones (PinRepository.syncPins). */
+    boolean syncPins() {
+        if (dragging || !PinRepository.syncPins(sp, pins)) return false;
+        loadCustomColors();
+        return true;
+    }
+
     void defaultPins() {
         PinRepository.defaultPins(this);
     }
@@ -1324,6 +1332,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     void rebuildStart() {
+        syncPins();
         Corners.setStyleRound(glass || modern); // one corner look for tiles and popups (Corners.kt)
         canvas.removeAllViews();
         tileViews.clear();
@@ -1417,6 +1426,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     /** Places tiles on the grid in pin order. Tiles sit at translationX/Y so moves can animate. */
     void layoutTiles(boolean animate, View skip) {
+        if (syncPins()) {
+            rebuildStart(); // builds the tiles in their saved sizes, then places them
+            return;
+        }
         int rows = 0;
         pinRects.clear();
         List<Pin> laid = new ArrayList<>();
