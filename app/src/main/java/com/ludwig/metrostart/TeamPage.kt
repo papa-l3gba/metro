@@ -58,7 +58,7 @@ object TeamPage {
         // crest, name, place in the table
         val head = LinearLayout(act)
         head.gravity = Gravity.CENTER_VERTICAL
-        head.setPadding(dp(14), dp(12), dp(14), dp(12))
+        head.setPadding(0, dp(10), 0, dp(4))
         val crest = ImageView(act)
         crest.scaleType = ImageView.ScaleType.FIT_CENTER
         head.addView(crest, LinearLayout.LayoutParams(dp(64), dp(64)).apply { rightMargin = dp(16) })
@@ -166,13 +166,7 @@ object TeamPage {
                 if (!dlg.isShowing) return@post
                 home = own
                 top.text = own.name.uppercase(Locale.getDefault())
-                // the club's colour behind its name, like behind its matches
-                head.background = GradientDrawable().apply {
-                    setColor(page.flat(TeamTint.pair(color, null, null)?.first))
-                    cornerRadius = Corners.inner(act)
-                }
-                place.setTextColor(0xCCFFFFFF.toInt())
-                (side.logo ?: logo)?.let { page.loadLogo(it, crest) }
+                if (side.logo == null) logo?.let { page.loadCrest(it, crest, 2) }
 
                 fill(tableBox, {
                     page.standings.parse(own, JSONObject(Espn.get(act, "https://site.api.espn.com/apis/v2/sports/${own.sport}/${own.slug}/standings", 10 * MINUTE)))

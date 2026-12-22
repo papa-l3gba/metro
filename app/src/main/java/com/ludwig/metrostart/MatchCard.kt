@@ -144,10 +144,11 @@ object MatchCard {
 
         col.addView(text(act, m.league.name.uppercase(Locale.getDefault()), 14f, false).also { it.alpha = 0.7f })
 
-        // the score as two flat club tiles, the minute or time under them
-        val (tiles, scores) = page.sideTiles(m)
-        val (homeScore, awayScore) = scores
-        col.addView(tiles, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+        // the score block: crest, name, score per team, the minute or time under it
+        val homeScore = scoreLine(act, page, m, m.home)
+        val awayScore = scoreLine(act, page, m, m.away)
+        col.addView(homeScore.first)
+        col.addView(awayScore.first)
         val state = text(act, stateText(act, m.state, m.detail, m.clock, m.start), 18f, false)
         state.setPadding(0, dp(8), 0, 0)
         state.setTextColor(if (m.state == "in") NothingLook.textAccentOr(act.accent) else MainActivity.DIM_TEXT)
@@ -192,8 +193,8 @@ object MatchCard {
                             if (body.childCount <= 1) status.text = "couldn't load this match, tap to try again"
                             status.setOnClickListener { status.text = "loading…"; run() }
                         } else {
-                            homeScore.text = info.homeScore ?: homeScore.text
-                            awayScore.text = info.awayScore ?: awayScore.text
+                            homeScore.second.text = info.homeScore ?: homeScore.second.text
+                            awayScore.second.text = info.awayScore ?: awayScore.second.text
                             val st = info.state ?: m.state
                             state.text = stateText(act, st, info.detail ?: m.detail, info.clock ?: m.clock, m.start)
                             state.setTextColor(if (st == "in") NothingLook.textAccentOr(act.accent) else MainActivity.DIM_TEXT)
@@ -668,6 +669,26 @@ object MatchCard {
             row.addView(mk)
         }
         return row
+    }
+
+    /** One team in the score block: crest, name, score. Tap = the team page. Returns the row and its score view. */
+    private fun scoreLine(act: MainActivity, page: SportsPage, m: SportsPage.Match, s: SportsPage.Side): Pair<View, TextView> {
+        val d = act.density
+        fun dp(v: Int) = (v * d).toInt()
+        val row = LinearLayout(act)
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setPadding(0, dp(6), 0, dp(2))
+        val crest = ImageView(act)
+        crest.scaleType = ImageView.ScaleType.FIT_CENTER
+        row.addView(crest, LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(12) })
+        s.logo?.let { page.loadCrest(it, crest) }
+        row.addView(text(act, s.name, 30f, true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val sc = text(act, if (m.state == "pre") "" else s.score.orEmpty(), 36f, false)
+        sc.gravity = Gravity.END
+        sc.minWidth = dp(36)
+        row.addView(sc)
+        if (s.id.isNotBlank()) row.setOnClickListener { TeamPage.show(act, page, m.league, s) }
+        return row to sc
     }
 
     private fun stateText(act: MainActivity, state: String, detail: String, clock: String, start: Long): String {
