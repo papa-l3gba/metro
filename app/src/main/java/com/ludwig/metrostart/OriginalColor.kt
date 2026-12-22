@@ -19,7 +19,7 @@ object OriginalColor {
         return try {
             TileColors.brand(pkg)
                 ?: (if (YtSubs.isYouTube(pkg, null)) YT_RED else null) // Morphe, ReVanced...
-                ?: TileColors.fromIcon(icon)
+                ?: TileColors.fromIcon(TileColors.rawIcon(ctx, pkg) ?: icon)
         } catch (e: Exception) {
             null
         }

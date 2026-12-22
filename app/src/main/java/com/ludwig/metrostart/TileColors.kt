@@ -2,20 +2,23 @@ package com.ludwig.metrostart
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherApps
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.os.Process
+import android.util.DisplayMetrics
 import androidx.palette.graphics.Palette
 
 /**
  * Windows Phone tile colours:
- *  - every app that came with the phone (Phone, Calculator, Calendar, Settings, preinstalled
- *    Google and Samsung apps...) uses your accent, even if it has a brand colour
- *  - apps you installed use their brand colour: a built-in list of well known brands first,
- *    then a vibrant colour picked from the app's icon with Android's Palette
+ *  - every app (phone apps too, Ludwig Dec 22) uses its original colour: a built-in list of
+ *    well known brands first, then the colour of the app's own logo (read from the app itself,
+ *    never the icon pack or the phone's tinted icon) with Android's Palette
+ *  - a logo with no colour (white, black, grey) uses your accent
  * You can still recolour any tile by hand; that always wins.
  */
 object TileColors {
@@ -110,9 +113,19 @@ object TileColors {
      */
     private const val OLD_GREY = 0xFF3A3A3A.toInt()
 
-    fun colorFor(ctx: Context, pkg: String, icon: Drawable?): Int? {
-        // anything that came with the phone (Samsung, Google, carrier apps) keeps the theme colour
-        if (isSystemApp(ctx, pkg)) return null
+    /** Cached "this logo has no colour" marker (white, black or grey logos keep the accent). */
+    private const val NONE = 0
+
+    /** Never crashes a tile over its colour: any problem just keeps the accent. */
+    fun colorFor(ctx: Context, pkg: String, icon: Drawable?): Int? = try {
+        colorForUnsafe(ctx, pkg, icon)
+    } catch (e: Throwable) {
+        null
+    }
+
+    private fun colorForUnsafe(ctx: Context, pkg: String, icon: Drawable?): Int? {
+        // every app gets its own logo colour by default (Ludwig, Dec 22: "original colour by default");
+        // a logo with no colour (white, black, grey) keeps the accent
         brand(pkg)?.let { return it }
         val stamp = try {
             ctx.packageManager.getPackageInfo(pkg, 0).lastUpdateTime
@@ -120,12 +133,50 @@ object TileColors {
             0L
         }
         val cache = ctx.getSharedPreferences(CACHE, Context.MODE_PRIVATE)
-        val key = "v2:$pkg@$stamp"
-        // old builds stored dark grey or missed colours on white adaptive icons: v2 re-samples accurately
-        if (cache.contains(key)) return cache.getInt(key, 0).takeIf { it != OLD_GREY }
-        val found = fromIcon(icon) ?: return null
-        cache.edit().putInt(key, found).apply()
+        // v4: read from the logo inside the app itself (v2 read the icon pack glyph or a tinted icon)
+        val key = "v4:$pkg@$stamp"
+        if (cache.contains(key)) {
+            val c = try { cache.getInt(key, NONE) } catch (e: Exception) { NONE }
+            return c.takeIf { it != NONE && it != OLD_GREY }
+        }
+        val found = fromIcon(rawIcon(ctx, pkg) ?: icon)
+        cache.edit().putInt(key, found ?: NONE).apply()
         return found
+    }
+
+    /**
+     * The app's own logo, loaded straight from the app's resources. This skips icon packs and
+     * the phone's icon tinting (Samsung "colour palette on app icons" / themed icons), which
+     * would otherwise hand back the same tinted icon for every app.
+     */
+    fun rawIcon(ctx: Context, pkg: String): Drawable? = try {
+        val pm = ctx.packageManager
+        val la = ctx.getSystemService(LauncherApps::class.java)
+        val cn = la?.getActivityList(pkg, Process.myUserHandle())?.firstOrNull()?.componentName
+        val ai = pm.getApplicationInfo(pkg, 0)
+        val actIcon = cn?.let { c -> try { pm.getActivityInfo(c, 0).icon } catch (e: Exception) { 0 } } ?: 0
+        val res = if (actIcon != 0) actIcon else ai.icon
+        if (res == 0) null
+        else pm.getResourcesForApplication(ai).getDrawableForDensity(res, DisplayMetrics.DENSITY_XXHIGH, null)
+    } catch (e: Throwable) {
+        null
+    }
+
+    /** One line saying where an app tile's colour comes from (kept for debugging). */
+    fun explain(ctx: Context, pkg: String, icon: Drawable?): Pair<String, Int?> = try {
+        when {
+            brand(pkg) != null -> "brand list" to brand(pkg)
+            else -> {
+                val raw = rawIcon(ctx, pkg)
+                val fromRaw = fromIcon(raw)
+                val fromPhone = fromIcon(try { ctx.packageManager.getApplicationIcon(pkg) } catch (e: Exception) { null })
+                val src = if (raw == null) "logo not readable" else if (fromRaw == null) "logo has no colour" else "logo"
+                val phone = fromPhone?.let { String.format("#%06X", it and 0xFFFFFF) } ?: "none"
+                "$src (phone's icon gives $phone)" to fromRaw
+            }
+        }
+    } catch (e: Throwable) {
+        "error: ${e.javaClass.simpleName}" to null
     }
 
     /**
@@ -136,7 +187,13 @@ object TileColors {
      * 3) Otherwise fall back to the full rendered icon, choosing the dominant usable swatch
      *    (lightly weighted by saturation so muted/white borders never beat the real brand colour).
      */
-    fun fromIcon(icon: Drawable?): Int? {
+    fun fromIcon(icon: Drawable?): Int? = try {
+        fromIconUnsafe(icon)
+    } catch (e: Throwable) {
+        null
+    }
+
+    private fun fromIconUnsafe(icon: Drawable?): Int? {
         if (icon == null) return null
         if (icon is AdaptiveIconDrawable) {
             val bg = icon.background
