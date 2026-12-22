@@ -36,7 +36,7 @@ object SettingsGroups {
     )
 
     /** Shown on the first page too, so a crash note is never hidden in a category. */
-    private val ON_TOP = setOf("safe mode", "last error")
+    private val ON_TOP = setOf("safe mode", "last error", "tile colour check")
 
     fun groupOf(title: String?): String {
         val t = title ?: return GROUPS.last().name
