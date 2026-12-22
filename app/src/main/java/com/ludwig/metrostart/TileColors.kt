@@ -15,10 +15,10 @@ import androidx.palette.graphics.Palette
 
 /**
  * Windows Phone tile colours:
- *  - every app that came with the phone (Phone, Calculator, Calendar, Settings, preinstalled
- *    Google and Samsung apps...) uses your accent, even if it has a brand colour
- *  - apps you installed use their brand colour: a built-in list of well known brands first,
- *    then a vibrant colour picked from the app's icon with Android's Palette
+ *  - every app (phone apps too, Ludwig Dec 22) uses its original colour: a built-in list of
+ *    well known brands first, then the colour of the app's own logo (read from the app itself,
+ *    never the icon pack or the phone's tinted icon) with Android's Palette
+ *  - a logo with no colour (white, black, grey) uses your accent
  * You can still recolour any tile by hand; that always wins.
  */
 object TileColors {
@@ -124,8 +124,8 @@ object TileColors {
     }
 
     private fun colorForUnsafe(ctx: Context, pkg: String, icon: Drawable?): Int? {
-        // anything that came with the phone (Samsung, Google, carrier apps) keeps the theme colour
-        if (isSystemApp(ctx, pkg)) return null
+        // every app gets its own logo colour by default (Ludwig, Dec 22: "original colour by default");
+        // a logo with no colour (white, black, grey) keeps the accent
         brand(pkg)?.let { return it }
         val stamp = try {
             ctx.packageManager.getPackageInfo(pkg, 0).lastUpdateTime
@@ -165,7 +165,6 @@ object TileColors {
     /** One line saying where an app tile's colour comes from (Settings > tile colour check). */
     fun explain(ctx: Context, pkg: String, icon: Drawable?): Pair<String, Int?> = try {
         when {
-            isSystemApp(ctx, pkg) -> "came with the phone: accent" to null
             brand(pkg) != null -> "brand list" to brand(pkg)
             else -> {
                 val raw = rawIcon(ctx, pkg)
