@@ -767,7 +767,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         appsCol.addView(bar);
 
         appDrawer = new AppDrawerController(this);
-        appsCol.addView(appDrawer.getContainer(), new LinearLayout.LayoutParams(
+        appsCol.addView(appDrawer.getListView(), new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         appsPage.addView(appsCol, match());
 
