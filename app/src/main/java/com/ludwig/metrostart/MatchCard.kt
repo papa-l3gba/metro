@@ -69,7 +69,7 @@ object MatchCard {
     /** Each team's shirt colour from ESPN (by the team name the card uses), for numbers without a face. */
     private val kits = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
-    private fun hexColor(s: String?): Int? {
+    internal fun hexColor(s: String?): Int? {
         val h = s?.trim()?.removePrefix("#").orEmpty()
         if (h.length != 6) return null
         return h.toLongOrNull(16)?.let { (0xFF000000 or it).toInt() }
@@ -77,7 +77,10 @@ object MatchCard {
 
     /** Shirt number on the team's colour, in black or white, whichever reads better. */
     private fun styleNumber(num: TextView, team: String) {
-        val bg = kits[team] ?: 0xFF1F3D2A.toInt()
+        paintNumber(num, kits[team] ?: 0xFF1F3D2A.toInt())
+    }
+
+    internal fun paintNumber(num: TextView, bg: Int) {
         val lum = (0.299 * Color.red(bg) + 0.587 * Color.green(bg) + 0.114 * Color.blue(bg)) / 255
         num.setTextColor(if (lum > 0.6) Color.BLACK else Color.WHITE)
         num.background = GradientDrawable().apply {
@@ -142,10 +145,17 @@ object MatchCard {
         col.addView(text(act, m.league.name.uppercase(Locale.getDefault()), 14f, false).also { it.alpha = 0.7f })
 
         // the score block: crest, name, score per team, the minute or time under it
-        val homeScore = scoreLine(act, page, m.home, m.state)
-        val awayScore = scoreLine(act, page, m.away, m.state)
-        col.addView(homeScore.first)
-        col.addView(awayScore.first)
+        val homeScore = scoreLine(act, page, m.league, m.home, m.state)
+        val awayScore = scoreLine(act, page, m.league, m.away, m.state)
+        val scoreBox = LinearLayout(act)
+        scoreBox.orientation = LinearLayout.VERTICAL
+        page.tint(m.home, m.away, 0.95f)?.let {
+            scoreBox.background = it
+            scoreBox.setPadding(dp(14), dp(8), dp(14), dp(8))
+        }
+        scoreBox.addView(homeScore.first)
+        scoreBox.addView(awayScore.first)
+        col.addView(scoreBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         val state = text(act, stateText(act, m.state, m.detail, m.clock, m.start), 18f, false)
         state.setPadding(0, dp(8), 0, 0)
         state.setTextColor(if (m.state == "in") NothingLook.textAccentOr(act.accent) else MainActivity.DIM_TEXT)
@@ -669,7 +679,7 @@ object MatchCard {
     }
 
     /** One team in the score block: crest, name, score. Returns the row and its score view. */
-    private fun scoreLine(act: MainActivity, page: SportsPage, s: SportsPage.Side, state: String): Pair<View, TextView> {
+    private fun scoreLine(act: MainActivity, page: SportsPage, league: SportsPage.League, s: SportsPage.Side, state: String): Pair<View, TextView> {
         val d = act.density
         fun dp(v: Int) = (v * d).toInt()
         val row = LinearLayout(act)
@@ -679,7 +689,10 @@ object MatchCard {
         crest.scaleType = ImageView.ScaleType.FIT_CENTER
         row.addView(crest, LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(12) })
         s.logo?.let { page.loadCrest(it, crest) }
-        row.addView(text(act, s.name, 30f, true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val name = text(act, s.name, 30f, true)
+        row.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        // tap the club for its own page
+        for (v in listOf(crest, name)) v.setOnClickListener { TeamPage.show(act, page, league, s) }
         val sc = text(act, if (state == "pre") "" else s.score.orEmpty(), 36f, false)
         sc.gravity = Gravity.END
         sc.minWidth = dp(36)
@@ -704,13 +717,13 @@ object MatchCard {
         }
     }
 
-    private fun section(act: MainActivity, s: String): TextView =
+    internal fun section(act: MainActivity, s: String): TextView =
         text(act, s, 20f, true).also {
             it.setTextColor(NothingLook.textAccentOr(act.accent))
             it.setPadding(0, (24 * act.density).toInt(), 0, (8 * act.density).toInt())
         }
 
-    private fun text(act: MainActivity, s: String, size: Float, light: Boolean) = TextView(act).apply {
+    internal fun text(act: MainActivity, s: String, size: Float, light: Boolean) = TextView(act).apply {
         text = s
         textSize = size
         setTextColor(Color.WHITE)
@@ -860,7 +873,7 @@ object MatchCard {
     }
 
     /** Keeps a full-screen card's scrolling content below the status bar instead of sliding under it. */
-    private fun underStatusBar(act: MainActivity, scroll: ScrollView) {
+    internal fun underStatusBar(act: MainActivity, scroll: ScrollView) {
         val id = act.resources.getIdentifier("status_bar_height", "dimen", "android")
         val top = if (id > 0) act.resources.getDimensionPixelSize(id) else (24 * act.density).toInt()
         scroll.setPadding(0, top, 0, 0)

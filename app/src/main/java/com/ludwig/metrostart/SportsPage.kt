@@ -14,6 +14,7 @@ import android.text.TextUtils
 import android.text.format.DateFormat
 import android.util.LruCache
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -45,7 +46,16 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
 
     class League(val sport: String, val slug: String, val name: String)
 
-    class Side(val id: String, val name: String, val score: String?, val logo: String?, val winner: Boolean)
+    class Side(
+        val id: String,
+        val name: String,
+        val score: String?,
+        val logo: String?,
+        val winner: Boolean,
+        /** Club colours from ESPN ("a50044"), missing in some answers. */
+        val color: String? = null,
+        val alt: String? = null,
+    )
 
     class Match(
         val id: String,
@@ -58,6 +68,8 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         val home: Side,
         val away: Side,
         val link: String?,
+        /** False while the league has only set the day of the game. */
+        val timeSet: Boolean = true,
     )
 
     companion object {
@@ -185,10 +197,13 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     private val fights = Fights(act, this)
     private val edit = TextView(act)
     private val tabScroll = TabScroll(act)
-    private val standings = Standings(act, this)
+    internal val standings = Standings(act, this)
+    private val scorers = TopScorers(act, this)
     private val myTeam = MyTeam(act, this, standings)
     /** The league table shown in place of the games, from the "table" button beside "earlier games". */
     private var showTable = false
+    /** The same for the "top scorers" button; never on together with the table. */
+    private var showScorers = false
     private val list = LinearLayout(act)
     private val status = TextView(act)
     private val sync = TextView(act)
@@ -338,6 +353,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         if (t != was) {
             showPast = false
             showTable = false
+            showScorers = false
             fights.showPast = false
         }
         jump = JUMP_TOP
@@ -357,6 +373,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     fun refresh() {
         showPast = false
         showTable = false
+        showScorers = false
         fights.showPast = false
         jump = JUMP_TOP
         render()
@@ -598,7 +615,8 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         return out
     }
 
-    private fun parse(lg: League, body: String): List<Match> {
+    /** [leagueOf]: a club's own schedule mixes competitions, so there each game says its league. */
+    internal fun parse(lg: League, body: String, leagueOf: (JSONObject) -> League = { lg }): List<Match> {
         val root = JSONObject(body)
         val evs = root.optJSONArray("events") ?: return emptyList()
         val out = ArrayList<Match>()
@@ -616,9 +634,12 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
                 val side = Side(
                     t.optString("id"),
                     t.optString("shortDisplayName").ifBlank { t.optString("displayName") },
-                    c.optString("score").takeIf { it.isNotBlank() },
+                    // plain text on scoreboards, an object on a team's schedule
+                    (c.optJSONObject("score")?.optString("displayValue") ?: c.optString("score")).takeIf { it.isNotBlank() },
                     logo,
                     c.optBoolean("winner", false),
+                    t.optString("color").takeIf { it.length == 6 },
+                    t.optString("alternateColor").takeIf { it.length == 6 },
                 )
                 if (c.optString("homeAway") == "away") away = side else home = side
             }
@@ -637,11 +658,11 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             }
             out.add(
                 Match(
-                    e.optString("id"), lg, start,
+                    e.optString("id"), leagueOf(e), start,
                     type?.optString("state").orEmpty().ifBlank { "pre" },
                     type?.optString("shortDetail").orEmpty(),
                     st?.optString("displayClock").orEmpty(),
-                    h, a, link,
+                    h, a, link, e.optBoolean("timeValid", true),
                 ),
             )
         }
@@ -759,12 +780,12 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         // today on top; "earlier games" above it shows the past days (oldest first, scroll up for more),
         // and "table" right beside it shows this sport's league tables in place of the games
         list.addView(topButtons(!mine))
-        if (showTable && !mine) {
+        if ((showTable || showScorers) && !mine) {
             val leagues = if (football) chosenLeagues().filter { it.sport == "soccer" } else LEAGUES.filter { it.slug == t }
             val box = LinearLayout(act)
             box.orientation = LinearLayout.VERTICAL
             list.addView(box)
-            standings.render(box, mineFirst(leagues))
+            if (showScorers) scorers.render(box, mineFirst(leagues)) else standings.render(box, mineFirst(leagues))
             return
         }
         // one list for every tab: matches, plus favourite fighters' nights on the favorites tab.
@@ -788,7 +809,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             val results = items.filter { it.done && it.day.isBefore(today) && !it.day.isBefore(from) }.sortedWith(order)
             for (m in results) {
                 if (m.day != lastDay) {
-                    val h = header(dayName(m.day), NothingLook.textAccentOr(act.accent))
+                    val h = header(dayName(m.day), Color.WHITE)
                     pastAnchor = h
                     list.addView(h)
                     lastDay = m.day
@@ -813,7 +834,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         lastDay = null
         for (m in ahead) {
             if (m.day != lastDay) {
-                val h = header(dayName(m.day), NothingLook.textAccentOr(act.accent))
+                val h = header(dayName(m.day), Color.WHITE)
                 if (anchor == null) anchor = h
                 list.addView(h)
                 lastDay = m.day
@@ -833,27 +854,32 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         return leagues.sortedBy { it.slug !in mineSlugs }
     }
 
-    /** "earlier games" and, right beside it, "table" (or "matches" to go back while the table shows). */
+    /** "earlier games", then "table" and "top scorers"; the one showing turns into "matches" to go back. */
     private fun topButtons(withTable: Boolean): View {
         val row = LinearLayout(act)
         row.gravity = Gravity.CENTER_VERTICAL
-        if (!showTable) row.addView(earlierButton().apply { setPadding(0, dp(20), dp(28), dp(20)) })
+        if (!withTable || !showTable && !showScorers) row.addView(earlierButton().apply { setPadding(0, dp(20), dp(28), dp(20)) })
         if (withTable) {
-            row.addView(TextView(act).apply {
-                text = if (showTable) "matches" else "table"
-                setTextColor(if (showTable) NothingLook.textAccentOr(act.accent) else MainActivity.DIM_TEXT)
-                textSize = 18f
-                typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-                setPadding(0, dp(20), dp(28), dp(20))
-                setOnClickListener {
-                    showTable = !showTable
-                    jump = JUMP_TOP
-                    render()
-                    CardMotion.rise(list)
-                }
-            })
+            row.addView(viewButton("table", showTable) { showTable = !showTable; showScorers = false })
+            val people = if (tab() == "nfl" || tab() == "mlb") "top players" else "top scorers"
+            row.addView(viewButton(people, showScorers) { showScorers = !showScorers; showTable = false })
         }
-        return row
+        // three buttons don't fit a narrow phone while "loading earlier games…" shows: they scroll
+        return TabScroll(act).apply { addView(row) }
+    }
+
+    private fun viewButton(name: String, on: Boolean, switch: () -> Unit) = TextView(act).apply {
+        text = if (on) "matches" else name
+        setTextColor(if (on) NothingLook.textAccentOr(act.accent) else MainActivity.DIM_TEXT)
+        textSize = 18f
+        typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        setPadding(0, dp(20), dp(28), dp(20))
+        setOnClickListener {
+            switch()
+            jump = JUMP_TOP
+            render()
+            CardMotion.rise(list)
+        }
     }
 
     /** Above today: the first tap shows the last days' results, each next one loads two more weeks. */
@@ -936,11 +962,13 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         }
     }
 
+    /** A day's name, as big as a league's name over its table. */
     private fun header(s: String, color: Int) = TextView(act).apply {
         text = s
         setTextColor(color)
-        textSize = 16f
-        setPadding(0, dp(16), 0, dp(2))
+        textSize = 24f
+        typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        setPadding(0, dp(22), 0, dp(8))
     }
 
     private fun nothing(s: String) = TextView(act).apply {
@@ -952,15 +980,20 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     }
 
     /**
-     * One match: a thin bar (accent for a team you follow), the time or live minute on the left,
+     * One match on its clubs' colours: a thin accent bar for a team you follow, the time or live minute on the left,
      * both teams with their crest and score, the league in small dim text under them.
      */
     private fun row(m: Match): View {
         val fav = isFollowed(m.home.id) || isFollowed(m.away.id)
         val row = LinearLayout(act)
-        row.setPadding(0, dp(7), 0, dp(7))
+        row.setPadding(0, dp(9), dp(12), dp(9))
+        row.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { bottomMargin = dp(4) }
+        // both clubs' colours fading into the black, stronger while they play
+        row.background = tint(m.home, m.away, if (m.state == "in") 0.95f else 0.5f)
+        row.clipToOutline = true
         val bar = View(act)
-        bar.setBackgroundColor(if (fav) NothingLook.accentOr(act.accent) else 0xFF2A2A2A.toInt())
+        if (fav) bar.setBackgroundColor(NothingLook.accentOr(act.accent))
         row.addView(bar, LinearLayout.LayoutParams(dp(4), ViewGroup.LayoutParams.MATCH_PARENT))
 
         val left = TextView(act)
@@ -993,20 +1026,40 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
 
         val mid = LinearLayout(act)
         mid.orientation = LinearLayout.VERTICAL
-        mid.addView(teamLine(m, m.home))
+        val homeLine = teamLine(m, m.home)
+        mid.addView(homeLine)
         mid.addView(teamLine(m, m.away))
         val lg = TextView(act)
         lg.text = m.league.name.lowercase(Locale.getDefault())
         lg.setTextColor(MainActivity.DIM_TEXT)
         lg.textSize = 12f
-        lg.setPadding(dp(28), dp(1), 0, 0)
+        lg.setPadding(dp(36), dp(2), 0, 0)
         mid.addView(lg)
         row.addView(mid, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
-        row.setOnClickListener { MatchCard.show(act, this, m) }
+        // the crests are small, so the whole strip around them (46dp wide) opens the club's page
+        var downX = -1f
+        var downY = 0f
+        row.setOnTouchListener { _, ev ->
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                downX = ev.x
+                downY = ev.y
+            }
+            false
+        }
+        row.setOnClickListener {
+            val crest = downX >= mid.left - dp(10) && downX < mid.left + dp(36)
+            val side = if (downY < mid.top + homeLine.bottom) m.home else m.away
+            if (crest && side.id.isNotBlank()) TeamPage.show(act, this, m.league, side) else MatchCard.show(act, this, m)
+        }
         row.setOnLongClickListener { matchMenu(m); true }
         return row
     }
+
+    /** The Start tile's two club colours, here fading into the page's black; null when ESPN names no colour. */
+    internal fun tint(home: Side, away: Side, strength: Float) =
+        TeamTint.pair(TeamTint.hex(home.color ?: home.alt), TeamTint.hex(away.color ?: away.alt), TeamTint.hex(away.alt))
+            ?.let { TeamTint.drawable(it, Corners.inner(act), strength, Color.BLACK) }
 
     private fun rank(state: String) = when (state) {
         "post" -> 2
@@ -1035,10 +1088,10 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     private fun teamLine(m: Match, s: Side): View {
         val line = LinearLayout(act)
         line.gravity = Gravity.CENTER_VERTICAL
-        line.setPadding(0, dp(1), 0, dp(1))
+        line.setPadding(0, dp(2), 0, dp(2))
         val crest = ImageView(act)
         crest.scaleType = ImageView.ScaleType.FIT_CENTER
-        line.addView(crest, LinearLayout.LayoutParams(dp(20), dp(20)).apply { rightMargin = dp(8) })
+        line.addView(crest, LinearLayout.LayoutParams(dp(26), dp(26)).apply { rightMargin = dp(10) })
         s.logo?.let { loadCrest(it, crest) }
 
         val done = m.state == "post"
@@ -1063,7 +1116,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         if (m.state != "pre") {
             val sc = TextView(act)
             sc.text = s.score ?: ""
-            sc.textSize = 20f
+            sc.textSize = 22f
             sc.typeface = if (lost) Typeface.create("sans-serif-light", Typeface.NORMAL) else Typeface.DEFAULT
             sc.setTextColor(if (lost) 0xFF9A9A9A.toInt() else if (m.state == "in") NothingLook.textAccentOr(act.accent) else Color.WHITE)
             sc.gravity = Gravity.END
@@ -1074,11 +1127,12 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
     }
 
     /** [sample] 4 for small crests and flags, 1 for big pictures (fighters, posters). */
-    internal fun loadCrest(url: String, into: ImageView, sample: Int = 4) {
+    internal fun loadCrest(url: String, into: ImageView, sample: Int = 4, shown: () -> Unit = {}) {
         val key = if (sample == 4) url else "$url#$sample"
         val have = crests.get(key)
         if (have != null) {
             into.setImageBitmap(have)
+            shown()
             return
         }
         into.tag = url
@@ -1097,7 +1151,10 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
             }.getOrNull() ?: return@execute
             main.post {
                 crests.put(key, bmp)
-                if (into.tag == url) into.setImageBitmap(bmp)
+                if (into.tag == url) {
+                    into.setImageBitmap(bmp)
+                    shown()
+                }
             }
         }
     }
