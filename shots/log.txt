@@ -1,8 +1,0 @@
-raw 403 class sun.net.www.protocol.https.HttpsURLConnectionImpl
-raw took 124
-1-football 3466
-at 196.0,38.0: [PREMIER LEAGUE, Hull, 9th in premier league · 24 pts, + add to favorites]
-at 196.0,108.0: [PREMIER LEAGUE, Liverpool, 4th in premier league · 29 pts, ★ in your favorites]
-at 376.0,38.0: [PREMIER LEAGUE, Hull, , Liverpool]
-at 20.0,50.0: [PREMIER LEAGUE, Hull, , Liverpool]
-page took 27668
