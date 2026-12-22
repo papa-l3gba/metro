@@ -78,33 +78,16 @@ class ShotsTest {
             log.appendText("matches ${ms.size} colour ${ms.firstOrNull()?.home?.color}\n")
             ms.firstOrNull()?.let { MatchCard.show(act, page, it); wait(8); shot(top(), "6-match") }
         }
-        for (slug in listOf("nba", "nhl", "nfl", "mlb")) step(slug) {
-            val l = SportsPage.LEAGUES.first { it.slug == slug }
-            for (q in listOf("", "?limit=20", "?limit=10", "?limit=5")) {
-                val u = "https://site.api.espn.com/apis/site/v3/sports/${l.sport}/$slug/leaders$q"
-                log.appendText(slug + q + runCatching { TeamData.boards(l.sport, org.json.JSONObject(Espn.get(act, u))).map { b -> b.title + b.leaders.size + b.leaders.first().let { it.name + it.value + it.team } } } + "\n")
-            }
-        }
-        step("spurs") {
-            TeamPage.show(act, page, SportsPage.LEAGUES.first { it.slug == "nba" }, SportsPage.Side("24", "Spurs", null, null, false))
-            wait(10); shot(top(), "7-spurs")
-        }
-        step("habs") {
-            TeamPage.show(act, page, SportsPage.LEAGUES.first { it.slug == "nhl" }, SportsPage.Side("10", "Canadiens", null, null, false))
-            wait(10); shot(top(), "8-habs")
-        }
-        step("scorers") {
-            val box = android.widget.LinearLayout(act).apply { orientation = android.widget.LinearLayout.VERTICAL }
-            val t = TopScorers(act, page)
-            val ls = listOf("esp.1", "nhl", "nba").map { s -> SportsPage.LEAGUES.first { it.slug == s } }
-            t.render(box, ls); wait(12); t.render(box, ls); wait(8); shot(box, "3-scorers")
-        }
         step("page") {
+            val dl = Dialog(act, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+            dl.setContentView(page); dl.show()
             page.refresh()
             for (i in 0 until 90) { if (views(col).any { it is TextView && it.text.toString() == "table" }) break; wait(1) }
-            stacks(14)
             wait(5); shot(col, "1-football")
             tap(col, "table"); wait(6); shot(col, "2-table")
+            tap(col, "top scorers"); wait(12); shot(col, "3-scorers")
+            tap(col, "nhl"); wait(3); shot(col, "9-nhl"); tap(col, "top scorers"); wait(6); shot(col, "10-nhl-scorers")
+            tap(col, "favorites"); wait(3); shot(col, "11-favorites")
         }
     }
 }

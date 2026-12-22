@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -1005,7 +1006,7 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         row.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             .apply { bottomMargin = dp(4) }
         // both clubs' colours fading into the black, stronger while they play
-        row.background = tint(m.home, m.away, if (m.state == "in") 0.75f else 0.5f)
+        row.background = tint(m.home, m.away, if (m.state == "in") 0.75f else 0.4f)
         row.clipToOutline = true
         val bar = View(act)
         if (fav) bar.setBackgroundColor(NothingLook.accentOr(act.accent))
@@ -1071,10 +1072,20 @@ class SportsPage(private val act: MainActivity) : FrameLayout(act) {
         return row
     }
 
-    /** The Start tile's two club colours, here fading into the page's black; null when ESPN names no colour. */
+    /**
+     * The Start tile's two club colours, here fading into the page's black. A white or black kit
+     * stays black instead of making a grey box (Ludwig wants none on this page).
+     */
     internal fun tint(home: Side, away: Side, strength: Float) =
-        TeamTint.pair(TeamTint.hex(home.color ?: home.alt), TeamTint.hex(away.color ?: away.alt), TeamTint.hex(away.alt))
-            ?.let { TeamTint.drawable(it, Corners.inner(act), strength, Color.BLACK) }
+        tint(TeamTint.pair(TeamTint.hex(home.color ?: home.alt), TeamTint.hex(away.color ?: away.alt), TeamTint.hex(away.alt)), strength)
+
+    internal fun tint(pair: Pair<Int, Int>?, strength: Float): GradientDrawable? {
+        fun clean(c: Int): Int {
+            val rgb = listOf(Color.red(c), Color.green(c), Color.blue(c))
+            return if (rgb.max() - rgb.min() < 24) Color.BLACK else c
+        }
+        return pair?.let { TeamTint.drawable(clean(it.first) to clean(it.second), Corners.inner(act), strength, Color.BLACK) }
+    }
 
     private fun rank(state: String) = when (state) {
         "post" -> 2

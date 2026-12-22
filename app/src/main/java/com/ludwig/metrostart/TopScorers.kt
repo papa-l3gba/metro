@@ -85,7 +85,7 @@ class TopScorers(private val act: MainActivity, private val page: SportsPage) {
         val url = if (lg.sport == "soccer") {
             "https://site.api.espn.com/apis/site/v2/sports/soccer/${lg.slug}/statistics"
         } else {
-            "https://site.api.espn.com/apis/site/v3/sports/${lg.sport}/${lg.slug}/leaders?limit=$LONG"
+            "https://site.api.espn.com/apis/site/v3/sports/${lg.sport}/${lg.slug}/leaders?limit=10" // ESPN answers http 500 to 20
         }
         return TeamData.boards(lg.sport, JSONObject(Espn.get(act, url, KEEP_MS)))
     }
