@@ -243,7 +243,7 @@ class Standings(private val act: MainActivity, private val page: SportsPage) {
     ): View {
         val row = LinearLayout(act)
         row.gravity = Gravity.CENTER_VERTICAL
-        row.setPadding(0, if (head) dp(6) else dp(7), 0, if (head) dp(4) else dp(7))
+        row.setPadding(0, if (head) dp(6) else dp(5), 0, if (head) dp(4) else dp(5))
         val b = View(act)
         b.setBackgroundColor(bar ?: if (head) Color.TRANSPARENT else 0xFF2A2A2A.toInt())
         row.addView(b, LinearLayout.LayoutParams(dp(4), if (head) dp(12) else dp(22)))
@@ -253,7 +253,7 @@ class Standings(private val act: MainActivity, private val page: SportsPage) {
 
         val crest = ImageView(act)
         crest.scaleType = ImageView.ScaleType.FIT_CENTER
-        row.addView(crest, LinearLayout.LayoutParams(dp(22), dp(22)).apply { rightMargin = dp(8) })
+        row.addView(crest, LinearLayout.LayoutParams(dp(18), dp(18)).apply { rightMargin = dp(8) })
         logo?.let { page.loadCrest(it, crest) }
 
         val nm = TextView(act)

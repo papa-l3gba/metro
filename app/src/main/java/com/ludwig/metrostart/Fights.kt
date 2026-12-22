@@ -416,10 +416,9 @@ class Fights(private val act: MainActivity, private val page: SportsPage) {
 
     private fun header(s: String) = TextView(act).apply {
         text = s
-        setTextColor(Color.WHITE)
-        textSize = 24f
-        typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-        setPadding(0, dp(22), 0, dp(8))
+        setTextColor(NothingLook.textAccentOr(act.accent))
+        textSize = 16f
+        setPadding(0, dp(16), 0, dp(2))
     }
 
     private fun row(e: Event): View {
