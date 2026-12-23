@@ -1803,6 +1803,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     void buildPeopleTile(FrameLayout t, Pin pin, int tw, int th) {
         final PeopleTile.GridView grid = new PeopleTile.GridView(this, PeopleTile.INSTANCE.rowsFor(pin.size), density);
         t.addView(grid, match());
+        PeopleNews.attach(this, t, grid, pin.size); // missed calls and birthdays between the photos
         if (pin.size != 's') {
             TextView lbl = label(TileNames.of(sp, pin.key, "People"), 13);
             lbl.setPadding(dp(8), 0, dp(30), dp(6));
@@ -4133,6 +4134,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 askPermission(Manifest.permission.READ_CONTACTS, REQ_CONTACTS, "contacts");
                 return;
             }
+            if (PeopleNews.tap(this, tile)) return; // the missed call or birthday on the tile
             Intent ppl = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CONTACTS)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             if (!startFrom(ppl, tile, null)) {

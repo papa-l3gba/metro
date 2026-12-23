@@ -132,6 +132,7 @@ object NotifStore {
         val previews = HashMap<String, MutableList<Preview>>()
         val ranking = runCatching { service?.get()?.currentRanking }.getOrNull()
         call = all?.let { readCall(it) }
+        PeopleNews.readCalls(all)
         all?.forEach { s ->
             // app tile previews: own parser, so the Me tile stays exactly as it is
             runCatching {
@@ -186,6 +187,7 @@ object NotifStore {
         synchronized(byPkg) { byPkg.clear() }
         synchronized(previewsByPkg) { previewsByPkg.clear() }
         call = null
+        PeopleNews.readCalls(null)
         all = emptyList()
         main.post { synchronized(watchers) { ArrayList(watchers) }.forEach { it() } }
     }
