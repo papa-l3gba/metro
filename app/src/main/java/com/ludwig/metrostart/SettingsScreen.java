@@ -415,6 +415,7 @@ final class SettingsScreen {
         });
 
         settingsItem(col, "app list order", AppNews.sortLabel(act), 0, () -> AppNews.pickSort(act, refresh));
+        settingsItem(col, "hidden apps", HiddenApps.label(act), 0, () -> HiddenApps.manage(act, refresh));
         settingsItem(col, "most used apps", AppUse.on(act.sp) ? "on, your most opened apps sit on top of the app list"
                 : "off", 0, () -> {
             AppUse.toggle(act);

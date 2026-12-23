@@ -77,7 +77,7 @@ object AppNews {
 
     /** Apps in the order the list should show them (a copy; [MainActivity.apps] stays a to z). */
     fun ordered(act: MainActivity): List<MainActivity.AppEntry> {
-        val list = ArrayList(act.apps)
+        val list = ArrayList(HiddenApps.shown(act))
         if (newestFirst(act)) {
             runCatching { list.sortWith(compareByDescending { installTime(act, it) }) }
         }

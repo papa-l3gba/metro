@@ -37,7 +37,7 @@ object PrefRepair {
         "eggTaps" to T.INT, "arcGame" to T.STRING, "nothing" to T.BOOLEAN, "nothingLight" to T.BOOLEAN, "nothingSquare" to T.BOOLEAN,
         // clock tile as the big notification tile
         // app list order and opened fresh installs
-        "startLocked" to T.BOOLEAN, "appOpens" to T.STRING, "appTop" to T.BOOLEAN,
+        "startLocked" to T.BOOLEAN, "appOpens" to T.STRING, "appTop" to T.BOOLEAN, "hiddenApps" to T.SET,
         "appSort" to T.STRING, "appNewOpened" to T.SET,
         // authentic Windows Phone look options
         "tileCorners" to T.STRING, "drawerAccentSquares" to T.BOOLEAN,

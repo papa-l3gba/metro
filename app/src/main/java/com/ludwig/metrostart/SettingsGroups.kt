@@ -16,7 +16,7 @@ object SettingsGroups {
             "colour from album cover", "material you accent", "accent colour", "background",
             "tile style", "tile corners", "app list tiles", "amoled black", "tile transparency", "tile colours",
             "clear custom tile colours", "icons", "line icons", "icon pack", "thin tile font",
-            "tiles per row", "grid gap", "dock", "dock style", "app list order", "most used apps",
+            "tiles per row", "grid gap", "dock", "dock style", "app list order", "most used apps", "hidden apps",
             "live tile motion", "live tile animation", "tile turn animation",
             "background parallax", "slide time", "lock start screen", "undo last tile change", "reset start screen")),
         Group("tiles", "photos, people, weather, teams, clock, widgets", setOf(

@@ -66,7 +66,7 @@ class AppDrawerController(private val act: MainActivity) {
 
     fun matches(q: String): List<MainActivity.AppEntry> {
         val used = AppUse.scores(act.sp)
-        return AppSearch.find(act.apps, q, { it.label.orEmpty() }, { used[it.key] ?: 0f })
+        return AppSearch.find(HiddenApps.shown(act), q, { it.label.orEmpty() }, { used[it.key] ?: 0f })
     }
 
     /** The keys in the "most used" row right now. */
@@ -74,7 +74,7 @@ class AppDrawerController(private val act: MainActivity) {
 
     /** The "most used" row (AppUse.kt), above the list while nothing is typed. */
     private fun addTop() {
-        topKeys = AppUse.top(act.sp) { act.byKey.containsKey(it) }
+        topKeys = AppUse.top(act.sp) { act.byKey.containsKey(it) && !HiddenApps.isHidden(act, it) }
         val apps = topKeys.mapNotNull { act.byKey[it] }
         if (apps.isEmpty()) return
         items.add(RowItem.SectionHeader("most used"))
@@ -84,7 +84,7 @@ class AppDrawerController(private val act: MainActivity) {
     /** Another app made it into the "most used" row: show it, if the list isn't being searched. */
     fun refreshTop() {
         if (act.query().isNotEmpty()) return
-        if (AppUse.top(act.sp) { act.byKey.containsKey(it) } != topKeys) rebuild()
+        if (AppUse.top(act.sp) { act.byKey.containsKey(it) && !HiddenApps.isHidden(act, it) } != topKeys) rebuild()
     }
 
     fun rebuild() {
@@ -118,7 +118,7 @@ class AppDrawerController(private val act: MainActivity) {
             return
         }
         var last = 0.toChar()
-        for (e in act.apps) {
+        for (e in HiddenApps.shown(act)) {
             val ch = letterOf(e)
             if (ch != last) {
                 last = ch

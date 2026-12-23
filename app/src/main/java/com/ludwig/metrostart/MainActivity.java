@@ -5482,6 +5482,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 }));
         labels.add("app info");
         acts.add(() -> AppCatalog.openAppDetails(this, e));
+        labels.add("hide from this list");
+        acts.add(() -> HiddenApps.hide(this, e));
         labels.add("uninstall");
         acts.add(() -> {
             try {
