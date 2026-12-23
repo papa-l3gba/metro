@@ -886,6 +886,16 @@ final class SettingsScreen {
             }
         });
 
+        settingsItem(col, "lock start screen", StartLock.on(act)
+                ? "on, holding a tile can't move or remove it" : "off, hold a tile to move, resize or remove it", 0, () -> {
+            StartLock.set(act, !StartLock.on(act));
+            refresh.run();
+        });
+        settingsItem(col, "undo last tile change", StartUndo.label(act), 0, () -> {
+            StartUndo.undo(act);
+            refresh.run();
+        });
+
         settingsItem(col, "reset start screen", "back to the default tiles", 0, () -> {
             dlg.dismiss();
             act.exitEdit();

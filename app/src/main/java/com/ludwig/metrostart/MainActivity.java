@@ -1274,6 +1274,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     void savePins() {
+        StartUndo.changing(this);
         PinRepository.savePins(this);
     }
 
@@ -1477,6 +1478,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         // scrolling ends with the last row's bottom right at the screen bottom (or the dock)
         canvasBase = gap + rows * (unit + gap) + extra + dockSpace(); // one thin gap above the first row and under the last
         canvas.setMinimumHeight(canvasBase + (editMode ? dp(240) : 0));
+        StartUndo.laidOut(this);
     }
 
     List<int[]> rowPushes = new ArrayList<>();
@@ -1565,6 +1567,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         t.setOnTouchListener((v, ev) -> onTileTouch(pin, v, ev));
         t.setOnLongClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            if (StartLock.hold(this, pin)) return true; // locked: a small menu, never edit mode
             if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
             editMode = true;
             editing = pin;
@@ -1673,6 +1676,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         });
         t.setOnLongClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            if (StartLock.hold(this, pin)) return true; // locked: a small menu, never edit mode
             if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
             editMode = true;
             editing = pin;
@@ -4013,6 +4017,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         handler.removeCallbacks(autoScroll);
         swapGuard = null;
         FreeGrid.endDrag();
+        StartUndo.changing(this);
         // keep the pin order the same as the spots, top to bottom
         Collections.sort(pins, (a, b2) -> Integer.compare(FreeGrid.rank(a.key), FreeGrid.rank(b2.key)));
         if (dragView != null) {
@@ -4172,6 +4177,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
         showPalette();
         refreshDock();
+        StartUndo.refreshButton(this);
     }
 
     /** The bottom panel is gone: tile options open from the colour button on the tile itself. */
@@ -4372,6 +4378,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         editing = null;
         hidePalette();
         refreshDock();
+        StartUndo.refreshButton(this);
         for (View v : tileViews.values()) {
             if (v instanceof FrameLayout) removeBadges((FrameLayout) v);
             v.setTranslationZ(0);

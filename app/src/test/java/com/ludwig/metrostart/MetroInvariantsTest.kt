@@ -222,6 +222,35 @@ class MetroInvariantsTest {
         assertEquals(listOf("a", "b"), pins.map { it.key })
     }
 
+    @Test
+    fun `undo puts tiles, spots and folders back and survives broken data`() {
+        val sp = FakeSharedPreferences()
+        sp.edit().putString("pins", "a|m;folder:1|m;").putString("tilePos", "6#a|0|0;folder:1|0|2;")
+            .putString("fapps_folder:1", "x\ny").putString("fname_folder:1", "games").apply()
+        val before = StartUndo.capture(sp)!!
+        // the folder is unpacked and a tile moved
+        sp.edit().putString("pins", "a|s;x|m;y|m;").putString("tilePos", "6#a|4|1;x|0|0;y|0|2;")
+            .remove("fapps_folder:1").remove("fname_folder:1").apply()
+        val store = FakeSharedPreferences()
+        StartUndo.push(store, before)
+        assertTrue(StartUndo.restore(sp, StartUndo.pop(store)!!))
+        assertEquals(before, StartUndo.capture(sp))
+        assertEquals("games", sp.getString("fname_folder:1", null))
+        assertEquals(null, StartUndo.pop(store))
+
+        assertFalse(StartUndo.restore(sp, "broken"))
+        assertFalse(StartUndo.restore(sp, "[]"))
+        assertEquals(before, StartUndo.capture(sp)) // unreadable: Start stays as it is
+        // spots of another column count are not used
+        sp.edit().putString("tilePos", "8#a|2|2;").apply()
+        assertTrue(StartUndo.restore(sp, before))
+        assertEquals("8#a|2|2;", sp.getString("tilePos", null))
+        // only the newest steps are kept
+        for (i in 1..StartUndo.MAX + 3) StartUndo.push(store, "s$i")
+        assertEquals(StartUndo.MAX, StartUndo.steps(store).size)
+        assertEquals("s${StartUndo.MAX + 3}", StartUndo.pop(store))
+    }
+
     private fun assertNoOverlapAndAligned(spans: List<IntArray>, pos: List<IntArray>, cols: Int) {
         val maxRow = pos.indices.maxOf { i -> pos[i][0] + spans[i][1] }
         val grid = Array(maxRow) { IntArray(cols) { -1 } }
