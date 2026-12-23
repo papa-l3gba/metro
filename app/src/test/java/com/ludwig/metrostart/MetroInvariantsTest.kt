@@ -280,6 +280,22 @@ class MetroInvariantsTest {
         assertEquals(mapOf("ok" to 2f), AppUse.scores(sp))
     }
 
+    @Test
+    fun `birthdays are read in every way phones save them`() {
+        val today = java.time.LocalDate.of(2026, 12, 28)
+        assertEquals(0L to 36, PeopleNews.daysUntil("1990-12-28", today))
+        assertEquals(1L to null, PeopleNews.daysUntil("--12-29", today))
+        assertEquals(5L to 27, PeopleNews.daysUntil("20000102", today))
+        assertEquals(364L to 37, PeopleNews.daysUntil("1990-12-27", today))
+        assertEquals(1L to null, PeopleNews.daysUntil("1604-12-29", today))
+        assertEquals(3L to 5, PeopleNews.daysUntil("2021-12-31T00:00:00Z", today))
+        assertEquals(1L, PeopleNews.daysUntil("2000-02-29", java.time.LocalDate.of(2027, 2, 27))?.first)
+        for (bad in listOf("", "hello", "1990-13-01", "12/28/1990")) assertEquals(null, PeopleNews.daysUntil(bad, today))
+        assertEquals("Mum", PeopleNews.whoCalled("Missed call", "Mum"))
+        assertEquals("Mum", PeopleNews.whoCalled("Mum", "Appel manqué"))
+        assertEquals("", PeopleNews.whoCalled("2 missed calls", ""))
+    }
+
     private fun assertNoOverlapAndAligned(spans: List<IntArray>, pos: List<IntArray>, cols: Int) {
         val maxRow = pos.indices.maxOf { i -> pos[i][0] + spans[i][1] }
         val grid = Array(maxRow) { IntArray(cols) { -1 } }
