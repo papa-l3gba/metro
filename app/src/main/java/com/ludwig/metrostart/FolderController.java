@@ -70,10 +70,11 @@ final class FolderController {
         }
         if (!small) {
             TextView lbl = act.label(folderName(act, pin.key), 12);
-            lbl.setPadding(act.dp(8), 0, act.dp(6), act.dp(6));
+            lbl.setPadding(act.dp(8), 0, act.dp(28), act.dp(6));
             t.addView(lbl, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START));
         }
+        FolderStrip.addCount(act, t, pin); // notifications waiting inside
     }
 
     static void openFolder(final MainActivity act, final MainActivity.Pin pin) {
