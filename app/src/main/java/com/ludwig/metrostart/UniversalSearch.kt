@@ -85,7 +85,7 @@ object UniversalSearch {
     fun matchSettings(query: String): List<SettingPage> {
         val q = query.lowercase(Locale.getDefault())
         if (q.isEmpty()) return emptyList()
-        return pages.filter { matches(it, q) }
+        return pages.filter { matches(it, AppSearch.norm(q)) }
     }
 
     @JvmStatic
@@ -192,7 +192,8 @@ object UniversalSearch {
     private fun matches(p: SettingPage, q: String): Boolean {
         if (q.isEmpty()) return false
         if (p.label.contains(q)) return true
-        return p.words.split(' ').any { it.startsWith(q) } || (q.length >= 3 && p.words.contains(q))
+        val words = AppSearch.norm(p.words)
+        return words.split(' ').any { it.startsWith(q) } || (q.length >= 3 && words.contains(q))
     }
 
     private fun queryContacts(ctx: Context, q: String): List<Contact> {

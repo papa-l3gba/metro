@@ -415,6 +415,11 @@ final class SettingsScreen {
         });
 
         settingsItem(col, "app list order", AppNews.sortLabel(act), 0, () -> AppNews.pickSort(act, refresh));
+        settingsItem(col, "most used apps", AppUse.on(act.sp) ? "on, your most opened apps sit on top of the app list"
+                : "off", 0, () -> {
+            AppUse.toggle(act);
+            refresh.run();
+        });
 
         settingsItem(col, "tile colours", act.mixed ? "original: every app in its logo colour"
                 : act.customColors.isEmpty() ? "same colour for all tiles (accent colour)"
