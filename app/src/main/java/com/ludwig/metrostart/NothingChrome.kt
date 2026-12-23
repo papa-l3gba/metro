@@ -43,7 +43,7 @@ object NothingChrome {
                 gravity = Gravity.START
             }.also { col.addView(it, 0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
             head.visibility = View.VISIBLE
-            val n = act.apps.size
+            val n = HiddenApps.shown(act).size
             if (on) {
                 head.setPadding(act.dp(18f), act.dp(14f), act.dp(18f), 0)
                 head.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
