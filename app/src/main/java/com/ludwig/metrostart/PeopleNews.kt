@@ -276,6 +276,7 @@ object PeopleNews {
             if (size == 'm') TextFit.oneLine(big, 0.55f) // a long name or number shrinks instead of being cut
             sub.text = f.sub
             sub.visibility = if (f.sub.isEmpty()) View.GONE else View.VISIBLE
+            if (size == 'm') TextFit.oneLine(sub, 0.65f) // "tomorrow, turns 30" stays whole too
         }
 
         private fun flipTo(f: Face?) {
