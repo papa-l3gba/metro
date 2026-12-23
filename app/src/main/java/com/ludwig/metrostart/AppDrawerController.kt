@@ -34,6 +34,7 @@ class AppDrawerController(private val act: MainActivity) {
         class SectionHeader(val text: String, val empty: Boolean = false) : RowItem
         class Setting(val page: UniversalSearch.SettingPage) : RowItem
         class Contact(val contact: UniversalSearch.Contact) : RowItem
+        class Top(val apps: List<MainActivity.AppEntry>) : RowItem
     }
 
     private companion object {
@@ -42,7 +43,8 @@ class AppDrawerController(private val act: MainActivity) {
         const val TYPE_SECTION = 2
         const val TYPE_SETTING = 3
         const val TYPE_CONTACT = 4
-        const val TYPE_COUNT = 5
+        const val TYPE_TOP = 5
+        const val TYPE_COUNT = 6
     }
 
     private val items = ArrayList<RowItem>(256)
@@ -63,16 +65,26 @@ class AppDrawerController(private val act: MainActivity) {
     }
 
     fun matches(q: String): List<MainActivity.AppEntry> {
-        if (q.isEmpty()) return emptyList()
-        val prefix = ArrayList<MainActivity.AppEntry>()
-        val substring = ArrayList<MainActivity.AppEntry>()
-        for (e in act.apps) {
-            val l = e.label.lowercase(Locale.getDefault())
-            if (l.startsWith(q)) prefix.add(e)
-            else if (l.contains(q)) substring.add(e)
-        }
-        prefix.addAll(substring)
-        return prefix
+        val used = AppUse.scores(act.sp)
+        return AppSearch.find(act.apps, q, { it.label.orEmpty() }, { used[it.key] ?: 0f })
+    }
+
+    /** The keys in the "most used" row right now. */
+    private var topKeys: List<String> = emptyList()
+
+    /** The "most used" row (AppUse.kt), above the list while nothing is typed. */
+    private fun addTop() {
+        topKeys = AppUse.top(act.sp) { act.byKey.containsKey(it) }
+        val apps = topKeys.mapNotNull { act.byKey[it] }
+        if (apps.isEmpty()) return
+        items.add(RowItem.SectionHeader("most used"))
+        items.add(RowItem.Top(apps))
+    }
+
+    /** Another app made it into the "most used" row: show it, if the list isn't being searched. */
+    fun refreshTop() {
+        if (act.query().isNotEmpty()) return
+        if (AppUse.top(act.sp) { act.byKey.containsKey(it) } != topKeys) rebuild()
     }
 
     fun rebuild() {
@@ -98,6 +110,7 @@ class AppDrawerController(private val act: MainActivity) {
         UniversalSearch.cancelPendingSearch()
         AppNews.refresh(act)
         items.clear()
+        addTop()
         if (AppNews.newestFirst(act)) {
             // newest installed first: one plain list, no letters
             for (e in AppNews.ordered(act)) items.add(RowItem.App(e))
@@ -264,6 +277,7 @@ class AppDrawerController(private val act: MainActivity) {
             is RowItem.SectionHeader -> TYPE_SECTION
             is RowItem.Setting -> TYPE_SETTING
             is RowItem.Contact -> TYPE_CONTACT
+            is RowItem.Top -> TYPE_TOP
         }
 
         private fun resetMotion(v: View) {
@@ -279,6 +293,7 @@ class AppDrawerController(private val act: MainActivity) {
                 is RowItem.SectionHeader -> bindSection(item, convertView)
                 is RowItem.Setting -> bindSetting(item.page, convertView)
                 is RowItem.Contact -> bindContact(item.contact, convertView)
+                is RowItem.Top -> bindTop(item.apps, convertView)
             }
         }
 
@@ -349,6 +364,64 @@ class AppDrawerController(private val act: MainActivity) {
                 true
             }
             return holder.row
+        }
+
+        /** The most used apps side by side: the same squares as the list, each with its name under it. */
+        private fun bindTop(apps: List<MainActivity.AppEntry>, convertView: View?): View {
+            val row = (convertView as? LinearLayout) ?: LinearLayout(act).apply {
+                setPadding(0, act.dp(4f), 0, act.dp(6f))
+            }
+            resetMotion(row)
+            row.removeAllViews()
+            for (i in 0 until AppUse.ROW) {
+                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                val e = apps.getOrNull(i)
+                if (e == null) {
+                    row.addView(View(act), LinearLayout.LayoutParams(0, 1, 1f)) // fewer apps keep the same width
+                    continue
+                }
+                val box = FrameLayout(act)
+                act.paintListBox(box, act.listColor(e), e.key)
+                val g = act.dp(32f)
+                // white like the list's own squares, also in the light nothing style
+                val bmp = act.renderGlyphBitmap(e, g, true)
+                val glyph: View = if (bmp != null) ImageView(act).apply { setImageBitmap(bmp) } else TextView(act).apply {
+                    text = e.label.take(1).uppercase(Locale.getDefault())
+                    setTextColor(Color.WHITE)
+                    setTextSize(TypedValue.COMPLEX_UNIT_PX, g * 0.8f)
+                    gravity = Gravity.CENTER
+                    includeFontPadding = false
+                    typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                }
+                box.addView(glyph, FrameLayout.LayoutParams(g, g, Gravity.CENTER))
+                val name = TextView(act).apply {
+                    setTextColor(Color.WHITE)
+                    text = e.label
+                    isSingleLine = true
+                    ellipsize = TextUtils.TruncateAt.END
+                    gravity = Gravity.START
+                    setPadding(0, act.dp(4f), act.dp(6f), 0)
+                }
+                applyRowFont(name)
+                name.textSize = if (NothingLook.enabled) 10f else 12f
+                val cell = LinearLayout(act).apply {
+                    orientation = LinearLayout.VERTICAL
+                    contentDescription = e.label
+                    addView(box, LinearLayout.LayoutParams(act.dp(50f), act.dp(50f)))
+                    addView(name, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                    setOnClickListener {
+                        act.hideKeyboard()
+                        act.launch(e, box)
+                    }
+                    setOnLongClickListener {
+                        act.showAppMenu(e)
+                        true
+                    }
+                }
+                Tilt.attachRow(cell)
+                row.addView(cell, lp)
+            }
+            return row
         }
 
         private fun createAppHolder(): AppHolder {

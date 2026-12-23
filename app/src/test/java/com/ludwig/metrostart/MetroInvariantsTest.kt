@@ -251,6 +251,35 @@ class MetroInvariantsTest {
         assertEquals("s${StartUndo.MAX + 3}", StartUndo.pop(store))
     }
 
+    @Test
+    fun `app search forgives accents and typos and puts the best match first`() {
+        val apps = listOf("Calculator", "Fenêtres", "Gmail", "Google Maps", "Maps Go", "Home Assistant", "WhatsApp", "YouTube", "YouTube Music")
+        fun find(q: String, used: Map<String, Float> = emptyMap()) = AppSearch.find(apps, q, { it }, { used[it] ?: 0f })
+        assertEquals("YouTube", find("yuotube").first())
+        assertEquals(listOf("WhatsApp"), find("watsap"))
+        assertEquals(listOf("Fenêtres"), find("fenetr"))
+        assertEquals(listOf("Fenêtres"), find("FENÊ"))
+        assertEquals(listOf("Maps Go", "Google Maps"), find("maps"))
+        assertEquals(listOf("Google Maps"), find("gogle maps"))
+        assertEquals(listOf("Gmail", "Google Maps"), find("gm"))
+        assertEquals(listOf("Home Assistant"), find("homeass"))
+        assertEquals(listOf("YouTube Music", "YouTube"), find("you", mapOf("YouTube Music" to 3f)))
+        assertEquals(emptyList<String>(), find("zzzz"))
+        assertEquals(emptyList<String>(), find(" "))
+    }
+
+    @Test
+    fun `most used apps need a few opens and skip apps that are gone`() {
+        val sp = FakeSharedPreferences()
+        fun open(vararg keys: String) = keys.forEach { AppUse.count(sp, it) }
+        open("a", "b", "c", "a", "b", "gone", "gone", "gone")
+        assertEquals(emptyList<String>(), AppUse.top(sp) { it != "gone" })
+        open("c", "a")
+        assertEquals(listOf("a", "c", "b"), AppUse.top(sp) { it != "gone" })
+        sp.edit().putString("appOpens", "x=;=3;y=NaN;;ok=2").apply()
+        assertEquals(mapOf("ok" to 2f), AppUse.scores(sp))
+    }
+
     private fun assertNoOverlapAndAligned(spans: List<IntArray>, pos: List<IntArray>, cols: Int) {
         val maxRow = pos.indices.maxOf { i -> pos[i][0] + spans[i][1] }
         val grid = Array(maxRow) { IntArray(cols) { -1 } }
