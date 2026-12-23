@@ -653,6 +653,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         super.onNewIntent(intent);
         // Home button pressed
         exitEdit();
+        FolderStrip.close(this, false);
         if (page != 0) {
             pager.setPage(0, true); // the tiles fly in with the page (WpMotion.follow)
         } else {
@@ -679,6 +680,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             exitEdit();
         } else if (page != 0) {
             pager.setPage(0, true); // the tiles fly in with the page (WpMotion.follow)
+        } else if (FolderStrip.isOpen()) {
+            FolderStrip.close(this, true);
         } else if (startScroll != null) {
             startScroll.smoothScrollTo(0, 0);
         }
@@ -708,7 +711,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         startScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         canvas = new FrameLayout(this);
         canvas.setClipChildren(false);
-        canvas.setOnClickListener(v -> exitEdit());
+        canvas.setOnClickListener(v -> {
+            exitEdit();
+            FolderStrip.close(this, true);
+        });
         startScroll.addView(canvas, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         Squish.attach(startScroll, false); // Windows Phone squeeze at the bottom (top = notification shade)
@@ -1432,6 +1438,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             return;
         }
         int rows = 0;
+        FolderStrip.forget(this); // an open folder closes when Start is laid out again
         pinRects.clear();
         List<Pin> laid = new ArrayList<>();
         List<int[]> spans = new ArrayList<>();
@@ -3373,7 +3380,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     void updateBadges() {
         for (Map.Entry<Pin, TextView> en : badgeViews.entrySet()) {
             AppEntry e = byKey.get(en.getKey().key);
-            int n = (badges && e != null) ? MediaListener.count(e.pkg) : 0;
+            int n = !badges ? 0 : e != null ? MediaListener.count(e.pkg)
+                    : isFolder(en.getKey().key) ? FolderStrip.count(this, en.getKey().key) : 0;
             TextView v = en.getValue();
             if (n > 0) {
                 v.setText(n > 99 ? "99+" : String.valueOf(n));
@@ -4037,7 +4045,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             return;
         }
         if (isFolder(pin.key)) {
-            openFolder(pin);
+            FolderStrip.toggle(this, pin); // opens right on Start, like Windows Phone
             return;
         }
         View tile = tileViews.get(pin);
@@ -4157,6 +4165,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     }
 
     void applyEditVisuals() {
+        FolderStrip.close(this, false);
         for (Pin p : pins) {
             View v = tileViews.get(p);
             if (!(v instanceof FrameLayout)) continue;
