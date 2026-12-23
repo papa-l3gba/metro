@@ -167,6 +167,10 @@ object PeopleNews {
         return out
     }
 
+    /** A medium tile has room for the first name only; a phone number stays whole. */
+    fun shortName(name: String): String =
+        if (name.firstOrNull()?.isLetter() == true) name.substringBefore(' ') else name
+
     private const val TAG = "peopleNews"
 
     /** Puts the news over the photos of a People tile. */
@@ -248,7 +252,7 @@ object PeopleNews {
             setTextColor(Color.WHITE)
             textSize = sp
             includeFontPadding = false
-            maxLines = if (name) 2 else 1
+            maxLines = if (name && size != 'm') 2 else 1
             ellipsize = TextUtils.TruncateAt.END
             typeface = Typeface.create(if (name) "sans-serif-light" else "sans-serif", Typeface.NORMAL)
             setPadding(0, act.dp(2f), 0, act.dp(2f))
@@ -268,7 +272,8 @@ object PeopleNews {
         private fun fill(f: Face) {
             shown = f
             head.text = f.head
-            big.text = if (size == 's') missed.sumOf { it.count }.coerceAtLeast(1).toString() else f.big
+            big.text = if (size == 's') missed.sumOf { it.count }.coerceAtLeast(1).toString() else if (size == 'm') shortName(f.big) else f.big
+            if (size == 'm') TextFit.oneLine(big, 0.55f) // a long name or number shrinks instead of being cut
             sub.text = f.sub
             sub.visibility = if (f.sub.isEmpty()) View.GONE else View.VISIBLE
         }
