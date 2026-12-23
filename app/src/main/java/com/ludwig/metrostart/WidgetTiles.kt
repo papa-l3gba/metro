@@ -218,8 +218,11 @@ object WidgetTiles {
         a.savePins()
     }
 
-    /** Frees the widget when its tile is unpinned. */
-    fun remove(ctx: Context, key: String) {
+    /** The widget's tile is unpinned: kept until no undo step needs it, then freed (StartUndo.kt). */
+    fun remove(ctx: Context, key: String) = StartUndo.trash(ctx, key)
+
+    /** Gives the widget back to Android. */
+    fun free(ctx: Context, key: String) {
         val id = idOf(key)
         if (id >= 0) try {
             host(ctx).deleteAppWidgetId(id)

@@ -18,7 +18,7 @@ object SettingsGroups {
             "clear custom tile colours", "icons", "line icons", "icon pack", "thin tile font",
             "tiles per row", "grid gap", "dock", "dock style", "app list order",
             "live tile motion", "live tile animation", "tile turn animation",
-            "background parallax", "slide time", "reset start screen")),
+            "background parallax", "slide time", "lock start screen", "undo last tile change", "reset start screen")),
         Group("tiles", "photos, people, weather, teams, clock, widgets", setOf(
             "photos tile", "photos folder", "arcade tile", "dot battery tile", "steps tile", "people tile", "weather tile", "my teams tile",
             "clock tile", "clock background", "battery & volume tile", "widget tile", "home assistant", "immich")),
