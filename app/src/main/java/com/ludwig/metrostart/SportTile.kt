@@ -180,7 +180,31 @@ object SportTile {
         val q = android.net.Uri.encode(query)
         val i = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/search?q=$q"))
             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (!act.startFrom(i, tile, "no browser found")) act.pager.setPage(-2, true)
+        launchLook(act, i, tile)
+        val ok = try {
+            act.startFrom(i, tile, "no browser found")
+        } finally {
+            act.launchGlyph = null
+            act.launchColor = null
+        }
+        if (!ok) act.pager.setPage(-2, true)
+    }
+
+    /**
+     * Opens like an app tile does: a card in the browser's own tile colour with its icon in the
+     * middle, never a stretched picture of the match text (Ludwig, Dec 23).
+     */
+    private fun launchLook(act: MainActivity, i: android.content.Intent, tile: View?) {
+        if (tile == null) return
+        val pkg = runCatching {
+            act.packageManager.resolveActivity(i, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        }.getOrNull()
+        if (pkg != null && Browsers.isBrowser(act, pkg)) act.musicLaunchLook(pkg, tile)
+        // no default browser picked (Android asks which one): a plain card in the tiles' colour
+        if (act.launchGlyph == null) {
+            act.launchGlyph = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+            act.launchColor = act.accent
+        }
     }
 
     private fun findTeamView(v: View?): TeamView? {
