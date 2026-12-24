@@ -24,7 +24,8 @@ object Corners {
 
     /**
      * Optional user override for corner radius:
-     * "auto" (follow tile style), "sharp" (0dp WP8), "soft" (12dp/8dp), or "rounded" (20dp/12dp).
+     * "auto" (follow tile style), "sharp" (0dp WP8),
+     * "small" (8dp/5dp, nearly square cards), "soft" (12dp/8dp), or "rounded" (20dp/12dp).
      */
     @JvmStatic
     @Volatile
@@ -34,6 +35,7 @@ object Corners {
     @JvmStatic
     fun tileDp(): Float = when (preset) {
         "sharp" -> 0f
+        "small" -> 8f
         "soft" -> 12f
         "rounded" -> TILE_DP
         else -> if (round()) TILE_DP else 0f
@@ -43,6 +45,7 @@ object Corners {
     @JvmStatic
     fun innerDp(): Float = when (preset) {
         "sharp" -> 0f
+        "small" -> 5f
         "soft" -> 8f
         "rounded" -> INNER_DP
         else -> if (round()) INNER_DP else 0f
@@ -52,7 +55,7 @@ object Corners {
     @JvmStatic
     fun round(): Boolean = when (preset) {
         "sharp" -> false
-        "soft", "rounded" -> true
+        "small", "soft", "rounded" -> true
         else -> if (NothingLook.enabled) !NothingLook.square else styleRound
     }
 

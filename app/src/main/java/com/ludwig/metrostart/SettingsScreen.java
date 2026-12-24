@@ -260,10 +260,11 @@ final class SettingsScreen {
             act.showMenu("tile style", labels, acts, styleNow);
         });
 
-        final String[] cornerKeys = {"auto", "sharp", "soft", "rounded"};
+        final String[] cornerKeys = {"auto", "sharp", "small", "soft", "rounded"};
         final String[] cornerNames = {
                 "auto (follow tile style)",
                 "sharp (0dp, classic windows phone 8)",
+                "small round (8dp tiles / 5dp list)",
                 "soft (12dp tiles / 8dp list)",
                 "rounded (20dp tiles / 12dp list)"
         };
