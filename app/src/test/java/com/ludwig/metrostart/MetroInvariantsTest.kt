@@ -142,6 +142,30 @@ class MetroInvariantsTest {
         assertEquals('m', parsed[1].size)
     }
 
+    // ------------------------------------------------------------------ Corners
+
+    @Test
+    fun `small round corners work in the windows style and auto stays square`() {
+        val before = Corners.preset
+        val style = Corners.styleRound
+        try {
+            Corners.styleRound = false
+            Corners.preset = "auto"
+            assertEquals(0f, Corners.tileDp(), 0f)
+            assertEquals(false, Corners.round())
+            Corners.preset = "small"
+            assertEquals(8f, Corners.tileDp(), 0f)
+            assertEquals(5f, Corners.innerDp(), 0f)
+            assertEquals(true, Corners.round())
+            // a value from another version falls back to the style's own corners
+            Corners.preset = "unknown"
+            assertEquals(0f, Corners.tileDp(), 0f)
+        } finally {
+            Corners.preset = before
+            Corners.styleRound = style
+        }
+    }
+
     // ------------------------------------------------------------------ TilePacker & FreeGrid
 
     @Test

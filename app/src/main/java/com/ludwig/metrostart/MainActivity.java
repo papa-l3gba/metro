@@ -1340,6 +1340,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
 
     void rebuildStart() {
         syncPins();
+        Corners.setPreset(sp != null ? sp.getString("tileCorners", "auto") : "auto");
         Corners.setStyleRound(glass || modern); // one corner look for tiles and popups (Corners.kt)
         canvas.removeAllViews();
         tileViews.clear();
@@ -1541,7 +1542,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             c = colorFor(pin.key);
         } catch (Exception ignored) {
         }
-        if (NothingLook.getEnabled()) t.setBackground(NothingLook.tile(t, dp(20), NothingColors.get(pin.key)));
+        if (NothingLook.getEnabled()) t.setBackground(NothingLook.tile(t, Corners.tile(this), NothingColors.get(pin.key)));
         else t.setBackgroundColor(c);
         AppEntry e = byKey.get(pin.key);
         TextView name = new TextView(this);
@@ -1589,7 +1590,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         paintTile(t, colorFor(pin.key), pin.key);
         // sliding pages must never draw outside their own tile
         t.setClipChildren(true);
-        t.setOutlineProvider(glass || modern || NothingLook.getEnabled() ? rounded() : ViewOutlineProvider.BOUNDS);
+        t.setOutlineProvider(Corners.round() ? rounded() : ViewOutlineProvider.BOUNDS);
         t.setClipToOutline(true);
 
         if (pin.key.equals(CLOCK) && ClockNotif.on(sp)) {
@@ -4763,7 +4764,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (NothingLook.getEnabled()) {
             // the nothing style: plain grey (or white) rounded tiles, or the colour picked for this tile
             frosted.remove(v);
-            v.setBackground(NothingLook.tile(v, dp(20), NothingColors.get(key)));
+            v.setBackground(NothingLook.tile(v, Corners.tile(this), NothingColors.get(key)));
             return;
         }
         if (windowTiles && !"system".equals(wall) && wallInTile(key)) {

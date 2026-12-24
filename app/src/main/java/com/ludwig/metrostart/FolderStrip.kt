@@ -190,7 +190,7 @@ object FolderStrip {
     private fun appTile(act: MainActivity, folder: MainActivity.Pin, p: MainActivity.Pin, e: MainActivity.AppEntry, side: Int): View {
         val t = FrameLayout(act)
         act.paintTile(t, act.colorFor(e.key), e.key)
-        t.outlineProvider = if (act.glass || act.modern || NothingLook.enabled) act.rounded() else ViewOutlineProvider.BOUNDS
+        t.outlineProvider = if (Corners.round()) act.rounded() else ViewOutlineProvider.BOUNDS
         t.clipToOutline = true
         t.contentDescription = e.label
         act.addGlyph(t, e, (side * 0.42f).toInt(), Gravity.CENTER, true)
