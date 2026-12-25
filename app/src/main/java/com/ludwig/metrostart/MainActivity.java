@@ -5123,9 +5123,14 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (glyphCache.containsKey(ck)) {
             return glyphCache.get(ck);
         }
-        Drawable ic = AppCatalog.ensureIcon(this, e);
-        Bitmap b = TileIcons.INSTANCE.render(pm, ic, g, ov, wh);
-        if (line) b = LineIcons.outline(b);
+        // a few apps have a hand-drawn glyph (already a line icon) instead of one made from their icon
+        boolean own = !e.themed && (ov == null ? wh : TileIcons.WHITE.equals(ov));
+        Bitmap b = own ? AppGlyphs.draw(e.pkg, g) : null;
+        if (b == null) {
+            Drawable ic = AppCatalog.ensureIcon(this, e);
+            b = TileIcons.INSTANCE.render(pm, ic, g, ov, wh);
+            if (line) b = LineIcons.outline(b);
+        }
         glyphCache.put(ck, b);
         return b;
     }
@@ -5240,9 +5245,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (g <= 0) return null;
         for (AppEntry ae : apps) {
             if (!pkg.equals(ae.pkg)) continue;
-            Drawable ic = AppCatalog.ensureIcon(this, ae);
-            Bitmap b = TileIcons.INSTANCE.render(pm, ic, g, null,
-                    IconPackAll.INSTANCE.white(whiteIcons, packOn, ae.themed));
+            boolean wh = IconPackAll.INSTANCE.white(whiteIcons, packOn, ae.themed);
+            Bitmap b = wh && !ae.themed ? AppGlyphs.draw(pkg, g) : null;
+            if (b == null) b = TileIcons.INSTANCE.render(pm, AppCatalog.ensureIcon(this, ae), g, null, wh);
             if (b != null) return b;
         }
         try {
