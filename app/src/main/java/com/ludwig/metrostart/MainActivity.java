@@ -2624,7 +2624,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             final String t = title, ar = artist;
             final Bitmap b = art;
             handler.post(() -> {
-                if (playerActive(l) || l.idx != 0) return;
+                if (playerActive(l) || l.idx != 0 || blankSong(l, b)) return;
                 l.pArt.setImageBitmap(b);
                 l.pArt.setBackgroundColor(b == null ? 0x33000000 : 0);
                 if (l.pTitle != null) l.pTitle.setText(t == null ? l.appLabel : t);
@@ -2632,6 +2632,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 then.run();
             });
         });
+    }
+
+    /** A small tile's song page is only the cover: without one it would be an empty square, so the icon stays. */
+    static boolean blankSong(Live l, Bitmap art) {
+        return art == null && l.pTitle == null;
     }
 
     /** True while this music app is the one playing a song we can show. */
@@ -2669,6 +2674,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 l.eq.setPlaying(!cardDots && np.isPlaying() && resumed && page == 0);
                 if (isPinned(MUSIC)) {
                     // the now playing tile already shows the cover: this tile just dances instead
+                    if (l.idx != 0) showPage(l, 0, true);
+                    continue;
+                }
+                if (blankSong(l, np.art())) {
+                    l.shownSong = false; // the cover may still come: it slides in then
                     if (l.idx != 0) showPage(l, 0, true);
                     continue;
                 }
@@ -2949,6 +2959,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 l.nextAt = SystemClock.uptimeMillis() + slideGap() + rnd.nextInt(Math.max(500, slideGap() / 6));
                 advanceHome(l);
                 return;
+            }
+            if (l.player != null && blankSong(l, np.art())) {
+                if (l.idx != 0) showPage(l, 0, true);
+                continue;
             }
             boolean music = l.pin.key.equals(MUSIC);
             if (music && !musicIdle) {
