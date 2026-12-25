@@ -5123,12 +5123,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (glyphCache.containsKey(ck)) {
             return glyphCache.get(ck);
         }
-        // a few apps have a hand-drawn glyph (already a line icon) instead of one made from their icon
-        boolean own = !e.themed && (ov == null ? wh : TileIcons.WHITE.equals(ov));
+        // apps the pack lacks: a hand-drawn glyph (already a line icon), else a clean one from the app's own logo
+        boolean own = !e.themed && !e.secondaryProfile && (ov == null ? wh : TileIcons.WHITE.equals(ov));
         Bitmap b = own ? AppGlyphs.draw(e.pkg, g) : null;
         if (b == null) {
             Drawable ic = AppCatalog.ensureIcon(this, e);
-            b = TileIcons.INSTANCE.render(pm, ic, g, ov, wh);
+            b = own ? GlyphSource.white(this, e.pkg, e.cn, ic, g) : TileIcons.INSTANCE.render(pm, ic, g, ov, wh);
             if (line) b = LineIcons.outline(b);
         }
         glyphCache.put(ck, b);
@@ -5246,13 +5246,18 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         for (AppEntry ae : apps) {
             if (!pkg.equals(ae.pkg)) continue;
             boolean wh = IconPackAll.INSTANCE.white(whiteIcons, packOn, ae.themed);
-            Bitmap b = wh && !ae.themed ? AppGlyphs.draw(pkg, g) : null;
-            if (b == null) b = TileIcons.INSTANCE.render(pm, AppCatalog.ensureIcon(this, ae), g, null, wh);
+            boolean own = wh && !ae.themed && !ae.secondaryProfile;
+            Bitmap b = own ? AppGlyphs.draw(pkg, g) : null;
+            if (b == null) {
+                Drawable ic = AppCatalog.ensureIcon(this, ae);
+                b = own ? GlyphSource.white(this, pkg, ae.cn, ic, g) : TileIcons.INSTANCE.render(pm, ic, g, null, wh);
+            }
             if (b != null) return b;
         }
         try {
             // not in the app list (Samsung Weather can be hidden): its own icon
-            return TileIcons.INSTANCE.render(pm, pm.getApplicationIcon(pkg), g, null, whiteIcons || packOn);
+            Drawable ic = pm.getApplicationIcon(pkg);
+            return whiteIcons || packOn ? GlyphSource.white(this, pkg, null, ic, g) : Glyphs.original(ic, g);
         } catch (Exception ignored) {
         }
         // nothing to show: a plain card, never a stretched picture of the clock
