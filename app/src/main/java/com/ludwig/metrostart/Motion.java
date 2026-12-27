@@ -83,13 +83,13 @@ final class Motion {
 
     /**
      * Closing is the opening played backwards. It starts the moment Start is back: a wait before it
-     * (360 ms, to let Android's back slide finish) felt slow (Ludwig, Dec 27). The card is all but
-     * gone halfway, about as quick as One UI's swipe up to home.
+     * (360 ms, to let Android's back slide finish) felt slow (Ludwig, Dec 27). 230 ms was
+     * too fast to follow ("it's so fast, dude"), so the shrink itself takes its time.
      */
-    static final int CLOSE_DURATION_MS = 230;
+    static final int CLOSE_DURATION_MS = 380;
 
     /** A softer settle than opening: the surface glides back onto the tile, no bounce. */
-    static final TimeInterpolator CLOSE_INTERPOLATOR = new PathInterpolator(0.2f, 0f, 0.1f, 1f);
+    static final TimeInterpolator CLOSE_INTERPOLATOR = new PathInterpolator(0.3f, 0f, 0.2f, 1f);
 
     /**
      * Closing starts with the card already this far from full (0 to 1), with the tiles around it, so
@@ -98,7 +98,7 @@ final class Motion {
     static final float CLOSE_FROM = 0.85f;
 
     /** While closing, the card fades away below this progress (0 to 1), on its way to its tile. */
-    static final float CLOSE_FADE_FROM = 0.6f;
+    static final float CLOSE_FADE_FROM = 0.4f;
 
     // ------------------------------------------------------------------ page swipe
 
