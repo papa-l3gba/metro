@@ -187,10 +187,10 @@ object PeopleNews {
     @JvmStatic
     fun tap(act: MainActivity, tile: View?): Boolean {
         val f = tile?.findViewWithTag<NewsView>(TAG)?.shown ?: return false
-        f.birthday?.contact?.let { return act.startFrom(Intent(Intent.ACTION_VIEW, it).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), tile, null) }
+        f.birthday?.contact?.let { return LaunchLook.start(act, Intent(Intent.ACTION_VIEW, it).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), tile, null) }
         val m = f.missed ?: return false
         val opened = m.intent?.let { act.startPendingFrom(it, tile) } == true ||
-            act.startFrom(Intent(Intent.ACTION_VIEW).setType(CallLog.Calls.CONTENT_TYPE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), tile, null)
+            LaunchLook.start(act, Intent(Intent.ACTION_VIEW).setType(CallLog.Calls.CONTENT_TYPE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), tile, null)
         if (opened) NotifStore.dismiss(m.key) // seen, like tapping it in the shade
         return opened
     }

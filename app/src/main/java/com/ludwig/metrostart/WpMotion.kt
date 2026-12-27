@@ -81,14 +81,17 @@ object WpMotion {
         }
     }
 
-    /** Every tile swings in, top rows first, and ends exactly flat at full size. */
+    /**
+     * Every tile swings in, top rows first, and ends exactly flat at full size. [keep] is already in
+     * place: the closing card lands on it (swinging it too showed the tile twice, Dec 27).
+     */
     @JvmStatic
-    fun turnstileIn(canvas: ViewGroup, scrollY: Int, viewH: Int, cell: Int, density: Float) {
+    fun turnstileIn(canvas: ViewGroup, keep: View?, scrollY: Int, viewH: Int, cell: Int, density: Float) {
         out = false
         for (i in 0 until canvas.childCount) {
             val v = canvas.getChildAt(i)
             v.animate().cancel()
-            if (!enabled) {
+            if (!enabled || v === keep) {
                 rest(v)
                 continue
             }
