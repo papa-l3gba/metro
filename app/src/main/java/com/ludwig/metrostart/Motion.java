@@ -81,15 +81,11 @@ final class Motion {
 
     // ------------------------------------------------------------------ app close
 
-    /** Closing is the opening played backwards, so it takes just as long. */
-    static final int CLOSE_DURATION_MS = OPEN_DURATION_MS;
-
     /**
-     * Going back, Android first slides the whole home screen in: 94% there after about 325 ms on
-     * One UI, at rest after about 375 (measured on Ludwig's recordings). The full card covers it
-     * until then, so the tiles behind are never seen moving; only then does the card shrink.
+     * Closing is the opening played backwards, a little quicker. It starts the moment Start is back:
+     * a wait before it (360 ms, to let Android's back slide finish) felt slow (Ludwig, Dec 27).
      */
-    static final int CLOSE_HOLD_MS = 360;
+    static final int CLOSE_DURATION_MS = 200;
 
     /** A softer settle than opening: the surface glides back onto the tile, no bounce. */
     static final TimeInterpolator CLOSE_INTERPOLATOR = new PathInterpolator(0.3f, 0f, 0.1f, 1f);
