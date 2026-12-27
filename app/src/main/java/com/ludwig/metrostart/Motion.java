@@ -81,17 +81,23 @@ final class Motion {
 
     // ------------------------------------------------------------------ app close
 
-    /** Closing is short and decisive. 140 to 190 reads as instant without being a blink. */
-    static final int CLOSE_DURATION_MS = 230;
+    /** Closing is the opening played backwards, so it takes just as long. */
+    static final int CLOSE_DURATION_MS = OPEN_DURATION_MS;
+
+    /**
+     * Going back, Android first slides the whole home screen in (about 200 ms on One UI). The full
+     * card waits this long, so it shrinks onto its tile in plain view and not during that slide.
+     */
+    static final int CLOSE_HOLD_MS = 200;
 
     /** A softer settle than opening: the surface glides back onto the tile, no bounce. */
     static final TimeInterpolator CLOSE_INTERPOLATOR = new PathInterpolator(0.3f, 0f, 0.1f, 1f);
 
     /**
-     * While closing, the surface is fully visible only above this progress (0 to 1) and fades
-     * away below it, so no dark box is ever left sitting behind the tile.
+     * While closing, the card stays solid like in the opening. Only below this progress (0 to 1),
+     * when it is nearly on its tile, does it fade into the real tile (name, count, live face).
      */
-    static final float CLOSE_FADE_FROM = 0.75f;
+    static final float CLOSE_FADE_FROM = 0.12f;
 
     // ------------------------------------------------------------------ page swipe
 

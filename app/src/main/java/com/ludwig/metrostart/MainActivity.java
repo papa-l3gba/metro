@@ -548,7 +548,16 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         WidgetTiles.INSTANCE.startListening(this);
         if (syncPins()) rebuildStart();
         if (pager != null) pager.snapToRest();
-        endLaunchTransition(); // back from an app: collapse the surface, restore the home screen
+        // back from an app: the opening in reverse, the card shrinks onto its tile
+        handler.removeCallbacks(closeLaunch);
+        if (launchLayer != null && !homePressed) {
+            // Android slides Start in first: the full card waits for that, or the shrink is lost in it
+            handler.removeCallbacks(launchSafety);
+            handler.postDelayed(closeLaunch, Motion.CLOSE_HOLD_MS);
+        } else {
+            endLaunchTransition();
+        }
+        homePressed = false;
         // back from the lock screen or anywhere else: the tiles swing in, Windows Phone style
         if (cameBack && page == 0 && launchLayer == null) animateTilesIn();
         cameBack = false;
@@ -652,6 +661,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         // Home button pressed
+        homePressed = !resumed; // read by the resume that follows
         exitEdit();
         FolderStrip.close(this, false);
         if (page != 0) {
@@ -5263,6 +5273,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         // nothing to show: a plain card, never a stretched picture of the clock
         return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
     }
+
+    /** Home was pressed in an app (onNewIntent comes just before onResume); false when coming back. */
+    boolean homePressed;
+
+    /** Back from an app, once Android's own slide is over. */
+    final Runnable closeLaunch = this::endLaunchTransition;
 
     final Runnable launchSafety = () -> {
         if (launchLayer != null && resumed) endLaunchTransition();
