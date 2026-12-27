@@ -85,10 +85,11 @@ final class Motion {
     static final int CLOSE_DURATION_MS = OPEN_DURATION_MS;
 
     /**
-     * Going back, Android first slides the whole home screen in (about 200 ms on One UI). The full
-     * card waits this long, so it shrinks onto its tile in plain view and not during that slide.
+     * Going back, Android first slides the whole home screen in: 94% there after about 325 ms on
+     * One UI, at rest after about 375 (measured on Ludwig's recordings). The full card covers it
+     * until then, so the tiles behind are never seen moving; only then does the card shrink.
      */
-    static final int CLOSE_HOLD_MS = 200;
+    static final int CLOSE_HOLD_MS = 360;
 
     /** A softer settle than opening: the surface glides back onto the tile, no bounce. */
     static final TimeInterpolator CLOSE_INTERPOLATOR = new PathInterpolator(0.3f, 0f, 0.1f, 1f);
@@ -176,6 +177,8 @@ final class Motion {
         void close(Runnable done) {
             if (closing) return;
             closing = true;
+            // the home screen behind is at rest at once: no blur, no zoom, only the card moves
+            if (progress != null) progress.onProgress(0f);
             run(p, 0f, CLOSE_DURATION_MS, CLOSE_INTERPOLATOR, done);
         }
 
@@ -223,7 +226,7 @@ final class Motion {
 
         private void setProgress(float v) {
             p = v;
-            if (progress != null) progress.onProgress(v);
+            if (progress != null && !closing) progress.onProgress(v);
             invalidate();
         }
 
@@ -241,7 +244,7 @@ final class Motion {
         @Override
         protected void onDraw(Canvas canvas) {
             float w = getWidth(), h = getHeight();
-            if (p > 0f) {
+            if (p > 0f && !closing) {
                 paint.setColor(Color.BLACK);
                 paint.setAlpha((int) (255 * HOME_DIM * clamp01(p)));
                 canvas.drawRect(0, 0, w, h, paint);

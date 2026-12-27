@@ -553,6 +553,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         if (launchLayer != null && !homePressed) {
             // Android slides Start in first: the full card waits for that, or the shrink is lost in it
             handler.removeCallbacks(launchSafety);
+            if (WpMotion.getOut()) tilesBackIn(); // in place now, hidden by the card
+            setHomeProgress(0f);
             handler.postDelayed(closeLaunch, Motion.CLOSE_HOLD_MS);
         } else {
             endLaunchTransition();
