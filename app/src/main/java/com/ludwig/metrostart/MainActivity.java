@@ -612,6 +612,11 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     protected void onStop() {
         super.onStop();
         cameBack = true;
+        CrashGuard.safe("park open card", () -> {
+            if (launchLayer == null) return;
+            if (WpMotion.getOut()) tilesBackIn(); // hidden behind the app: in place for the way back
+            launchLayer.park();
+        });
     }
 
     @Override
