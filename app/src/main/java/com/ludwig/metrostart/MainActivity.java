@@ -5250,8 +5250,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     // All timings, scales and radii are in Motion.java.
 
     Motion.LaunchLayer launchLayer;
-    /** The tile the open card grew out of: it stays put, so the card lands right on it. */
-    View launchTile;
     /** When set, the open card shows this icon instead of a picture of the tile (clock tile). */
     Bitmap launchGlyph;
     /** When set, the open card uses this colour instead of the one read off the tile. */
@@ -5356,15 +5354,15 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     void dropLaunchLayer(Motion.LaunchLayer l) {
         l.finishNow();
         root.removeView(l);
-        if (launchLayer == l) {
-            launchLayer = null;
-            launchTile = null;
-        }
+        if (launchLayer == l) launchLayer = null;
         setHomeProgress(0f);
         if (WpMotion.getOut()) tilesBackIn();
     }
 
-    /** The tiles swing back in (Windows Phone turnstile), each landing on its own grid spot. */
+    /**
+     * The tiles swing back in (Windows Phone turnstile), each landing on its own grid spot. Behind
+     * an app's closing card they don't move: they are simply there.
+     */
     void tilesBackIn() {
         cameBack = false;
         if (canvas == null || startScroll == null) return;
@@ -5376,7 +5374,12 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 en.getValue().setTranslationY(r.top);
             }
         }
-        WpMotion.turnstileIn(canvas, launchLayer != null ? launchTile : null, startScroll.getScrollY(), startScroll.getHeight(), unit + gap, density);
+        if (launchLayer != null) {
+            // back from an app: only its card moves, every tile is already in place (Ludwig, Dec 27)
+            WpMotion.settle(canvas);
+            return;
+        }
+        WpMotion.turnstileIn(canvas, startScroll.getScrollY(), startScroll.getHeight(), unit + gap, density);
     }
 
     /**
@@ -5476,7 +5479,6 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
         final Motion.LaunchLayer l = beginLaunchTransition(from);
         launchLayer = l;
-        launchTile = from;
         l.open();
         if (page == 0 && from.getParent() == canvas) {
             WpMotion.turnstileOut(canvas, from, startScroll.getScrollY(), startScroll.getHeight(),

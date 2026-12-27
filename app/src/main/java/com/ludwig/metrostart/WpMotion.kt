@@ -10,8 +10,8 @@ import android.widget.ImageView
  * The original Windows Phone moves:
  *  - turnstile out: when an app opens, the tiles swing away one after the other on a hinge at the
  *    left edge of the screen, top rows first (the tapped tile is under the opening card),
- *  - turnstile in: coming back to Start (from an app, the lock screen or the home button), they
- *    swing back in the same order,
+ *  - turnstile in: coming back to Start (from the lock screen or with the home button), they
+ *    swing back in the same order; back from an app they are simply in place (settle),
  *  - the photos tile's slow pan across each picture.
  * Quick on purpose: Ludwig wants animations snappy.
  */
@@ -82,16 +82,27 @@ object WpMotion {
     }
 
     /**
-     * Every tile swings in, top rows first, and ends exactly flat at full size. [keep] is already in
-     * place: the closing card lands on it (swinging it too showed the tile twice, Dec 27).
+     * Back from an app: every tile is in place at once, so only the app's card moves
+     * (Ludwig, Dec 27: he doesn't want the other tiles moving then).
      */
     @JvmStatic
-    fun turnstileIn(canvas: ViewGroup, keep: View?, scrollY: Int, viewH: Int, cell: Int, density: Float) {
+    fun settle(canvas: ViewGroup) {
+        out = false
+        for (i in 0 until canvas.childCount) {
+            val v = canvas.getChildAt(i) ?: continue
+            v.animate().cancel()
+            rest(v)
+        }
+    }
+
+    /** Every tile swings in, top rows first, and ends exactly flat at full size. */
+    @JvmStatic
+    fun turnstileIn(canvas: ViewGroup, scrollY: Int, viewH: Int, cell: Int, density: Float) {
         out = false
         for (i in 0 until canvas.childCount) {
             val v = canvas.getChildAt(i)
             v.animate().cancel()
-            if (!enabled || v === keep) {
+            if (!enabled) {
                 rest(v)
                 continue
             }
