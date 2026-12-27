@@ -4162,8 +4162,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             if (PeopleNews.tap(this, tile)) return; // the missed call or birthday on the tile
             Intent ppl = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CONTACTS)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            if (!startFrom(ppl, tile, null)) {
-                startFrom(new Intent(Intent.ACTION_VIEW, android.provider.ContactsContract.Contacts.CONTENT_URI)
+            if (!LaunchLook.start(this, ppl, tile, null)) {
+                LaunchLook.start(this, new Intent(Intent.ACTION_VIEW, android.provider.ContactsContract.Contacts.CONTENT_URI)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), tile, "no contacts app found");
             }
         } else if (pin.key.equals(SYSTEM)) {
@@ -4177,9 +4177,9 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
             }
             Intent g = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            if (startFrom(g, tile, null)) return;
+            if (LaunchLook.start(this, g, tile, null)) return;
             // no gallery app: open the picture on the tile in any viewer
-            if (lastPhotoUri != null && startFrom(new Intent(Intent.ACTION_VIEW)
+            if (lastPhotoUri != null && LaunchLook.start(this, new Intent(Intent.ACTION_VIEW)
                     .setDataAndType(lastPhotoUri, "image/*")
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION), tile, null)) {
                 return;
@@ -5227,7 +5227,14 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                     .addCategory(Intent.CATEGORY_LAUNCHER)
                     .setComponent(e.cn)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            // a photo, video, song or message on the tile: open with the app's icon instead
+            boolean live = launchGlyph == null && LaunchLook.isLive(this, e, from);
+            if (live) musicLaunchLook(e.pkg, from);
             startFrom(i, from, "Can't open " + e.label);
+            if (live) {
+                launchGlyph = null;
+                launchColor = null;
+            }
         }
         // opening the app reads its messages: its tile goes back to the icon
         try {
@@ -5243,6 +5250,8 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     // All timings, scales and radii are in Motion.java.
 
     Motion.LaunchLayer launchLayer;
+    /** The tile the open card grew out of: it stays put, so the card lands right on it. */
+    View launchTile;
     /** When set, the open card shows this icon instead of a picture of the tile (clock tile). */
     Bitmap launchGlyph;
     /** When set, the open card uses this colour instead of the one read off the tile. */
@@ -5347,7 +5356,10 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
     void dropLaunchLayer(Motion.LaunchLayer l) {
         l.finishNow();
         root.removeView(l);
-        if (launchLayer == l) launchLayer = null;
+        if (launchLayer == l) {
+            launchLayer = null;
+            launchTile = null;
+        }
         setHomeProgress(0f);
         if (WpMotion.getOut()) tilesBackIn();
     }
@@ -5364,7 +5376,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
                 en.getValue().setTranslationY(r.top);
             }
         }
-        WpMotion.turnstileIn(canvas, startScroll.getScrollY(), startScroll.getHeight(), unit + gap, density);
+        WpMotion.turnstileIn(canvas, launchLayer != null ? launchTile : null, startScroll.getScrollY(), startScroll.getHeight(), unit + gap, density);
     }
 
     /**
@@ -5464,6 +5476,7 @@ public class MainActivity extends Activity implements NowPlaying.Listener {
         }
         final Motion.LaunchLayer l = beginLaunchTransition(from);
         launchLayer = l;
+        launchTile = from;
         l.open();
         if (page == 0 && from.getParent() == canvas) {
             WpMotion.turnstileOut(canvas, from, startScroll.getScrollY(), startScroll.getHeight(),
