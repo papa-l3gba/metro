@@ -81,24 +81,24 @@ final class Motion {
 
     // ------------------------------------------------------------------ app close
 
-    /** Closing is the opening played backwards, so it takes just as long. */
-    static final int CLOSE_DURATION_MS = OPEN_DURATION_MS;
-
     /**
-     * Going back, Android first slides the whole home screen in: 94% there after about 325 ms on
-     * One UI, at rest after about 375 (measured on Ludwig's recordings). The full card covers it
-     * until then, so the tiles behind are never seen moving; only then does the card shrink.
+     * Closing is the opening played backwards. It starts the moment Start is back: a wait before it
+     * (360 ms, to let Android's back slide finish) felt slow (Ludwig, Dec 27). The card is all but
+     * gone halfway, about as quick as One UI's swipe up to home.
      */
-    static final int CLOSE_HOLD_MS = 360;
+    static final int CLOSE_DURATION_MS = 230;
 
     /** A softer settle than opening: the surface glides back onto the tile, no bounce. */
-    static final TimeInterpolator CLOSE_INTERPOLATOR = new PathInterpolator(0.3f, 0f, 0.1f, 1f);
+    static final TimeInterpolator CLOSE_INTERPOLATOR = new PathInterpolator(0.2f, 0f, 0.1f, 1f);
 
     /**
-     * While closing, the card stays solid like in the opening. Only below this progress (0 to 1),
-     * when it is nearly on its tile, does it fade into the real tile (name, count, live face).
+     * Closing starts with the card already this far from full (0 to 1), with the tiles around it, so
+     * coming back never shows a full screen of colour (Ludwig, Dec 27: closer to One UI's swipe up).
      */
-    static final float CLOSE_FADE_FROM = 0.12f;
+    static final float CLOSE_FROM = 0.85f;
+
+    /** While closing, the card fades away below this progress (0 to 1), on its way to its tile. */
+    static final float CLOSE_FADE_FROM = 0.6f;
 
     // ------------------------------------------------------------------ page swipe
 
@@ -146,6 +146,8 @@ final class Motion {
         private ValueAnimator anim;
         private float p;
         private boolean closing;
+        /** The home screen behind is already at full size and sharp: only the card still moves. */
+        private boolean homeAtRest;
         private boolean finished;
 
         LaunchLayer(Context c, RectF tile, Bitmap snapshot, int color, Progress progress) {
@@ -174,11 +176,31 @@ final class Motion {
             run(p, 1f, OPEN_DURATION_MS, OPEN_INTERPOLATOR, null);
         }
 
+        /** The app covers Start: get ready for the way back, so its first frame is already right. */
+        void park() {
+            if (closing || finished) return;
+            if (anim != null) {
+                anim.removeAllUpdateListeners();
+                anim.removeAllListeners();
+                anim.cancel();
+                anim = null;
+            }
+            restHome();
+            setProgress(Math.min(p, CLOSE_FROM));
+        }
+
+        /** No blur, no zoom, no dim behind the card from now on. */
+        private void restHome() {
+            if (homeAtRest) return;
+            homeAtRest = true;
+            if (progress != null) progress.onProgress(0f);
+        }
+
         void close(Runnable done) {
             if (closing) return;
             closing = true;
-            // the home screen behind is at rest at once: no blur, no zoom, only the card moves
-            if (progress != null) progress.onProgress(0f);
+            restHome();
+            p = Math.min(p, CLOSE_FROM);
             run(p, 0f, CLOSE_DURATION_MS, CLOSE_INTERPOLATOR, done);
         }
 
@@ -226,7 +248,7 @@ final class Motion {
 
         private void setProgress(float v) {
             p = v;
-            if (progress != null && !closing) progress.onProgress(v);
+            if (progress != null && !homeAtRest) progress.onProgress(v);
             invalidate();
         }
 
@@ -244,7 +266,7 @@ final class Motion {
         @Override
         protected void onDraw(Canvas canvas) {
             float w = getWidth(), h = getHeight();
-            if (p > 0f && !closing) {
+            if (p > 0f && !homeAtRest) {
                 paint.setColor(Color.BLACK);
                 paint.setAlpha((int) (255 * HOME_DIM * clamp01(p)));
                 canvas.drawRect(0, 0, w, h, paint);
